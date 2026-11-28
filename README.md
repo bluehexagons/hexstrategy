@@ -71,7 +71,7 @@ npm run preview    # Preview the production bundle
 
 The application is organized around a seeded, testable simulation in `src/simulation.ts`, coordinate helpers in `src/hex.ts`, a high-DPI Canvas renderer with viewport culling and overview rendering in `src/renderer.ts`, and DOM/input orchestration in `src/main.ts`.
 
-Pushes to `main` are tested, built, and deployed to GitHub Pages by GitHub Actions.
+GitHub Actions tests, builds, and deploys `main` to GitHub Pages on push or when a maintainer manually runs the workflow on `main`. Run the checks locally before opening a pull request. GitHub requires maintainer approval before running workflows on external contributors’ fork pull requests to this repository.
 
 Basaltwater on Debian is the reference development environment; ordinary Node.js
 development also works on other systems. Node.js 24.22.3+ within 24.x (LTS) or 26.13.1+ within 26.x (Current) is supported; `.nvmrc` selects Node 24.22.3 for development and CI.
