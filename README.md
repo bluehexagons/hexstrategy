@@ -54,10 +54,24 @@ Factory production, enemies, collision handling, and pathfinding were partial or
 
 The demo has no runtime dependencies. It uses the TypeScript 7 compiler, Vite, Canvas 2D, and Vitest.
 
-```bash
-npm ci
-npm run dev
+### Basaltwater LAN preview
+
+On Basaltwater, use the managed HTTPS preview for development and verification.
+Follow the shared `basaltwater-web-gateway` skill. From the checkout, start the
+project preview if it is not already configured:
+
+```sh
+basaltwater-web preview start hexstrategy --project .
 ```
+
+Use `basaltwater-web preview status hexstrategy` to confirm the active checkout
+and route. Verify the changed game at the HTTPS URL returned by
+`basaltwater-web preview url hexstrategy` and leave the preview running. The
+gateway keeps the Vite upstream on loopback.
+
+### Project commands
+
+Outside Basaltwater, run `npm ci` and `npm run dev` to start the local Vite server.
 
 Useful commands:
 
@@ -82,13 +96,4 @@ Use `nvm use`, or `basaltw node exec -- npm run check` on Basaltwater, without
 changing the host's default runtime. Run `npm test` and `npm run build` as well
 before submitting changes.
 
-For an authorized HTTPS preview on a phone or another device, follow the shared
-`basaltwater-web-gateway` skill and run:
-
-```sh
-basaltwater-web preview start hexstrategy --project .
-```
-
-This keeps the Vite upstream on loopback. Without Basaltwater, use the native
-development/preview commands and arrange trusted HTTPS separately when needed.
 Production asset URLs are relative, so `dist/` also works under a hosting subpath.
