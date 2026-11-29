@@ -9,6 +9,7 @@ export const SPECIMEN_LIMIT = 12;
 export const ENERGY_PHASE_TICKS = 64;
 const MAX_IMPRINTS_PER_CELL = 6;
 const MAX_WORLD_THINGS = 720;
+const MATURE_OUTPUT = 0.01;
 
 export type ThingPhase = "waiting" | "growing" | "ready";
 export type ThingAnimation =
@@ -123,6 +124,11 @@ export interface SimulationCell extends HexCoordinate {
   generator: Generator | null;
 }
 
+interface EnergyLink {
+  readonly target: SimulationCell;
+  readonly amount: number;
+}
+
 type CellSnapshot = Pick<
   SimulationCell,
   "energy" | "resonance" | "generator" | "things" | "imprints"
@@ -214,6 +220,51 @@ function mutateValue(
   maximum: number,
 ): number {
   return clamp(value + (random() - 0.5) * range, minimum, maximum);
+}
+
+function hueDistance(first: number, second: number): number {
+  const distance = Math.abs(first - second);
+  return Math.min(distance, 360 - distance);
+}
+
+function affinity(first: number, second: number): number {
+  return clamp(1 - hueDistance(first, second) / 72);
+}
+
+function dormancyLevel(thing: Thing): number {
+  return clamp((thing.genome.dormancy - 0.4) / 1.4);
+}
+
+function growthDemand(cell: SimulationCell): number {
+  return cell.things.reduce(
+    (demand, thing) =>
+      thing.phase === "growing"
+        ? demand + thing.genome.metabolism * 0.006 * (1 - dormancyLevel(thing) * 0.5)
+        : demand,
+    0,
+  );
+}
+
+function growthCoverage(energy: number, demand: number): number {
+  const budget = Math.min(energy, 0.006 + energy * 0.045);
+  return demand > 0 ? clamp(budget / demand) : 1;
+}
+
+function nearestFormByHue(
+  cell: SimulationCell,
+  hue: number,
+  phase?: ThingPhase,
+): Thing | undefined {
+  let nearest: Thing | undefined;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const thing of cell.things) {
+    if (phase && thing.phase !== phase) continue;
+    const candidateDistance = hueDistance(thing.genome.hue, hue);
+    if (candidateDistance >= distance) continue;
+    nearest = thing;
+    distance = candidateDistance;
+  }
+  return nearest;
 }
 
 export function thingProgress(thing: Thing, tickFraction = 0): number {
@@ -408,6 +459,60 @@ export class Simulation {
 
   cellAt(coordinate: HexCoordinate | string): SimulationCell | undefined {
     return this.cells.get(typeof coordinate === "string" ? coordinate : hexKey(coordinate));
+  }
+
+  energyLinksFrom(cell: SimulationCell): EnergyLink[] {
+    const donors = cell.things.filter(({ phase }) => phase === "ready");
+    if (donors.length === 0) return [];
+    const targets = neighbors(cell)
+      .map((coordinate) => this.cellAt(coordinate))
+      .filter((target): target is SimulationCell =>
+        Boolean(target?.things.some(({ phase }) => phase === "growing")),
+      );
+    if (targets.length === 0) return [];
+
+    const amounts = targets.map(() => 0);
+    for (const donor of donors) {
+      const matches = targets.map((target) =>
+        target.things.reduce(
+          (best, thing) =>
+            thing.phase === "growing"
+              ? Math.max(best, affinity(donor.genome.hue, thing.genome.hue))
+              : best,
+          0,
+        ),
+      );
+      const totalMatch = matches.reduce((sum, match) => sum + match, 0);
+      if (totalMatch === 0) continue;
+      // More neighbors split the surplus. The best match limits how much leaves the source hex.
+      const surplus = MATURE_OUTPUT * donor.genome.metabolism * (0.25 + donor.genome.spread);
+      const shared = surplus * Math.max(...matches);
+      matches.forEach((match, index) => {
+        amounts[index] = amounts[index]! + (shared * match) / totalMatch;
+      });
+    }
+
+    return targets.flatMap((target, index) => {
+      const amount = amounts[index]!;
+      return amount > 0 ? [{ target, amount }] : [];
+    });
+  }
+
+  inspectInteractions(cell: SimulationCell): {
+    readonly sending: number;
+    readonly receiving: number;
+    readonly contested: boolean;
+  } {
+    return {
+      sending: this.energyLinksFrom(cell).length,
+      receiving: neighbors(cell).filter((coordinate) => {
+        const neighbor = this.cellAt(coordinate);
+        return neighbor && this.energyLinksFrom(neighbor).some(({ target }) => target === cell);
+      }).length,
+      contested:
+        cell.things.filter(({ phase }) => phase === "growing").length > 1 &&
+        growthCoverage(cell.energy, growthDemand(cell)) < 1,
+    };
   }
 
   selectCell(key: string, mode: SelectionMode = "replace"): boolean {
@@ -610,7 +715,7 @@ export class Simulation {
 
   private seedInitialEcology(): void {
     const center = { column: Math.floor(this.columns / 2), row: Math.floor(this.rows / 2) };
-    for (const offset of INITIAL_OFFSETS) {
+    for (const [index, offset] of INITIAL_OFFSETS.entries()) {
       const cell = this.nearestBuildable(
         {
           column: center.column + offset.column,
@@ -619,10 +724,24 @@ export class Simulation {
         5,
       );
       const thing = this.addThing(cell, 1);
-      if (!thing) continue;
+      if (!cell || !thing) continue;
       thing.phase = "growing";
       thing.waitedTicks = thing.waitTicks;
       thing.progressTicks = thing.growthTicks * (0.12 + this.random() * 0.62);
+
+      if (index % 2 !== 0) continue;
+      const nearby = neighbors(cell)
+        .map((coordinate) => this.cellAt(coordinate))
+        .filter((candidate) => candidate?.buildable && candidate.things.length === 0);
+      const companion = this.addThing(
+        nearby[Math.floor(this.random() * nearby.length)],
+        thing.generation + 1,
+        thing,
+      );
+      if (companion) {
+        companion.phase = "growing";
+        companion.waitedTicks = companion.waitTicks;
+      }
     }
 
     let sourceIndex = 0;
@@ -648,6 +767,7 @@ export class Simulation {
     }
     this.diffuseEnergy();
     this.tickGenerators();
+    this.distributeMatureEnergy();
     this.tickThings();
     this.tickMotes();
 
@@ -696,30 +816,48 @@ export class Simulation {
     }
   }
 
+  private distributeMatureEnergy(): void {
+    for (const cell of this.cells.values()) {
+      if (cell.things.length === 0) continue;
+      let output = cell.things.reduce(
+        (total, thing) =>
+          thing.phase === "ready" ? total + MATURE_OUTPUT * thing.genome.metabolism : total,
+        0,
+      );
+      if (output === 0) continue;
+      for (const { target, amount } of this.energyLinksFrom(cell)) {
+        target.energy = clamp(target.energy + amount);
+        output -= amount;
+      }
+      cell.energy = clamp(cell.energy + output);
+    }
+  }
+
   private tickThings(): void {
     for (const cell of this.cells.values()) {
+      if (cell.things.length === 0) continue;
+      const energy = cell.energy;
+      const demand = growthDemand(cell);
+      const coverage = growthCoverage(energy, demand);
       for (const thing of cell.things) {
-        if (thing.phase === "ready") {
-          cell.energy = clamp(cell.energy + 0.0025 * thing.genome.metabolism);
-          continue;
-        }
+        if (thing.phase === "ready") continue;
         if (thing.phase === "waiting") {
           thing.waitedTicks += 1;
           if (thing.waitedTicks >= thing.waitTicks) thing.phase = "growing";
           continue;
         }
-        const dormancy = clamp((thing.genome.dormancy - 0.4) / 1.4);
-        const availableEnergy = 0.44 + cell.energy * 1.16;
+        const dormancy = dormancyLevel(thing);
+        const availableEnergy = (0.44 + energy * 1.16) * (0.35 + coverage * 0.65);
         const exposure = cell.terrain === "ridge" ? 1 : cell.terrain === "basin" ? 0.25 : 0.5;
-        const scarcity = exposure * clamp((0.23 - cell.energy) / 0.23);
+        const scarcity = exposure * clamp((0.23 - energy) / 0.23);
         const activeGrowth = (1 - dormancy * 0.27) * (1 - scarcity * (0.83 - dormancy * 0.78));
         thing.progressTicks += thing.genome.growthRate * availableEnergy * activeGrowth;
-        cell.energy = clamp(cell.energy - thing.genome.metabolism * 0.006 * (1 - dormancy * 0.5));
         if (thing.progressTicks >= thing.growthTicks) {
           thing.progressTicks = thing.growthTicks;
           thing.phase = "ready";
         }
       }
+      cell.energy = clamp(energy - demand * coverage);
     }
   }
 
@@ -747,13 +885,14 @@ export class Simulation {
       mote.direction = destination.direction;
       destination.cell.energy = clamp(destination.cell.energy + mote.payload * 0.028);
 
-      const donor = destination.cell.things[0];
+      const donor = nearestFormByHue(destination.cell, mote.hue);
       if (donor) mote.carriedDormancy ??= donor.genome.dormancy;
-      const growing = destination.cell.things.find(({ phase }) => phase === "growing");
+      const growing = nearestFormByHue(destination.cell, mote.hue, "growing");
       if (growing)
         growing.progressTicks = Math.min(
           growing.growthTicks,
-          growing.progressTicks + mote.payload * 0.18,
+          growing.progressTicks +
+            mote.payload * (0.18 + affinity(mote.hue, growing.genome.hue) * 0.36),
         );
 
       const canColonize =
@@ -801,7 +940,15 @@ export class Simulation {
       const momentum = candidate.direction === mote.direction ? 0.2 : 0;
       const energyGradient = (1 - candidate.cell.energy) * 0.28;
       const basinAffinity = candidate.cell.moisture * 0.16;
-      const score = emptyBonus + momentum + energyGradient + basinAffinity + this.random() * 0.24;
+      const donor = nearestFormByHue(candidate.cell, mote.hue);
+      const formAffinity = donor ? 0.32 * affinity(mote.hue, donor.genome.hue) : 0;
+      const score =
+        emptyBonus +
+        momentum +
+        energyGradient +
+        basinAffinity +
+        formAffinity +
+        this.random() * 0.24;
       if (score > bestScore) {
         best = candidate;
         bestScore = score;

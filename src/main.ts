@@ -199,12 +199,13 @@ function renderSelection(): void {
   const ecology = singleCell
     ? `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`
     : "";
-  const habitat =
-    singleCell?.terrain === "basin"
-      ? "Basins retain energy."
-      : singleCell?.terrain === "ridge"
-        ? "Ridges lose energy faster."
-        : "";
+  const interactions = singleCell ? simulation.inspectInteractions(singleCell) : undefined;
+  const links = [
+    interactions?.sending ? `Sending to ${plural(interactions.sending, "hex", "hexes")}` : "",
+    interactions?.receiving
+      ? `Receiving from ${plural(interactions.receiving, "hex", "hexes")}`
+      : "",
+  ].filter(Boolean);
   const traits = singleCell?.things.map(({ genome }) => genome.dormancy.toFixed(2)) ?? [];
   const lineages = new Set(
     singleCell?.things.flatMap(({ lineageNumber }) =>
@@ -224,7 +225,8 @@ function renderSelection(): void {
       <div><dt>Max gen</dt><dd>${generation || "—"}</dd></div>
     </dl>
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}
-    ${habitat ? `<p>${habitat}</p>` : ""}
+    ${links.length ? `<p class="energy-links">${links.join(" · ")}</p>` : ""}
+    ${interactions?.contested ? "<p>Growing forms compete for energy.</p>" : ""}
     ${traits.length > 0 ? `<p>Dormancy ${traits.join(" / ")}</p>` : ""}
     ${lineages.size > 0 ? `<p>${lineages.size === 1 ? "Lineage" : "Lineages"} ${[...lineages].join(", ")}</p>` : ""}
   `;

@@ -19,6 +19,29 @@ function buildableCells(simulation: Simulation, count: number): SimulationCell[]
   return [...simulation.cells.values()].filter(({ buildable }) => buildable).slice(0, count);
 }
 
+function growthWithPeer(peerMetabolism: number, reverse = false) {
+  const world = new Simulation(() => 0.5, false, 91_117);
+  const cell = world.cellAt("20,20")!;
+  cell.energy = 0.04;
+  world.seedCells([cell.key]);
+  const focal = cell.things[0]!;
+  focal.phase = "growing";
+  const peer = {
+    ...focal,
+    id: "peer",
+    genome: { ...focal.genome, metabolism: peerMetabolism },
+  };
+  cell.things.push(peer);
+  if (reverse) cell.things.reverse();
+
+  world.advance(TICK_MS);
+  return {
+    focalProgress: focal.progressTicks,
+    energy: cell.energy,
+    contested: world.inspectInteractions(cell).contested,
+  };
+}
+
 describe("Simulation", () => {
   it("generates a large procedural map while retaining the original void", () => {
     const first = new Simulation(() => 0.5, false, 123_456);
@@ -256,6 +279,64 @@ describe("saved worlds", () => {
 });
 
 describe("evolving ecology", () => {
+  it("shares a bounded amount of mature output with neighboring growers of similar hue", () => {
+    const world = new Simulation(() => 0.5, false, 91_117);
+    const source = world.cellAt("20,20")!;
+    const [match, other] = neighbors(source)
+      .map((coordinate) => world.cellAt(coordinate)!)
+      .filter(({ buildable }) => buildable);
+    world.seedCells([source.key, match!.key, other!.key]);
+    for (const [cell, hue, phase] of [
+      [source, 355, "ready"],
+      [match!, 5, "growing"],
+      [other!, 180, "growing"],
+    ] as const) {
+      cell.energy = 0.12;
+      const form = cell.things[0]!;
+      cell.things[0] = { ...form, phase, genome: { ...form.genome, hue, spread: 0.12 } };
+    }
+
+    const [link] = world.energyLinksFrom(source);
+    expect(world.energyLinksFrom(source)).toHaveLength(1);
+    expect(link!.target.key).toBe(match!.key);
+    expect(world.inspectInteractions(match!).receiving).toBe(1);
+    const donor = source.things[0]!;
+    source.things[0] = { ...donor, genome: { ...donor.genome, spread: 0.58 } };
+    expect(world.energyLinksFrom(source)[0]!.amount).toBeGreaterThan(link!.amount);
+
+    const otherForm = other!.things[0]!;
+    other!.things[0] = { ...otherForm, genome: { ...otherForm.genome, hue: 5 } };
+    const divided = world.energyLinksFrom(source);
+    expect(divided).toHaveLength(2);
+    expect(divided[0]!.amount).toBeCloseTo(divided[1]!.amount, 8);
+    expect(divided[0]!.amount * 2).toBeLessThan(0.01 * donor.genome.metabolism);
+
+    const unlinked = new Simulation(() => 0.5, false, 91_117);
+    for (const cell of [source, match!, other!]) {
+      const counterpart = unlinked.cellAt(cell.key)!;
+      counterpart.energy = cell.energy;
+      counterpart.things.push(structuredClone(cell.things[0]!));
+    }
+    const unlinkedSource = unlinked.cellAt(source.key)!;
+    const unlinkedDonor = unlinkedSource.things[0]!;
+    unlinkedSource.things[0] = { ...unlinkedDonor, genome: { ...unlinkedDonor.genome, hue: 180 } };
+    world.advance(TICK_MS);
+    unlinked.advance(TICK_MS);
+
+    expect(match!.things[0]!.progressTicks).toBeGreaterThan(
+      unlinked.cellAt(match!.key)!.things[0]!.progressTicks,
+    );
+    expect(source.energy).toBeLessThan(unlinkedSource.energy);
+  });
+
+  it("makes scarce growth energy depend on peer metabolism and not form order", () => {
+    const highDemand = growthWithPeer(1.7);
+    expect(highDemand.contested).toBe(true);
+    expect(highDemand.focalProgress).toBeLessThan(growthWithPeer(0.45).focalProgress);
+    expect(growthWithPeer(1.7, true)).toEqual(highDemand);
+    expect(highDemand.energy).toBeGreaterThanOrEqual(0);
+  });
+
   it("favors low dormancy in an energized basin and high dormancy on a lean ridge", () => {
     const world = new Simulation(() => 0.5, false, 91_117);
     const habitat = [...world.cells.values()];
@@ -346,6 +427,49 @@ describe("evolving ecology", () => {
     world.advance(TICK_MS);
     expect(world.motes).toHaveLength(0);
     expect(target.things[0]!.genome.dormancy).toBe(mote.carriedDormancy);
+  });
+
+  it("steers motes toward a matching hue and boosts the closest grower", () => {
+    const world = new Simulation(() => 0.5, false, 91_117);
+    const start = world.cellAt("20,20")!;
+    const [matching, rival] = neighbors(start).map((coordinate) => world.cellAt(coordinate)!);
+    world.cells.clear();
+    for (const cell of [start, matching!, rival!]) {
+      cell.energy = 0.4;
+      world.cells.set(cell.key, cell);
+    }
+    world.seedCells([matching!.key, rival!.key]);
+    const form = matching!.things[0]!;
+    const dull = {
+      ...form,
+      phase: "growing" as const,
+      genome: { ...form.genome, hue: 180, dormancy: 0.6 },
+    };
+    const matched = {
+      ...dull,
+      id: "matching-form",
+      genome: { ...dull.genome, hue: 358, dormancy: 1.2 },
+    };
+    matching!.things.splice(0, 1, dull, matched);
+    rival!.things[0] = { ...rival!.things[0]!, genome: { ...dull.genome } };
+    world.motes.push({
+      id: "matching-mote",
+      hue: 2,
+      payload: 1,
+      moveEvery: 1,
+      lifespan: 30,
+      age: 0,
+      direction: 1,
+      moveTimer: 0,
+      key: start.key,
+      previousKey: start.key,
+    });
+
+    world.advance(TICK_MS);
+
+    expect(world.motes[0]!.key).toBe(matching!.key);
+    expect(world.motes[0]!.carriedDormancy).toBe(matched.genome.dormancy);
+    expect(matched.progressTicks).toBeGreaterThan(dull.progressTicks);
   });
 
   it("changes source output, release speed, and the phase countdown at the cycle boundary", () => {

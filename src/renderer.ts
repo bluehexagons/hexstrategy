@@ -200,6 +200,15 @@ export class BoardRenderer {
       );
     }
 
+    if (this.hexSize >= 9) {
+      for (const cell of visibleCells) {
+        if (cell.things.length === 0) continue;
+        for (const { target, amount } of simulation.energyLinksFrom(cell)) {
+          this.drawEnergyLink(this.center(cell), this.center(target), amount);
+        }
+      }
+    }
+
     for (const cell of visibleCells) {
       const center = this.center(cell);
       if (cell.generator)
@@ -428,6 +437,25 @@ export class BoardRenderer {
       context.stroke();
       context.restore();
     }
+  }
+
+  private drawEnergyLink(from: Point, to: Point, amount: number): void {
+    const context = this.context;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const tipX = from.x + dx * 0.67;
+    const tipY = from.y + dy * 0.67;
+    context.save();
+    context.strokeStyle = `rgba(134, 222, 253, ${0.4 + Math.min(0.48, amount * 48)})`;
+    context.lineWidth = Math.max(1, this.hexSize * 0.045);
+    context.beginPath();
+    context.moveTo(from.x + dx * 0.33, from.y + dy * 0.33);
+    context.lineTo(tipX, tipY);
+    context.moveTo(tipX - dx * 0.1 - dy * 0.06, tipY - dy * 0.1 + dx * 0.06);
+    context.lineTo(tipX, tipY);
+    context.lineTo(tipX - dx * 0.1 + dy * 0.06, tipY - dy * 0.1 - dx * 0.06);
+    context.stroke();
+    context.restore();
   }
 
   private drawImprint(imprint: Imprint, center: Point): void {

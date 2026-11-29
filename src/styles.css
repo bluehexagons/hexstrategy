@@ -808,6 +808,10 @@ button.primary:not(:disabled):hover {
   margin: 6px 0 0;
 }
 
+.selection-content .energy-links {
+  color: #86defd;
+}
+
 .selection-stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
