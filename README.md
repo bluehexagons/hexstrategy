@@ -28,6 +28,12 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Growing forms in the same hex draw from a shared energy budget. High metabolism increases demand, so crowded hexes with little energy grow more slowly. The cell inspector shows active energy links and competition.
 - Motes favor similar hues when choosing where to move and give closer matches a larger growth boost. A visiting mote picks up dormancy from the closest hue match if it does not already carry the trait. A pale tail marks a mote that can pass dormancy to a new colony.
 
+### Weather
+
+- Clouds drift east. Amber patches mark breaks where sunlight heats the ground. The densest patches block all light. Extreme heat and deep shade slow growth.
+- Surface water evaporates into passing clouds. Sunny, dry air pulls more water from the ground, and ridges lose it faster than fields and basins at the same hydration. When clouds gather enough water and energy, rain returns water to the soil. Diagonal blue marks show where rain is falling.
+- Select a hex to see its local temperature, light, cloud cover, and cloud water. Pausing freezes the weather, and saves preserve the clouds in place.
+
 ### Touch
 
 - Tap a cell to select it. Drag with one finger to pan and pinch with two fingers to zoom. With a pen, tap to select and drag to pan.

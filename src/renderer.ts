@@ -12,6 +12,8 @@ import {
   type Thing,
 } from "./simulation";
 import { hexKey, type HexCoordinate } from "./hex";
+import { hashNoise } from "./noise";
+import { WEATHER_PATCH_SIZE } from "./weather";
 
 export interface Point {
   readonly x: number;
@@ -129,6 +131,10 @@ export class BoardRenderer {
   private initialized = false;
   private readonly terrainLayer = document.createElement("canvas");
   private readonly energyLayer = document.createElement("canvas");
+  private readonly weatherLayer = document.createElement("canvas");
+  private weatherPixels: ImageData | null = null;
+  private weatherWorld: Simulation | null = null;
+  private weatherTick = -1;
   private terrainView: TerrainView | null = null;
   private scene: RenderScene | null = null;
   private overviewTerrain: HTMLCanvasElement | null = null;
@@ -389,6 +395,8 @@ export class BoardRenderer {
     }
     context.imageSmoothingEnabled = false;
     context.drawImage(this.overviewTerrain, 0, 0, width, height);
+    context.imageSmoothingEnabled = true;
+    context.drawImage(this.weatherTint(simulation), 0, 0, width, height);
 
     const cellWidth = width / simulation.columns;
     const cellHeight = height / simulation.rows;
@@ -565,14 +573,14 @@ export class BoardRenderer {
     this.scene = {
       terrain,
       tick: world.ticks,
-      ground: energized.length ? this.paintEnergy(terrain, energized) : this.terrainLayer,
+      ground: this.paintGround(terrain, energized),
       features,
       links,
     };
     return this.scene;
   }
 
-  private paintEnergy(terrain: TerrainView, energized: TerrainView["tiles"]): HTMLCanvasElement {
+  private paintGround(terrain: TerrainView, energized: TerrainView["tiles"]): HTMLCanvasElement {
     const context = this.prepareGround(this.energyLayer, terrain.surface);
     context.save();
     context.resetTransform();
@@ -586,7 +594,83 @@ export class BoardRenderer {
       context.fillStyle = `rgba(110, 198, 174, ${(cell.energy - 0.08) * 0.21})`;
       context.fill();
     }
+    this.paintWeather(context, terrain);
     return this.energyLayer;
+  }
+
+  private weatherTint(world: Simulation): HTMLCanvasElement {
+    const layer = this.weatherLayer;
+    if (this.weatherWorld === world && this.weatherTick === world.ticks) return layer;
+    const { columns, rows, patches } = world.weather;
+    if (layer.width !== columns) layer.width = columns;
+    if (layer.height !== rows) layer.height = rows;
+    const context = layer.getContext("2d")!;
+    if (this.weatherPixels?.width !== columns || this.weatherPixels.height !== rows) {
+      this.weatherPixels = context.createImageData(columns, rows);
+    }
+    const pixels = this.weatherPixels;
+    for (const [index, { sunlight, rain }] of patches.entries()) {
+      const offset = index * 4;
+      const sunny = sunlight > 0.62;
+      pixels.data[offset] = sunny ? 244 : rain ? 44 : 8;
+      pixels.data[offset + 1] = sunny ? 158 : rain ? 99 : 15;
+      pixels.data[offset + 2] = sunny ? 74 : rain ? 141 : 37;
+      pixels.data[offset + 3] = sunny
+        ? ((sunlight - 0.62) / 0.38) * 102
+        : Math.max(rain ? 106 : 0, ((0.62 - sunlight) / 0.62) * 176);
+    }
+    context.putImageData(pixels, 0, 0);
+    this.weatherWorld = world;
+    this.weatherTick = world.ticks;
+    return layer;
+  }
+
+  private paintWeather(context: CanvasRenderingContext2D, terrain: TerrainView): void {
+    const { world, origin, hexSize } = terrain;
+    const board = this.boardBounds(world);
+    const left = origin.x + board.minimumX * hexSize;
+    const top = origin.y + board.minimumY * hexSize;
+    const width = board.width * hexSize;
+    const height = board.height * hexSize;
+    context.save();
+    context.globalCompositeOperation = "source-atop";
+    context.drawImage(this.weatherTint(world), left, top, width, height);
+
+    const { columns, rows, patches } = world.weather;
+    const patchWidth = WEATHER_PATCH_SIZE * SQRT_THREE * hexSize;
+    const patchHeight = WEATHER_PATCH_SIZE * 1.5 * hexSize;
+    context.beginPath();
+    for (let row = 0; row < rows; row += 1) {
+      const y = top + row * patchHeight;
+      if (
+        y + patchHeight < terrain.surface.top / this.ratio ||
+        y > (terrain.surface.top + terrain.surface.height) / this.ratio
+      )
+        continue;
+      for (let column = 0; column < columns; column += 1) {
+        const x = left + column * patchWidth;
+        if (
+          x + patchWidth < terrain.surface.left / this.ratio ||
+          x > (terrain.surface.left + terrain.surface.width) / this.ratio
+        )
+          continue;
+        const index = row * columns + column;
+        const { rain } = patches[index]!;
+        if (rain <= 0) continue;
+        const marks = Math.min(13, 3 + Math.floor(rain * 730));
+        const length = Math.min(7, hexSize * 0.33);
+        for (let mark = 0; mark < marks; mark += 1) {
+          const dropX = x + hashNoise(index, mark, world.seed + 41) * patchWidth;
+          const dropY = y + hashNoise(index, mark, world.seed + 73) * patchHeight;
+          context.moveTo(dropX, dropY);
+          context.lineTo(dropX + length * 0.42, dropY + length);
+        }
+      }
+    }
+    context.strokeStyle = "rgba(156, 210, 234, 0.53)";
+    context.lineWidth = 1;
+    context.stroke();
+    context.restore();
   }
 
   private drawTerrain(

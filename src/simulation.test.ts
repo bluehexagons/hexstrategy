@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hexDistance, neighbors } from "./hex";
+import { WEATHER_PATCH_SIZE, weatherLabel } from "./weather";
 import {
   MAP_COLUMNS,
   MAP_ROWS,
@@ -348,6 +349,7 @@ describe("saved worlds", () => {
     const loaded = Simulation.restore(snapshot);
 
     expect(loaded.snapshot()).toEqual(snapshot);
+    expect(loaded.weather.patches).toEqual(original.weather.patches);
     expect(loaded.advance(150)).toBe(1);
     original.advance(150);
     expect(loaded.ticks).not.toBe(snapshot.ticks);
@@ -360,6 +362,20 @@ describe("saved worlds", () => {
     expect(loaded.snapshot()).toEqual(original.snapshot());
   });
 
+  it("generates weather at the saved world clock for older saves", () => {
+    const original = new Simulation(undefined, false, 91_117);
+    original.advance(13 * TICK_MS);
+    const legacy = { ...original.snapshot(), weather: undefined };
+    const loaded = Simulation.restore(legacy);
+    const sameSave = Simulation.restore(legacy);
+
+    expect(loaded.weather.patches).toEqual(sameSave.weather.patches);
+    expect(loaded.weather.patches).not.toEqual(
+      new Simulation(undefined, false, 91_117).weather.patches,
+    );
+    expect(loaded.advance(TICK_MS)).toBe(1);
+  });
+
   it("keeps a saved paused clock paused", () => {
     const original = new Simulation(undefined, true, 55);
     original.setPaused(true);
@@ -368,6 +384,86 @@ describe("saved worlds", () => {
 
     expect(loaded.paused).toBe(true);
     expect(loaded.advance(TICK_MS * 8)).toBe(0);
+  });
+});
+
+describe("weather", () => {
+  it("moves regional cloud cover and produces heat, full shade, and rain together", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const starting = world.weather.patches.map(({ cover }) => cover);
+    world.advance(25 * TICK_MS);
+    const patches = world.weather.patches;
+    const conditions = patches.map(weatherLabel);
+
+    expect(patches.map(({ cover }) => cover)).not.toEqual(starting);
+    expect(conditions.filter((condition) => condition === "Extreme heat").length).toBeLessThan(
+      patches.length / 2,
+    );
+    expect(conditions).toContain("Extreme heat");
+    expect(patches.some(({ sunlight }) => sunlight === 0)).toBe(true);
+    expect(conditions).toContain("Rain");
+
+    world.setPaused(true);
+    const paused = world.weather.snapshot();
+    expect(world.advance(TICK_MS * 10)).toBe(0);
+    expect(world.weather.snapshot()).toEqual(paused);
+  });
+
+  it("collects the surface water lost to evaporation and carries it downwind", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const hydrationTotal = () =>
+      [...world.cells.values()].reduce((sum, { hydration }) => sum + hydration, 0);
+    const uncharged = world.weather.snapshot();
+    for (const patch of uncharged) patch.charge = 0;
+    world.weather.restore(uncharged, world.ticks);
+    const starting = hydrationTotal();
+    world.advance(TICK_MS);
+    const afterEvaporation = world.weather.snapshot();
+    const groundLoss = starting - hydrationTotal();
+    const collected = afterEvaporation.reduce((sum, patch) => sum + patch.collected, 0);
+    expect(world.weather.patches.every(({ rain }) => rain === 0)).toBe(true);
+    expect(groundLoss).toBeGreaterThan(0);
+    expect(collected * WEATHER_PATCH_SIZE ** 2).toBeCloseTo(groundLoss, 4);
+
+    const withoutEvaporation = Simulation.restore(world.snapshot());
+    const originalCollection = afterEvaporation[1]!.collected;
+    for (const patch of afterEvaporation) patch.collected = 0;
+    withoutEvaporation.weather.restore(afterEvaporation, world.ticks);
+    const receivingHex = { column: WEATHER_PATCH_SIZE, row: 0 };
+    world.advance(TICK_MS);
+    withoutEvaporation.advance(TICK_MS);
+    const difference =
+      world.weather.at(receivingHex).vapor - withoutEvaporation.weather.at(receivingHex).vapor;
+    expect(difference).toBeGreaterThan(0);
+    expect(difference).toBeGreaterThan(originalCollection * 0.96);
+  });
+
+  it("requires cloud energy and water for rain, which depletes vapor and wets the soil", () => {
+    const rainy = new Simulation(undefined, false, 91_117);
+    const sheltered = [...rainy.cells.values()].find(
+      (cell) => cell.buildable && rainy.weather.at(cell).cover > 0.87,
+    )!;
+    const uncharged = Simulation.restore(rainy.snapshot());
+    const dry = Simulation.restore(rainy.snapshot());
+    for (const [world, vapor, charge] of [
+      [rainy, 0.88, 0.83],
+      [uncharged, 0.88, 0],
+      [dry, 0.15, 0.83],
+    ] as const) {
+      const state = world.weather.snapshot();
+      for (const patch of state) {
+        patch.vapor = vapor;
+        patch.charge = charge;
+      }
+      world.weather.restore(state, world.ticks);
+      world.advance(TICK_MS);
+    }
+    const patch = rainy.weather.at(sheltered);
+    expect(patch.rain).toBeGreaterThan(0);
+    expect(uncharged.weather.at(sheltered).rain).toBe(0);
+    expect(dry.weather.at(sheltered).rain).toBe(0);
+    expect(uncharged.weather.at(sheltered).vapor - patch.vapor).toBeCloseTo(patch.rain);
+    expect(sheltered.hydration).toBeGreaterThan(uncharged.cellAt(sheltered.key)!.hydration);
   });
 });
 

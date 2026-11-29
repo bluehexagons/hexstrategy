@@ -881,6 +881,14 @@ button.primary:not(:disabled) {
   margin: 6px 0 0;
 }
 
+.selection-content .selection-weather {
+  margin-top: 10px;
+}
+
+.selection-weather strong {
+  color: var(--ink);
+}
+
 .selection-resources {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

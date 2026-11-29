@@ -1,4 +1,6 @@
 import { hexKey, neighbors, type HexCoordinate } from "./hex";
+import { clamp, hashNoise, valueNoise } from "./noise";
+import { Weather, type CloudState } from "./weather";
 
 export const TICK_MS = 250;
 export const MAP_COLUMNS = 96;
@@ -199,6 +201,7 @@ export interface SimulationSnapshot {
   readonly selectedKeys: string[];
   readonly activity: string[];
   readonly specimens?: Specimen[];
+  readonly weather?: CloudState[];
 }
 
 const ANIMATIONS: readonly ThingAnimation[] = [
@@ -211,6 +214,7 @@ const ANIMATIONS: readonly ThingAnimation[] = [
 ];
 
 const TERRAIN_HYDRATION = { basin: 0.75, field: 0.48, ridge: 0.24, void: 0 } as const;
+const TERRAIN_EVAPORATION = { basin: 0.006, field: 0.009, ridge: 0.014, void: 0 } as const;
 
 function terrainHydration(terrain: Terrain, moisture: number): number {
   return terrain === "void" ? 0 : TERRAIN_HYDRATION[terrain] + (moisture - 0.5) * 0.14;
@@ -229,37 +233,6 @@ const INITIAL_OFFSETS: readonly HexCoordinate[] = [
   { column: 1, row: 8 },
   { column: 6, row: 7 },
 ];
-
-function clamp(value: number, minimum = 0, maximum = 1): number {
-  return Math.max(minimum, Math.min(maximum, value));
-}
-
-function lerp(from: number, to: number, amount: number): number {
-  return from + (to - from) * amount;
-}
-
-function smooth(value: number): number {
-  return value * value * (3 - 2 * value);
-}
-
-export function hashNoise(column: number, row: number, seed: number): number {
-  let hash = Math.imul(column, 374_761_393) ^ Math.imul(row, 668_265_263) ^ seed;
-  hash = Math.imul(hash ^ (hash >>> 13), 1_274_126_177);
-  hash ^= hash >>> 16;
-  return (hash >>> 0) / 4_294_967_295;
-}
-
-function valueNoise(column: number, row: number, scale: number, seed: number): number {
-  const horizontal = column / scale;
-  const vertical = row / scale;
-  const left = Math.floor(horizontal);
-  const top = Math.floor(vertical);
-  const x = smooth(horizontal - left);
-  const y = smooth(vertical - top);
-  const upper = lerp(hashNoise(left, top, seed), hashNoise(left + 1, top, seed), x);
-  const lower = lerp(hashNoise(left, top + 1, seed), hashNoise(left + 1, top + 1, seed), x);
-  return lerp(upper, lower, y);
-}
 
 function fractalNoise(column: number, row: number, seed: number): number {
   return (
@@ -361,6 +334,7 @@ export class Simulation {
   readonly columns = MAP_COLUMNS;
   readonly rows = MAP_ROWS;
   readonly seed: number;
+  readonly weather: Weather;
   readonly cells = new Map<string, SimulationCell>();
   readonly selectedKeys = new Set<string>();
   readonly motes: Mote[] = [];
@@ -381,6 +355,7 @@ export class Simulation {
   constructor(random?: () => number, populate = true, seed?: number) {
     const seedSource = random ?? Math.random;
     this.seed = (seed ?? Math.floor(seedSource() * 4_294_967_295)) >>> 0;
+    this.weather = new Weather(this.columns, this.rows, this.seed);
     this.randomState = this.seed;
     this.hasCustomRandom = random !== undefined;
     this.random =
@@ -430,6 +405,7 @@ export class Simulation {
       selectedKeys: [...this.selectedKeys],
       activity: this.activity,
       specimens: this.specimens,
+      weather: this.weather.snapshot(),
     });
   }
 
@@ -441,6 +417,7 @@ export class Simulation {
     const simulation = new Simulation(undefined, false, state.seed);
     simulation.randomState = state.randomState;
     simulation.ticks = state.ticks;
+    simulation.weather.restore(state.weather, state.ticks);
     simulation.samples = state.samples;
     simulation.paused = state.paused;
     simulation.accumulatorMs = state.accumulatorMs;
@@ -856,6 +833,7 @@ export class Simulation {
 
   private tick(): void {
     this.ticks += 1;
+    this.weather.advance(this.ticks);
     for (const cell of this.cells.values()) {
       if (cell.resonance > 0) cell.resonance = cell.resonance < 0.02 ? 0 : cell.resonance * 0.78;
     }
@@ -901,8 +879,12 @@ export class Simulation {
       );
       const terrainTarget = terrainHydration(cell.terrain, cell.moisture);
       const seepage = (adjacentHydration - cell.hydration * adjacentCount) * 0.003;
-      this.nextHydration[cell.index] =
-        cell.hydration + (terrainTarget - cell.hydration) * 0.018 + seepage;
+      const hydration = cell.hydration + (terrainTarget - cell.hydration) * 0.018 + seepage;
+      this.nextHydration[cell.index] = this.weather.exchangeWithGround(
+        cell,
+        hydration,
+        TERRAIN_EVAPORATION[cell.terrain],
+      );
     }
 
     for (const cell of this.cells.values()) {
@@ -947,6 +929,10 @@ export class Simulation {
       const energy = cell.energy;
       const demand = growthDemand(cell);
       const coverage = growthCoverage(energy, demand);
+      const { temperature, sunlight } = this.weather.at(cell);
+      const heatStress = clamp((temperature - 45) / 11) * 0.3;
+      const shadeStress = (1 - clamp(sunlight / 0.2)) * 0.16;
+      const weatherGrowth = 1 - heatStress - shadeStress;
       let waterUsed = 0;
       for (const thing of cell.things) {
         if (thing.phase === "ready") {
@@ -971,7 +957,11 @@ export class Simulation {
           (1 - clamp(cell.hydration / (0.45 - dormancy * 0.22))) * (0.52 - dormancy * 0.36);
         waterUsed += thing.genome.metabolism * 0.0025 * (1 - dormancy * 0.6);
         thing.progressTicks +=
-          thing.genome.growthRate * availableEnergy * activeGrowth * (1 - dryStress);
+          thing.genome.growthRate *
+          availableEnergy *
+          activeGrowth *
+          (1 - dryStress) *
+          weatherGrowth;
         if (thing.progressTicks >= thing.growthTicks) {
           thing.progressTicks = thing.growthTicks;
           thing.phase = "ready";
