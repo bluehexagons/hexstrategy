@@ -150,13 +150,29 @@
 
       <div class="navigation-hud hud-panel">
         <div class="overview-wrap" id="overview-panel">
-          <span>Overview</span>
+          <div class="overview-heading">
+            <span>Overview</span>
+            <button
+              class="hud-button"
+              id="hydration-view-button"
+              type="button"
+              aria-pressed="false"
+              aria-controls="game-canvas overview-canvas hydration-legend"
+              title="Show soil hydration (H)"
+            >
+              Hydration
+            </button>
+          </div>
           <canvas
             id="overview-canvas"
             role="button"
             tabindex="0"
             aria-label="World overview. Tap or click to jump. Use arrow keys to pan and Enter to recenter."
           ></canvas>
+        </div>
+        <div class="hydration-legend" id="hydration-legend" hidden>
+          <div class="hydration-legend-labels"><span>Dry 0%</span><span>Wet 100%</span></div>
+          <div class="hydration-scale" id="hydration-scale" aria-hidden="true"></div>
         </div>
         <div class="camera-tools" aria-label="Camera controls" role="group">
           <button class="hud-button" id="zoom-out-button" type="button" aria-label="Zoom out">
@@ -300,6 +316,10 @@
                 for forms with low dormancy. Rooted forms draw in water from nearby hexes. Roaming
                 forms seek out wetter ground and drink. Flux forms store and release water as the
                 source cycle changes.
+              </dd>
+              <dd>
+                Choose <strong>Hydration</strong> in the overview or press <kbd>H</kbd> to shade
+                cells by soil moisture. Select a cell to read its exact level.
               </dd>
             </div>
             <div>

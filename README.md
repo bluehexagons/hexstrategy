@@ -15,6 +15,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Open the selection inspector and choose **Deselect cells** to leave selected cells as they are.
 - Open the inspector to see a cell’s energy and hydration, plus each form’s stage, behavior, and pulse timer. Use **Find ready** beside the world stats to visit ready forms and choose which to collect.
 - The overview map jumps directly to distant parts of the world. On compact screens, open it with **Map** beside the zoom controls.
+- Choose **Hydration** in the overview or press **H** to shade the map by soil moisture. The legend runs from dry brown to wet blue, and the cell inspector gives an exact reading.
 
 ### Ecology
 

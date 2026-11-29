@@ -60,6 +60,18 @@ const TERRAIN_COLORS: Readonly<
   void: { fill: "#090d10", stroke: "#1b2529", overview: "#0e1417" },
 };
 const SELECTION_COLOR = "#c1e68a";
+export const HYDRATION_COLORS = ["#4a3024", "#574638", "#435963", "#386e87", "#549ab0"] as const;
+
+function hydrationBand(hydration: number): number {
+  return Math.min(HYDRATION_COLORS.length - 1, Math.floor(hydration * HYDRATION_COLORS.length));
+}
+
+function fillHydration(context: CanvasRenderingContext2D, bands: Path2D[]): void {
+  for (const [index, color] of HYDRATION_COLORS.entries()) {
+    context.fillStyle = color;
+    context.fill(bands[index]!);
+  }
+}
 
 interface TerrainView {
   readonly world: Simulation;
@@ -130,7 +142,8 @@ export class BoardRenderer {
   private origin: Point = { x: 0, y: 0 };
   private initialized = false;
   private readonly terrainLayer = document.createElement("canvas");
-  private readonly energyLayer = document.createElement("canvas");
+  private readonly groundLayer = document.createElement("canvas");
+  private hydrationView = false;
   private readonly weatherLayer = document.createElement("canvas");
   private weatherPixels: ImageData | null = null;
   private weatherWorld: Simulation | null = null;
@@ -202,6 +215,12 @@ export class BoardRenderer {
   invalidateWorld(): void {
     this.scene = null;
     this.overviewWorld = null;
+  }
+
+  setHydrationView(enabled: boolean): void {
+    if (this.hydrationView === enabled) return;
+    this.hydrationView = enabled;
+    this.invalidateWorld();
   }
 
   resetCamera(): void {
@@ -379,27 +398,24 @@ export class BoardRenderer {
     context.fillStyle = "rgba(5, 9, 10, 0.92)";
     context.fillRect(0, 0, width, height);
 
-    if (!this.overviewTerrain || this.overviewSeed !== simulation.seed) {
-      const terrain = document.createElement("canvas");
-      terrain.width = simulation.columns;
-      terrain.height = simulation.rows;
-      const terrainContext = terrain.getContext("2d");
-      if (terrainContext) {
-        for (const cell of simulation.cells.values()) {
-          terrainContext.fillStyle = TERRAIN_COLORS[cell.terrain].overview;
-          terrainContext.fillRect(cell.column, cell.row, 1, 1);
-        }
-      }
-      this.overviewTerrain = terrain;
-      this.overviewSeed = simulation.seed;
-    }
-    context.imageSmoothingEnabled = false;
-    context.drawImage(this.overviewTerrain, 0, 0, width, height);
-    context.imageSmoothingEnabled = true;
-    context.drawImage(this.weatherTint(simulation), 0, 0, width, height);
-
     const cellWidth = width / simulation.columns;
     const cellHeight = height / simulation.rows;
+    if (this.hydrationView) {
+      const bands = HYDRATION_COLORS.map(() => new Path2D());
+      for (const cell of simulation.cells.values()) {
+        if (!cell.buildable) continue;
+        bands[hydrationBand(cell.hydration)]!.rect(
+          cell.column * cellWidth,
+          cell.row * cellHeight,
+          cellWidth,
+          cellHeight,
+        );
+      }
+      fillHydration(context, bands);
+    } else {
+      this.paintOverviewTerrain(context, simulation, width, height);
+    }
+
     for (const cell of simulation.cells.values()) {
       if (cell.generator) {
         context.fillStyle = "#f0d35f";
@@ -422,6 +438,32 @@ export class BoardRenderer {
         );
       }
     }
+  }
+
+  private paintOverviewTerrain(
+    context: CanvasRenderingContext2D,
+    simulation: Simulation,
+    width: number,
+    height: number,
+  ): void {
+    if (!this.overviewTerrain || this.overviewSeed !== simulation.seed) {
+      const terrain = document.createElement("canvas");
+      terrain.width = simulation.columns;
+      terrain.height = simulation.rows;
+      const terrainContext = terrain.getContext("2d");
+      if (terrainContext) {
+        for (const cell of simulation.cells.values()) {
+          terrainContext.fillStyle = TERRAIN_COLORS[cell.terrain].overview;
+          terrainContext.fillRect(cell.column, cell.row, 1, 1);
+        }
+      }
+      this.overviewTerrain = terrain;
+      this.overviewSeed = simulation.seed;
+    }
+    context.imageSmoothingEnabled = false;
+    context.drawImage(this.overviewTerrain, 0, 0, width, height);
+    context.imageSmoothingEnabled = true;
+    context.drawImage(this.weatherTint(simulation), 0, 0, width, height);
   }
 
   cellAtPoint(simulation: Simulation, x: number, y: number): SimulationCell | null {
@@ -562,7 +604,7 @@ export class BoardRenderer {
     const links: RenderScene["links"][number][] = [];
     for (const tile of terrain.tiles) {
       const { cell } = tile;
-      if (cell.buildable && cell.energy > 0.08) energized.push(tile);
+      if (!this.hydrationView && cell.buildable && cell.energy > 0.08) energized.push(tile);
       if (cell.generator || cell.resonance > 0.02 || cell.things.length || cell.imprints.length) {
         features.push(cell);
       }
@@ -581,7 +623,7 @@ export class BoardRenderer {
   }
 
   private paintGround(terrain: TerrainView, energized: TerrainView["tiles"]): HTMLCanvasElement {
-    const context = this.prepareGround(this.energyLayer, terrain.surface);
+    const context = this.prepareGround(this.groundLayer, terrain.surface);
     context.save();
     context.resetTransform();
     context.drawImage(this.terrainLayer, 0, 0);
@@ -589,13 +631,23 @@ export class BoardRenderer {
 
     // Inset the tint by half a stroke at the hex edge to leave the grid lines clear.
     const radius = terrain.hexSize * 0.98 - terrainLineWidth(terrain.hexSize) / SQRT_THREE;
+    if (this.hydrationView) {
+      const bands = HYDRATION_COLORS.map(() => new Path2D());
+      for (const { cell, center } of terrain.tiles) {
+        if (!cell.buildable) continue;
+        this.traceHex(bands[hydrationBand(cell.hydration)]!, center, radius);
+      }
+      fillHydration(context, bands);
+      return this.groundLayer;
+    }
+
     for (const { cell, center } of energized) {
       this.hexPath(context, center, radius);
       context.fillStyle = `rgba(110, 198, 174, ${(cell.energy - 0.08) * 0.21})`;
       context.fill();
     }
     this.paintWeather(context, terrain);
-    return this.energyLayer;
+    return this.groundLayer;
   }
 
   private weatherTint(world: Simulation): HTMLCanvasElement {
@@ -999,14 +1051,18 @@ export class BoardRenderer {
 
   private hexPath(context: CanvasRenderingContext2D, center: Point, radius: number): void {
     context.beginPath();
+    this.traceHex(context, center, radius);
+  }
+
+  private traceHex(path: CanvasPath, center: Point, radius: number): void {
     for (let index = 0; index < 6; index += 1) {
       const corner = HEX_CORNERS[index]!;
       const x = center.x + radius * corner.x;
       const y = center.y + radius * corner.y;
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
+      if (index === 0) path.moveTo(x, y);
+      else path.lineTo(x, y);
     }
-    context.closePath();
+    path.closePath();
   }
 }
 

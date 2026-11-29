@@ -498,6 +498,7 @@ button.primary:not(:disabled) {
 }
 
 .game {
+  --hydration-legend-height: 36px;
   --edge-top: calc(8px + var(--safe-top));
   --edge-right: calc(8px + var(--safe-right));
   --edge-bottom: calc(8px + var(--safe-bottom));
@@ -762,8 +763,41 @@ button.primary:not(:disabled) {
   padding: 7px;
 }
 
-.overview-wrap span {
-  margin: 0 0 6px;
+.overview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.overview-heading .hud-button {
+  min-height: 28px;
+  padding-inline: 8px;
+  font-size: 11px;
+}
+
+.hydration-legend {
+  height: var(--hydration-legend-height);
+  padding: 6px 8px 7px;
+  border-top: 1px solid var(--line);
+}
+
+.hydration-legend-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font: 10px/12px var(--mono);
+}
+
+.hydration-scale {
+  display: flex;
+  height: 6px;
+}
+
+.hydration-scale span {
+  flex: 1;
 }
 
 #overview-canvas {
@@ -1206,6 +1240,10 @@ button.primary:not(:disabled) {
     min-height: 44px;
   }
 
+  .overview-heading .hud-button {
+    min-height: 44px;
+  }
+
   .camera-tools .overview-toggle {
     display: flex;
   }
@@ -1248,6 +1286,16 @@ button.primary:not(:disabled) {
     left: -1px;
     width: min(282px, calc(100vw - var(--edge-left) - var(--edge-right)));
   }
+
+  .game:has(.hydration-legend:not([hidden])) .selection-panel {
+    bottom: calc(100% + 6px + var(--hydration-legend-height));
+    max-height: max(
+      86px,
+      calc(
+        100dvh - var(--edge-top) - var(--controls-bottom) - 135px - var(--hydration-legend-height)
+      )
+    );
+  }
 }
 
 @media (max-height: 480px) {
@@ -1284,7 +1332,8 @@ button.primary:not(:disabled) {
     min-height: 44px;
   }
 
-  .camera-tools .hud-button {
+  .camera-tools .hud-button,
+  .overview-heading .hud-button {
     min-width: 44px;
     min-height: 44px;
   }

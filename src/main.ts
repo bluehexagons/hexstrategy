@@ -1,5 +1,5 @@
 import { hexKey, type HexCoordinate } from "./hex";
-import { BoardRenderer, type Point } from "./renderer";
+import { BoardRenderer, HYDRATION_COLORS, type Point } from "./renderer";
 import {
   formBehaviorLabel,
   maturePulseRemaining,
@@ -49,6 +49,9 @@ const canvas = element("game-canvas", HTMLCanvasElement);
 const overviewCanvas = element("overview-canvas", HTMLCanvasElement);
 const overviewPanel = element("overview-panel", HTMLDivElement);
 const overviewToggle = element("overview-toggle", HTMLButtonElement);
+const hydrationViewButton = element("hydration-view-button", HTMLButtonElement);
+const hydrationLegend = element("hydration-legend", HTMLDivElement);
+const hydrationScale = element("hydration-scale", HTMLDivElement);
 const canvasWrap = element("canvas-wrap", HTMLDivElement);
 const sampleCount = element("sample-count", HTMLElement);
 const worldSeed = element("world-seed", HTMLElement);
@@ -329,6 +332,17 @@ function setOverviewOpen(open: boolean): void {
     overviewDirty = true;
     queueFrame();
   }
+}
+
+function toggleHydrationView(): void {
+  const enabled = hydrationLegend.hidden === true;
+  hydrationLegend.hidden = !enabled;
+  hydrationViewButton.setAttribute("aria-pressed", String(enabled));
+  hydrationViewButton.title = enabled ? "Show normal map (H)" : "Show soil hydration (H)";
+  canvas.setAttribute("aria-describedby", enabled ? "map-help hydration-legend" : "map-help");
+  renderer.setHydrationView(enabled);
+  queueCameraRedraw();
+  showToast(enabled ? "Hydration view on." : "Hydration view off.");
 }
 
 function syncSelection(): void {
@@ -869,6 +883,9 @@ window.addEventListener("keydown", (event) => {
     case "p":
       if (!event.repeat) togglePause();
       break;
+    case "h":
+      if (!event.repeat) toggleHydrationView();
+      break;
     case "0":
       resetCamera();
       break;
@@ -966,6 +983,12 @@ selectionModeButton.addEventListener("click", () => {
 });
 
 setOverviewOpen(!compactCameraQuery.matches);
+for (const color of HYDRATION_COLORS) {
+  const band = document.createElement("span");
+  band.style.backgroundColor = color;
+  hydrationScale.append(band);
+}
+hydrationViewButton.addEventListener("click", toggleHydrationView);
 compactCameraQuery.addEventListener("change", () => setOverviewOpen(!compactCameraQuery.matches));
 overviewToggle.addEventListener("click", () => {
   const open = overviewPanel.hidden === true;
