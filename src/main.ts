@@ -107,15 +107,16 @@ function actionKeys(): string[] {
 }
 
 function describeCell(cell: SimulationCell): string {
-  if (!cell.buildable) return `Cell ${cell.column + 1}.${cell.row + 1}, void and unbuildable.`;
+  if (!cell.buildable)
+    return `Cell ${cell.column + 1}.${cell.row + 1}, void. Forms cannot grow here.`;
   const ready = cell.things.filter(({ phase }) => phase === "ready").length;
   const growing = cell.things.filter(({ phase }) => phase === "growing").length;
   const waiting = cell.things.length - ready - growing;
   const contents =
     cell.things.length === 0
       ? "empty"
-      : `${plural(waiting, "waiting thing")}, ${plural(growing, "growing thing")}, ${plural(ready, "ready thing")}`;
-  const source = cell.generator ? " Timed source present." : "";
+      : `${plural(waiting, "waiting form")}, ${plural(growing, "growing form")}, ${plural(ready, "ready form")}`;
+  const source = cell.generator ? " Energy source." : "";
   return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${contents}, ${plural(cell.imprints.length, "imprint")}.${source}`;
 }
 
@@ -157,8 +158,8 @@ function updateCanvasDescription(): void {
   canvas.setAttribute(
     "aria-label",
     coarsePointerQuery.matches
-      ? `Realtime hex growth map. ${selection}${cursor} Tap to select, drag to pan, pinch to zoom, and use the on-screen action buttons.`
-      : `Realtime hex growth map. ${selection}${cursor} Use arrow keys to move, Enter to select, A to seed, S to pulse, and D to clear.`,
+      ? `Hex map. ${selection}${cursor} Tap to select, drag to pan, pinch to zoom, and use the on-screen action buttons.`
+      : `Hex map. ${selection}${cursor} Use arrow keys to move, Enter to select, A to seed, S to pulse, and D to clear.`,
   );
 }
 
@@ -166,7 +167,7 @@ function renderSelection(): void {
   const cells = selectedCells();
   if (cells.length === 0) {
     selectionContent.innerHTML = `
-      <p>${coarsePointerQuery.matches ? "Tap" : "Click"} a hex to inspect it. Select a red form to collect a sample on the next tick.</p>
+      <p>${coarsePointerQuery.matches ? "Tap" : "Click"} a hex to inspect it. Select a red form to collect it on the next tick.</p>
     `;
     return;
   }
@@ -185,24 +186,24 @@ function renderSelection(): void {
   const energy = cells.reduce((total, cell) => total + cell.energy, 0) / cells.length;
   const title = singleCell
     ? `Cell ${singleCell.column + 1}.${singleCell.row + 1}`
-    : `${cells.length} cells linked`;
+    : `${cells.length} cells`;
   const state = !cells.every(({ buildable }) => buildable)
-    ? "Selection includes a void. Void cells cannot be seeded or pulsed."
+    ? "Void cells cannot be seeded or pulsed."
     : ready > 0
-      ? "Ready mutation queued for the next 250 ms tick."
+      ? "Ready to collect on the next tick."
       : things > 0
-        ? "Selection armed. It will be picked when red; Pulse adds energy here and nearby."
+        ? "Collects the first red form in each selected cell."
         : singleCell?.generator
-          ? "Source selected. Pulse it to release a mote and brighten nearby cells."
-          : "Empty cells selected. Seed a form or Pulse to energize this area.";
+          ? "Pulse this source to release a mote."
+          : "";
   const ecology = singleCell
-    ? `${singleCell.terrain} terrain · ${singleCell.generator ? "source online" : "ambient field"}`
-    : "linked field sample";
+    ? `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`
+    : "";
   const habitat =
     singleCell?.terrain === "basin"
-      ? "Basins hold energy and favor faster growth."
+      ? "Basins retain energy."
       : singleCell?.terrain === "ridge"
-        ? "Ridges lose energy quickly. Dormant forms grow better in lean conditions."
+        ? "Ridges lose energy faster."
         : "";
   const traits = singleCell?.things.map(({ genome }) => genome.dormancy.toFixed(2)) ?? [];
   const lineages = new Set(
@@ -212,17 +213,17 @@ function renderSelection(): void {
   );
   selectionContent.innerHTML = `
     <div class="selection-profile">
-      <span class="selection-glyph" aria-hidden="true">${ready > 0 ? "◆" : "◇"}</span>
-      <div><span>${ecology}</span><h2>${title}</h2></div>
+      <h2>${title}</h2>
+      ${ecology ? `<span>${ecology}</span>` : ""}
     </div>
-    <p class="selection-note">${state}</p>
+    ${state ? `<p>${state}</p>` : ""}
     <dl class="selection-stats">
-      <div><dt>Things</dt><dd>${things}</dd></div>
+      <div><dt>Forms</dt><dd>${things}</dd></div>
       <div><dt>Ready</dt><dd>${ready}</dd></div>
       <div><dt>Energy</dt><dd>${Math.round(energy * 100)}%</dd></div>
-      <div><dt>Gen</dt><dd>${generation || "—"}</dd></div>
+      <div><dt>Max gen</dt><dd>${generation || "—"}</dd></div>
     </dl>
-    <p class="imprint-count">${plural(imprints, "persistent imprint")}</p>
+    ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}
     ${habitat ? `<p>${habitat}</p>` : ""}
     ${traits.length > 0 ? `<p>Dormancy ${traits.join(" / ")}</p>` : ""}
     ${lineages.size > 0 ? `<p>${lineages.size === 1 ? "Lineage" : "Lineages"} ${[...lineages].join(", ")}</p>` : ""}
@@ -325,7 +326,7 @@ function armSpecimen(number?: number): void {
 function runSeedAction(): void {
   const keys = actionKeys();
   if (keys.length === 0) {
-    showToast("SELECT OR HOVER A CELL");
+    showToast("Select or point to a cell.");
     return;
   }
   const specimen = armedSpecimen;
@@ -334,42 +335,40 @@ function runSeedAction(): void {
   syncInterface();
   showToast(
     seeded === 0
-      ? "NO OPEN SEED SLOTS"
+      ? "No room to plant in these cells."
       : specimen === undefined
-        ? `SEEDED ${plural(seeded, "THING").toUpperCase()}`
-        : `PLANTED SPECIMEN ${specimen} IN ${plural(seeded, "CELL").toUpperCase()}`,
+        ? `Seeded ${plural(seeded, "form")}.`
+        : `Planted specimen ${specimen} in ${plural(seeded, "cell")}.`,
   );
 }
 
 function runClearAction(): void {
   const keys = actionKeys();
   if (keys.length === 0) {
-    showToast("SELECT OR HOVER A CELL");
+    showToast("Select or point to a cell.");
     return;
   }
   const cleared = simulation.clearCells(keys);
   syncInterface();
-  showToast(cleared > 0 ? `CLEARED ${plural(cleared, "CELL").toUpperCase()}` : "NOTHING TO CLEAR");
+  showToast(cleared > 0 ? `Cleared ${plural(cleared, "cell")}.` : "No forms or imprints to clear.");
 }
 
 function runPulseAction(): void {
   const keys = actionKeys();
   if (keys.length === 0) {
-    showToast("SELECT OR HOVER A CELL");
+    showToast("Select or point to a cell.");
     return;
   }
   const pulsed = simulation.pulseCells(keys);
   syncInterface();
-  showToast(
-    pulsed > 0 ? `PULSED ${plural(pulsed, "CELL").toUpperCase()}` : "VOID CANNOT BE PULSED",
-  );
+  showToast(pulsed > 0 ? `Pulsed ${plural(pulsed, "cell")}.` : "Void cells cannot be pulsed.");
 }
 
 function togglePause(): void {
   simulation.setPaused(!simulation.paused);
   previousFrame = performance.now();
   syncInterface();
-  showToast(simulation.paused ? "WORLD CLOCK PAUSED" : "WORLD CLOCK LIVE");
+  showToast(simulation.paused ? "World paused." : "World resumed.");
 }
 
 function startWorld(saved?: SavedGame): void {
@@ -419,17 +418,15 @@ function updateHover(point: Point): void {
   hoveredKey = renderer.cellAtPoint(simulation, point.x, point.y)?.key ?? null;
   canvas.classList.toggle("interactive", hoveredKey !== null && !spacePressed);
   const cell = hoveredKey ? simulation.cellAt(hoveredKey) : undefined;
-  const contents = !cell?.buildable
-    ? "void"
-    : cell.things.some(({ phase }) => phase === "ready")
-      ? "ready"
-      : cell.generator
-        ? "source"
-        : cell.things.length > 0
-          ? "form"
-          : "empty";
+  const contents = cell?.things.some(({ phase }) => phase === "ready")
+    ? "ready"
+    : cell?.generator
+      ? "source"
+      : cell?.things.length
+        ? "form"
+        : "empty";
   cellHint.textContent = cell
-    ? `${cell.column + 1}.${cell.row + 1} · ${cell.terrain} · ${contents} · click to select`
+    ? `Cell ${cell.column + 1}.${cell.row + 1} · ${cell.terrain}${cell.buildable ? ` · ${contents}` : ""}`
     : "";
   cellHint.classList.toggle("visible", Boolean(cell));
 }
@@ -539,9 +536,9 @@ function finishTouch(event: PointerEvent, cancelled = false): void {
       showToast(
         multiSelectMode
           ? wasSelected
-            ? "CELL REMOVED"
-            : "CELL ADDED"
-          : `CELL ${cell.column + 1}.${cell.row + 1}`,
+            ? "Cell deselected."
+            : "Cell added to selection."
+          : `Selected cell ${cell.column + 1}.${cell.row + 1}.`,
       );
     } else if (!multiSelectMode) {
       simulation.clearSelection();
@@ -757,12 +754,12 @@ zoomInButton.addEventListener("click", () => zoomFromCenter(1.22));
 cameraResetButton.addEventListener("click", () => {
   renderer.resetCamera(simulation);
   syncCamera();
-  showToast("CAMERA RECENTERED");
+  showToast("Camera centered.");
 });
 selectionModeButton.addEventListener("click", () => {
   multiSelectMode = !multiSelectMode;
   selectionModeButton.setAttribute("aria-pressed", String(multiSelectMode));
-  showToast(multiSelectMode ? "MULTI-SELECT ON" : "MULTI-SELECT OFF");
+  showToast(multiSelectMode ? "Multi-select on." : "Multi-select off.");
 });
 
 overviewCanvas.addEventListener("pointerdown", (event) => {
@@ -785,14 +782,14 @@ overviewCanvas.addEventListener("pointerdown", (event) => {
   renderer.centerOn({ column, row });
   hoveredKey = hexKey({ column, row });
   syncCamera();
-  showToast(`CAMERA · ${column + 1}.${row + 1}`);
+  showToast(`Camera at ${column + 1}.${row + 1}.`);
 });
 overviewCanvas.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" && event.key !== " ") return;
   event.preventDefault();
   renderer.resetCamera(simulation);
   syncCamera();
-  showToast("CAMERA RECENTERED");
+  showToast("Camera centered.");
 });
 
 const resizeObserver = new ResizeObserver(() => {
@@ -822,8 +819,8 @@ function frame(time: number): void {
   if (collected > 0) {
     showToast(
       collected === 1
-        ? `SPECIMEN ${simulation.samples} COLLECTED`
-        : `${collected} SPECIMENS COLLECTED`,
+        ? `Collected specimen ${simulation.samples}.`
+        : `Collected ${collected} specimens.`,
     );
   }
   framesSinceSample += 1;
@@ -848,7 +845,7 @@ setupMenus({
   specimens: () => simulation.specimens,
   armSpecimen: (number) => {
     armSpecimen(number);
-    showToast("CHOOSE CELLS, THEN PLANT");
+    showToast("Select cells, then choose Plant.");
   },
   lineageHabitats: (number) => simulation.lineageHabitats(number),
   locate: (coordinate) => {
@@ -857,6 +854,6 @@ setupMenus({
     syncCamera();
     updateCanvasDescription();
     announceCursor();
-    showToast(`LINEAGE AT ${coordinate.column + 1}.${coordinate.row + 1}`);
+    showToast(`Lineage at ${coordinate.column + 1}.${coordinate.row + 1}.`);
   },
 });

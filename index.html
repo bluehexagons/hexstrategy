@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
-      content="Hex Strategy, a large procedural realtime canvas simulation inspired by a 2011 prototype."
+      content="A real-time hex-grid simulation of energy, growth, and inherited traits."
     />
-    <meta name="theme-color" content="#080d0e" />
+    <meta name="theme-color" content="#0d1211" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><path fill=%22%23b7ef53%22 d=%22M32 3 57 17v30L32 61 7 47V17z%22/><path fill=%22%23080d0e%22 d=%22M32 12 49 22v20L32 52 15 42V22z%22/><circle cx=%2232%22 cy=%2232%22 r=%226%22 fill=%22%23ff6769%22/></svg>"
     />
-    <title>Hex Strategy — Abstract Living Grid</title>
+    <title>Hex Strategy</title>
   </head>
   <body>
     <div class="boot-screen" id="boot-screen" role="status">
@@ -27,7 +27,7 @@
         <canvas id="game-canvas" tabindex="0" aria-describedby="map-help"></canvas>
       </div>
       <p class="sr-only" id="map-help">
-        Use the overview to jump across the world. Open the game menu for all controls.
+        Use the map overview to move the camera. See Controls in the pause menu.
       </p>
       <div class="sr-only" id="map-announcer" aria-live="polite" aria-atomic="true"></div>
       <div class="status-toast" id="status-toast" role="status"></div>
@@ -35,12 +35,7 @@
 
       <header class="game-header">
         <section class="world-hud hud-panel" aria-label="World status">
-          <div class="world-identity">
-            <span class="hex-mark" aria-hidden="true"></span>
-            <div>
-              <b>Hex Strategy</b><small>World <span id="world-seed"></span></small>
-            </div>
-          </div>
+          <div class="world-identity"><small>World seed</small><b id="world-seed"></b></div>
           <div class="telemetry">
             <span><small>Samples</small><b id="sample-count">0</b></span>
             <span><small>Forms</small><b id="thing-count">0</b></span>
@@ -80,7 +75,7 @@
       <details class="inspector hud-panel" id="inspector">
         <summary>
           <span id="selection-status">No cells selected</span>
-          <span class="inspector-chevron" aria-hidden="true">⌃</span>
+          <span class="inspector-chevron" aria-hidden="true"></span>
         </summary>
         <div id="selection-content" class="selection-content"></div>
       </details>
@@ -170,22 +165,22 @@
       <section class="menu-panel">
         <div class="menu-heading">
           <span class="hex-mark" aria-hidden="true"></span>
-          <h1 id="menu-heading" tabindex="-1">Hex <br />Strategy</h1>
+          <h1 id="menu-heading" tabindex="-1">Hex Strategy</h1>
         </div>
         <div class="menu-page" id="title-menu">
           <button class="menu-button" id="continue-button" type="button" disabled>Continue</button>
-          <button class="menu-button primary" id="new-game-button" type="button">New Game</button>
-          <button class="menu-button" id="title-load-button" type="button">Load Game</button>
+          <button class="menu-button primary" id="new-game-button" type="button">New game</button>
+          <button class="menu-button" id="title-load-button" type="button">Load game</button>
           <button class="menu-button" id="title-controls-button" type="button">Controls</button>
         </div>
         <div class="menu-page" id="pause-menu" hidden>
           <button class="menu-button primary" id="resume-button" type="button">Resume</button>
-          <button class="menu-button" id="save-button" type="button">Save Game</button>
+          <button class="menu-button" id="save-button" type="button">Save game</button>
           <button class="menu-button" id="specimens-button" type="button">Specimens</button>
-          <button class="menu-button" id="pause-load-button" type="button">Load Game</button>
+          <button class="menu-button" id="pause-load-button" type="button">Load game</button>
           <button class="menu-button" id="pause-controls-button" type="button">Controls</button>
           <button class="menu-button" id="return-title-button" type="button">
-            Save &amp; Return to Main Menu
+            Save and return to title
           </button>
         </div>
         <div class="menu-page" id="slots-menu" hidden>
@@ -209,18 +204,19 @@
             <div>
               <dt>Select</dt>
               <dd>
-                Click or tap a hex. Drag across cells with the mouse, hold Shift to add, or use
-                Multi to toggle.
+                Click or tap a cell. Drag to select several with the mouse. Hold
+                <kbd>Shift</kbd> to add cells, or use Multi to toggle them.
               </dd>
             </div>
             <div>
-              <dt>Keyboard</dt>
-              <dd>Use arrow keys to move the cursor and Enter to select a hex.</dd>
+              <dt>Map cursor</dt>
+              <dd>Move with the arrow keys. Press <kbd>Enter</kbd> to select.</dd>
             </div>
             <div>
               <dt>Pan</dt>
               <dd>
-                Drag with one finger, right-drag, or hold Space and drag. Use the overview to jump.
+                Drag with one finger or the right mouse button. You can also hold
+                <kbd>Space</kbd> and drag, or choose a point on the overview.
               </dd>
             </div>
             <div>
@@ -228,10 +224,10 @@
               <dd>Pinch or use the wheel. Press <kbd>0</kbd> to recenter.</dd>
             </div>
             <div>
-              <dt>Shape the world</dt>
+              <dt>Cell actions</dt>
               <dd>
-                <kbd>A</kbd> Seed a form. <kbd>S</kbd> Pulse nearby cells and release motes from
-                sources. <kbd>D</kbd> Clear forms and imprints.
+                <kbd>A</kbd> seeds a form. <kbd>S</kbd> adds energy and releases a mote from a
+                source. <kbd>D</kbd> clears forms and imprints.
               </dd>
             </div>
             <div>
@@ -241,8 +237,8 @@
             <div>
               <dt>Ecology</dt>
               <dd>
-                Basins hold energy. On ridges and during lulls, dormant forms conserve it. A mote
-                with a pale tail carries dormancy to its next colony.
+                Basins retain energy. High dormancy helps forms grow when energy is low. Motes with
+                pale tails carry dormancy to new colonies.
               </dd>
             </div>
           </dl>

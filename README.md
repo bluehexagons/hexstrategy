@@ -1,16 +1,14 @@
 # Hex Strategy
 
-[Play the realtime demo](https://bluehexagons.github.io/hexstrategy/)
+[Play Hex Strategy](https://bluehexagons.github.io/hexstrategy/)
 
-Hex Strategy is a modern restoration of a small canvas experiment begun around 2008–2011. It is an open-ended realtime systems toy running across a procedurally generated 96 × 64 lattice. Energy diffuses between 6,144 linked cells, timed sources produce autonomous motes, motes navigate and colonize the field, and procedural forms inherit and mutate their traits between generations.
-
-This deliberately follows the character of the original prototype instead of turning it into a conventional turn-based tactics game. The clock runs continuously at one simulation tick every 250 milliseconds, the shapes and colors are procedural, and the interaction remains direct and slightly strange.
+Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2011. Energy diffuses across a 96 × 64 hex grid. Sources release motes that can start new colonies, and forms pass on their traits and shapes with small mutations. The simulation advances once every 250 milliseconds.
 
 ## How to play
 
-- Choose **New Game** on the title screen to generate a new world. **Continue** opens your most recent save, and **Load Game** lets you choose a slot.
-- Open **Menu** or press **Esc** to pause play and access the three save slots, controls, and main menu. **Save Game** records the world and camera in this browser. Use **Load Game** to manage or delete saves.
-- The game writes a separate autosave every 30 seconds during gameplay and when you choose **Save & Return to Main Menu**.
+- Choose **New game** to generate a world. **Continue** opens your most recent save. Use **Load game** to choose a slot or delete a save.
+- Open **Menu** or press **Esc** to pause. **Save game** records the world and camera in one of three slots in this browser.
+- The game updates the autosave every 30 seconds during play and when you choose **Save and return to title**.
 - When an armed shape turns red, it is collected on the next tick. Its successor inherits a mutated genome and shape. The **Specimens** menu keeps the latest 12 collected forms. Choose one, select cells, and use **Plant** to grow copies of the same form in different habitats.
 - Choose **Compare** beside a specimen to see its living lineage by habitat, including form count, highest generation, and mean dormancy. **Locate** centers the camera on a relative in that habitat.
 - Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
@@ -37,7 +35,7 @@ This deliberately follows the character of the original prototype instead of tur
 - Right-drag, middle-drag, or Space-drag to pan. Use the wheel to zoom around the pointer.
 - Press **P** to pause the world clock and **0** to recenter the camera.
 
-Dark rifts are procedurally generated unbuildable terrain; coordinate 3.3 remains dark in every seed because it was the one unbuildable tile encoded in the original level. There is no win state; the sample counter, evolving ecology, and accumulated imprints are the record of the run.
+Void cells cannot support forms. Cell 3.3 is always void, as it was in the original prototype. Play continues until you leave the world.
 
 ## Restored concepts
 

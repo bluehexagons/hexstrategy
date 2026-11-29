@@ -1,14 +1,14 @@
 :root {
   font-family: "Aptos", "Segoe UI", system-ui, sans-serif;
   color-scheme: dark;
-  color: #eef5eb;
-  background: #080d0d;
-  --ink: #eef5eb;
-  --muted: #a3b4ac;
-  --line: #354842;
-  --panel: #101918f2;
-  --acid: #baef6c;
-  --cyan: #8ae2db;
+  color: #edf1eb;
+  background: #0c1010;
+  --ink: #edf1eb;
+  --muted: #a6b2ad;
+  --line: #354440;
+  --panel: #141c1b;
+  --acid: #c1e68a;
+  --cyan: #91d8d0;
   --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
 }
 
@@ -87,7 +87,7 @@ kbd {
   justify-items: center;
   gap: 16px;
   padding: 24px;
-  background: radial-gradient(ellipse at center, #172824, #080d0d 68%);
+  background: #0d1211;
 }
 
 .boot-screen .hex-mark {
@@ -123,18 +123,19 @@ noscript {
   padding: 0;
   overflow: auto;
   border: 1px solid var(--line);
-  background: #101917;
-  box-shadow: 0 25px 90px #0009;
+  border-radius: 5px;
+  background: var(--panel);
+  box-shadow: 0 16px 48px #0007;
   color: var(--ink);
   overscroll-behavior: contain;
 }
 
 .game-menu::backdrop {
-  background: #060d0cbd;
-  backdrop-filter: blur(4px);
+  background: #080c0cbf;
 }
 
 .game-menu.title-mode {
+  --title-rail: clamp(340px, 37vw, 480px);
   inset: 0;
   width: 100%;
   height: 100dvh;
@@ -142,7 +143,8 @@ noscript {
   max-height: none;
   margin: 0;
   border: 0;
-  background: #0a1110;
+  border-radius: 0;
+  background: #0d1211;
 }
 
 .menu-art {
@@ -151,75 +153,68 @@ noscript {
 
 .title-mode .menu-art {
   position: fixed;
-  inset: 0 0 0 22%;
+  inset: 0 0 0 var(--title-rail);
   display: block;
   overflow: hidden;
-  background: radial-gradient(ellipse at 72% 42%, #293a30, #0b1310 75%);
+  border-left: 1px solid var(--line);
+  background: #131a19;
   pointer-events: none;
-}
-
-.menu-art::after {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, #0a1110 0%, #0a1110c2 19%, transparent 58%),
-    linear-gradient(0deg, #0a1110 0%, transparent 30%, transparent 84%, #0a1110b8 100%);
-  content: "";
 }
 
 #title-canvas {
   display: block;
   width: 100%;
   height: 100%;
-  filter: brightness(1.42) saturate(1.22);
+  filter: brightness(1.15);
 }
 
 .menu-panel {
   position: relative;
   display: grid;
   align-content: center;
-  gap: 24px;
+  gap: 18px;
   padding: clamp(22px, 5vw, 38px);
 }
 
 .title-mode .menu-panel {
-  width: min(720px, 100%);
+  width: min(var(--title-rail), 100%);
   min-height: 100%;
-  padding: max(26px, env(safe-area-inset-top)) clamp(22px, 7vw, 108px)
+  padding: max(26px, env(safe-area-inset-top)) clamp(24px, 4vw, 60px)
     max(26px, env(safe-area-inset-bottom));
 }
 
 .menu-heading {
-  display: grid;
-  justify-items: start;
-  gap: 13px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .menu-heading h1 {
   margin: 0;
   outline: none;
-  font-size: clamp(26px, 4vw, 40px);
-  font-weight: 770;
-  letter-spacing: -0.04em;
-  line-height: 1.06;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 720;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
   text-wrap: balance;
 }
 
 .title-home .menu-heading {
-  gap: 19px;
+  display: grid;
+  justify-items: start;
+  gap: 14px;
 }
 
 .title-home .menu-heading .hex-mark {
-  width: clamp(28px, 4vw, 44px);
+  width: 36px;
 }
 
 .title-home .menu-heading h1 {
-  max-width: min-content;
-  font-size: clamp(64px, 10.7vw, 146px);
-  font-weight: 850;
-  letter-spacing: -0.083em;
-  line-height: 0.82;
-  text-wrap: wrap;
+  font-size: clamp(40px, 4.6vw, 72px);
+  font-weight: 760;
+  letter-spacing: -0.055em;
+  line-height: 1;
+  text-wrap: normal;
 }
 
 .menu-page {
@@ -228,8 +223,8 @@ noscript {
 }
 
 .title-home .menu-page {
-  width: min(316px, 100%);
-  margin-top: 12px;
+  width: min(340px, 100%);
+  margin-top: 6px;
 }
 
 .menu-button {
@@ -237,8 +232,8 @@ noscript {
   padding: 10px 15px;
   border: 1px solid var(--line);
   border-radius: 2px;
-  background: #15201ef2;
-  font-weight: 650;
+  background: #1b2523;
+  font-weight: 620;
   line-height: 1.25;
   text-align: left;
 }
@@ -250,7 +245,7 @@ noscript {
 }
 
 .menu-button:disabled {
-  background: #101916;
+  background: #141c1b;
 }
 
 button.primary:not(:disabled) {
@@ -260,12 +255,12 @@ button.primary:not(:disabled) {
 }
 
 button.primary:not(:disabled):hover {
-  background: #d1f7a2;
+  background: #d2ecad;
 }
 
 .menu-button.secondary {
   justify-self: start;
-  min-width: 105px;
+  min-width: 90px;
   margin-top: 4px;
 }
 
@@ -462,7 +457,7 @@ button.primary:not(:disabled):hover {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: radial-gradient(ellipse at center, #14211f, #070b0b 77%);
+  background: #0c1010;
 }
 
 .canvas-wrap,
@@ -540,7 +535,7 @@ button.primary:not(:disabled):hover {
   border: 1px solid var(--line);
   border-radius: 3px;
   background: var(--panel);
-  box-shadow: 0 4px 16px #0005;
+  box-shadow: 0 2px 8px #0005;
 }
 
 .world-hud {
@@ -551,9 +546,6 @@ button.primary:not(:disabled):hover {
 }
 
 .world-identity {
-  display: flex;
-  align-items: center;
-  gap: 9px;
   padding: 10px 13px;
   border-right: 1px solid var(--line);
   white-space: nowrap;
@@ -561,7 +553,8 @@ button.primary:not(:disabled):hover {
 
 .world-identity b {
   display: block;
-  font-size: 14px;
+  margin-top: 3px;
+  font: 13px var(--mono);
 }
 
 .world-identity small,
@@ -642,7 +635,6 @@ button.primary:not(:disabled):hover {
   flex: none;
   border-radius: 50%;
   background: var(--acid);
-  box-shadow: 0 0 8px #baef6c85;
 }
 
 .clock-indicator.paused {
@@ -709,8 +701,17 @@ button.primary:not(:disabled):hover {
   display: none;
 }
 
+.inspector-chevron {
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px;
+  border-top: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  transform: rotate(-45deg);
+}
+
 .inspector[open] .inspector-chevron {
-  transform: rotate(180deg);
+  transform: rotate(135deg);
 }
 
 .inspector .armed {
@@ -726,10 +727,6 @@ button.primary:not(:disabled):hover {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-
-.selection-glyph {
-  color: var(--acid);
 }
 
 .selection-profile span,
@@ -777,10 +774,17 @@ button.primary:not(:disabled):hover {
 }
 
 .status-toast {
-  top: calc(var(--edge-top) + 67px);
+  top: calc(var(--edge-top) + 61px);
   left: 50%;
   max-width: calc(100% - 32px);
   transform: translateX(-50%);
+  border-left: 2px solid var(--acid);
+  color: var(--ink);
+  font:
+    13px/1.4 "Aptos",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
   text-align: center;
 }
 
@@ -827,12 +831,34 @@ button.primary:not(:disabled):hover {
 }
 
 @media (max-width: 560px) {
-  .title-mode .menu-art {
-    left: 0;
+  .game-menu.title-mode {
+    --title-rail: 100%;
   }
 
-  .menu-art::after {
-    background: linear-gradient(90deg, #0a1110e6 0%, #0a1110a8 47%, #0a111025 100%);
+  .title-mode .menu-art {
+    display: none;
+  }
+
+  .title-mode.title-home {
+    --title-art-height: clamp(118px, 35dvh, 280px);
+  }
+
+  .title-mode.title-home .menu-art {
+    position: absolute;
+    inset: 0 0 auto;
+    display: block;
+    height: var(--title-art-height);
+    border-bottom: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .title-mode.title-home .menu-panel {
+    align-content: start;
+    padding-top: calc(var(--title-art-height) + clamp(26px, 6dvh, 52px));
+  }
+
+  .title-home .menu-heading .hex-mark {
+    display: none;
   }
 
   .game {
@@ -856,12 +882,7 @@ button.primary:not(:disabled):hover {
   }
 
   .world-identity {
-    gap: 5px;
-    padding: 9px 6px;
-  }
-
-  .world-identity .hex-mark {
-    width: 16px;
+    padding: 8px;
   }
 
   .world-identity b,
@@ -924,12 +945,15 @@ button.primary:not(:disabled):hover {
   }
 
   .title-home .menu-heading h1 {
-    max-width: none;
-    font-size: clamp(38px, 7vw, 68px);
+    font-size: clamp(36px, 5.5vw, 54px);
   }
 
   .title-home .menu-page {
     margin-top: 0;
+  }
+
+  .title-mode.title-home {
+    --title-art-height: 100px;
   }
 
   #overview-canvas {

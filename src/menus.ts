@@ -110,11 +110,11 @@ export function setupMenus(actions: GameActions): void {
   }
 
   function home(message = ""): void {
-    show(root, root === "title" ? "Hex Strategy" : "Game Paused", message);
+    show(root, root === "title" ? "Hex Strategy" : "Game paused", message);
   }
 
   function slotTitle(): string {
-    return slotMode === "save" ? "Save Game" : "Load Game";
+    return slotMode === "save" ? "Save game" : "Load game";
   }
 
   function newestSlot(): Slot | undefined {
@@ -144,7 +144,7 @@ export function setupMenus(actions: GameActions): void {
     if (busy) return;
     const returnPage = page === "confirm" ? confirmationBack : page;
     busy = true;
-    show("loading", slot === undefined ? "Creating World…" : "Loading World…");
+    show("loading", slot === undefined ? "Creating world…" : "Loading world…");
     try {
       await nextPaint();
       const saved = slot === undefined ? undefined : await loadSave(slot);
@@ -176,7 +176,7 @@ export function setupMenus(actions: GameActions): void {
       renderSlots();
       status.textContent = remove
         ? `${slot === AUTOSAVE_SLOT ? "Autosave" : `Save ${slot}`} deleted.`
-        : `World saved to slot ${slot}.`;
+        : `Saved to slot ${slot}.`;
     } catch {
       const message = remove ? "Could not delete this save." : "Could not save this world.";
       await updateSaves().then(renderSlots, () => undefined);
@@ -193,8 +193,8 @@ export function setupMenus(actions: GameActions): void {
     if (slotMode === "save") {
       if (occupied) {
         confirm(
-          "Overwrite Save?",
-          `The world in slot ${slot} will be replaced.`,
+          `Overwrite slot ${slot}?`,
+          `This replaces the saved world in this slot.`,
           "Overwrite",
           () => {
             void changeSlot(slot, "overwrite");
@@ -206,9 +206,9 @@ export function setupMenus(actions: GameActions): void {
 
     if (root === "pause") {
       confirm(
-        "Load Saved World?",
-        "Progress since your last save will be lost.",
-        "Load Game",
+        "Load this save?",
+        "Unsaved changes to the current world will be lost.",
+        "Load game",
         () => {
           void enter(slot);
         },
@@ -254,7 +254,7 @@ export function setupMenus(actions: GameActions): void {
           slot === AUTOSAVE_SLOT ? "Delete autosave" : `Delete save in slot ${slot}`,
         );
         remove.addEventListener("click", () => {
-          confirm("Delete Save?", `${slotLabel} will be permanently deleted.`, "Delete", () => {
+          confirm("Delete save?", `${slotLabel} will be permanently deleted.`, "Delete", () => {
             void changeSlot(slot, "delete");
           });
         });
@@ -269,14 +269,14 @@ export function setupMenus(actions: GameActions): void {
     busy = true;
     slotMode = mode;
     slotsElement.replaceChildren();
-    show("slots", slotTitle(), "Checking save slots…");
+    show("slots", slotTitle(), "Reading saves…");
     try {
       await autosaveWork;
       await updateSaves();
       renderSlots();
       status.textContent = "";
     } catch {
-      status.textContent = "Save storage is unavailable in this browser.";
+      status.textContent = "This browser can’t access saves.";
     } finally {
       busy = false;
     }
@@ -288,7 +288,7 @@ export function setupMenus(actions: GameActions): void {
     autosaveTimer = window.setInterval(() => {
       if (document.hidden || autosaveWork) return;
       void autosave().catch(() => {
-        if (!dialog.open) actions.notify("Autosave failed. Save manually from the game menu.");
+        if (!dialog.open) actions.notify("Autosave failed. Try Save game from the pause menu.");
       });
     }, AUTOSAVE_INTERVAL_MS);
   }
@@ -296,8 +296,8 @@ export function setupMenus(actions: GameActions): void {
   function openSpecimens(): void {
     const specimens = actions.specimens();
     specimenHelp.textContent = specimens.length
-      ? `Choose a specimen, select cells, then Plant. The collection keeps your latest ${SPECIMEN_LIMIT} samples.`
-      : "Select a red form on the map to collect a specimen on the next tick.";
+      ? `Choose a specimen to plant a copy. This list shows the last ${SPECIMEN_LIMIT} collected.`
+      : "Select a red form on the map to collect it on the next tick.";
     specimenList.replaceChildren();
     for (const specimen of specimens) {
       const row = document.createElement("div");
@@ -350,7 +350,7 @@ export function setupMenus(actions: GameActions): void {
         stats.className = "lineage-stats";
         for (const [label, value] of [
           ["Forms", String(forms)],
-          ["Max gen", String(highestGeneration)],
+          ["Max generation", String(highestGeneration)],
           ["Mean dormancy", meanDormancy.toFixed(2)],
         ] as const) {
           const stat = document.createElement("div");
@@ -393,22 +393,22 @@ export function setupMenus(actions: GameActions): void {
   async function saveAndLeave(): Promise<void> {
     if (busy) return;
     busy = true;
-    show("loading", "Saving World…");
+    show("loading", "Saving world…");
     try {
       await nextPaint();
       await autosaveWork;
       await autosave();
       const message = await updateSaves().then(
-        () => "World autosaved.",
-        () => "World autosaved. Open Load Game to refresh the save list.",
+        () => "Game saved.",
+        () => "Game saved. Open Load game to reload the save list.",
       );
       returnToTitle(message);
     } catch {
       home();
       confirm(
-        "Return Without Saving?",
-        "Autosave failed. Progress since your last save will be lost.",
-        "Return Without Saving",
+        "Return without saving?",
+        "Autosave failed. Unsaved changes to the current world will be lost.",
+        "Return without saving",
         () => returnToTitle(),
       );
     } finally {
@@ -429,9 +429,9 @@ export function setupMenus(actions: GameActions): void {
   newGameButton.addEventListener("click", () => {
     if (slots.some(({ slot }) => slot === AUTOSAVE_SLOT)) {
       confirm(
-        "Start a New Game?",
+        "Start a new game?",
         "Future autosaves will replace the current autosave.",
-        "New Game",
+        "New game",
         () => {
           void enter();
         },
@@ -497,7 +497,7 @@ export function setupMenus(actions: GameActions): void {
     try {
       await updateSaves();
     } catch {
-      if (page === "title") status.textContent = "Save storage is unavailable in this browser.";
+      if (page === "title") status.textContent = "This browser can’t access saves.";
     }
   }
 
