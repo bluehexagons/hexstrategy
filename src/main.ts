@@ -2,7 +2,8 @@ import "./styles.css";
 import { hexKey } from "./hex";
 import { BoardRenderer, type Point } from "./renderer";
 import {
-  MATURE_PULSE_TICKS,
+  formBehaviorLabel,
+  maturePulseRemaining,
   Simulation,
   TICK_MS,
   type SelectionMode,
@@ -188,9 +189,9 @@ function renderSelection(): void {
   const imprints = cells.reduce((total, cell) => total + cell.imprints.length, 0);
   const singleCell = cells.length === 1 ? cells[0] : undefined;
   const firstReady = singleCell?.things.find(({ phase }) => phase === "ready");
-  const pulseTicks = firstReady
-    ? MATURE_PULSE_TICKS - (simulation.ticks - (firstReady.readySinceTick ?? simulation.ticks))
-    : undefined;
+  const pulseTicks = firstReady && maturePulseRemaining(firstReady, simulation.ticks);
+  const behaviors = new Set(singleCell?.things.map(({ genome }) => formBehaviorLabel(genome)));
+  const stored = singleCell?.things.reduce((sum, { storedEnergy }) => sum + (storedEnergy ?? 0), 0);
   const generation = cells.reduce(
     (highest, cell) => Math.max(highest, ...cell.things.map((thing) => thing.generation), 0),
     0,
@@ -230,7 +231,7 @@ function renderSelection(): void {
       ${singleCell ? `<span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>` : ""}
     </div>
     ${state ? `<p>${state}</p>` : ""}
-    ${pulseTicks !== undefined ? `<p>${pulseTicks > 0 ? `Pulses in ${Math.ceil((pulseTicks * TICK_MS) / 1000)}s if left in place.` : "Already pulsed."}</p>` : ""}
+    ${pulseTicks !== undefined ? `<p>${pulseTicks > 0 ? `Pulses in ${Math.ceil((pulseTicks * TICK_MS) / 1000)}s if uncollected.` : "Already pulsed."}</p>` : ""}
     <dl class="selection-stats">
       <div><dt>Forms</dt><dd>${things}</dd></div>
       <div><dt>Ready</dt><dd>${ready}</dd></div>
@@ -238,6 +239,8 @@ function renderSelection(): void {
       <div><dt>Max gen</dt><dd>${generation || "—"}</dd></div>
     </dl>
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}
+    ${behaviors.size ? `<p>${[...behaviors].join(" · ")}</p>` : ""}
+    ${stored ? `<p>Stored energy ${Math.round(stored * 100)}%</p>` : ""}
     ${links.length ? `<p class="energy-links">${links.join(" · ")}</p>` : ""}
     ${interactions?.contested ? "<p>Growing forms compete for energy.</p>" : ""}
     ${traits.length > 0 ? `<p>Dormancy ${traits.join(" / ")}</p>` : ""}

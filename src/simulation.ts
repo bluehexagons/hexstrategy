@@ -7,7 +7,7 @@ export const MAX_THINGS_PER_CELL = 3;
 export const MAX_MOTES = 360;
 export const SPECIMEN_LIMIT = 12;
 export const ENERGY_PHASE_TICKS = 64;
-export const MATURE_PULSE_TICKS = 48;
+const LEGACY_MATURE_PULSE_TICKS = 48;
 const MAX_IMPRINTS_PER_CELL = 6;
 const MAX_WORLD_THINGS = 720;
 const MATURE_OUTPUT = 0.01;
@@ -26,6 +26,7 @@ export type ThingAnimation =
 export type SelectionMode = "replace" | "add" | "toggle";
 export type Terrain = "field" | "basin" | "ridge" | "void";
 export type EnergyPhase = "surge" | "lull";
+type FormBehavior = "rooted" | "roaming" | "flux";
 const HABITATS = ["basin", "ridge", "field"] as const;
 
 export interface ShapePoint {
@@ -39,6 +40,7 @@ export interface Genome {
   readonly dormancy: number;
   readonly metabolism: number;
   readonly spread: number;
+  readonly temperament?: number;
 }
 
 export interface Thing {
@@ -57,6 +59,48 @@ export interface Thing {
   waitedTicks: number;
   progressTicks: number;
   readySinceTick?: number;
+  maturePulseAt?: number;
+  nextBehaviorTick?: number;
+  storedEnergy?: number;
+}
+
+function temperament(genome: Genome): number {
+  return genome.temperament ?? genome.hue / 360;
+}
+
+function formBehavior(genome: Genome): FormBehavior {
+  const trait = temperament(genome);
+  return trait < 0.22 ? "rooted" : trait > 0.78 ? "roaming" : "flux";
+}
+
+function fluxChargePhase(genome: Genome): EnergyPhase {
+  return temperament(genome) < 0.5 ? "surge" : "lull";
+}
+
+export function formBehaviorLabel(genome: Genome): string {
+  switch (formBehavior(genome)) {
+    case "rooted":
+      return "Rooted";
+    case "roaming":
+      return "Roaming";
+    default:
+      return fluxChargePhase(genome) === "surge" ? "Surge flux" : "Lull flux";
+  }
+}
+
+export function maturePulseRemaining(thing: Thing, tick: number): number | undefined {
+  if (thing.phase !== "ready") return undefined;
+  if (thing.maturePulseAt !== undefined) return thing.maturePulseAt - tick;
+  if (thing.readySinceTick !== undefined)
+    return thing.readySinceTick + LEGACY_MATURE_PULSE_TICKS - tick;
+  return undefined;
+}
+
+interface MatureAction {
+  readonly cell: SimulationCell;
+  readonly thing: Thing;
+  readonly pulse: boolean;
+  readonly act: boolean;
 }
 
 export interface Imprint {
@@ -602,6 +646,9 @@ export class Simulation {
         waitedTicks: 0,
         progressTicks: 0,
         readySinceTick: undefined,
+        maturePulseAt: undefined,
+        nextBehaviorTick: undefined,
+        storedEnergy: undefined,
       });
       seeded += 1;
     }
@@ -788,7 +835,7 @@ export class Simulation {
     this.diffuseEnergy();
     this.tickGenerators();
     this.distributeMatureEnergy();
-    const duePulses = this.tickThings();
+    const matureActions = this.tickThings();
     this.tickMotes();
 
     for (const key of this.selectedKeys) {
@@ -796,7 +843,7 @@ export class Simulation {
       const readyThing = cell?.things.find(({ phase }) => phase === "ready");
       if (cell && readyThing) this.pickThing(cell, readyThing);
     }
-    if (duePulses.length > 0) this.pulseMatureForms(duePulses);
+    this.runMatureActions(matureActions);
   }
 
   private diffuseEnergy(): void {
@@ -856,8 +903,8 @@ export class Simulation {
     }
   }
 
-  private tickThings(): { cell: SimulationCell; thing: Thing }[] {
-    const duePulses: { cell: SimulationCell; thing: Thing }[] = [];
+  private tickThings(): MatureAction[] {
+    const matureActions: MatureAction[] = [];
     for (const cell of this.cells.values()) {
       if (cell.things.length === 0) continue;
       const energy = cell.energy;
@@ -865,10 +912,11 @@ export class Simulation {
       const coverage = growthCoverage(energy, demand);
       for (const thing of cell.things) {
         if (thing.phase === "ready") {
-          thing.readySinceTick ??= this.ticks;
-          if (this.ticks - thing.readySinceTick === MATURE_PULSE_TICKS) {
-            duePulses.push({ cell, thing });
-          }
+          if (thing.readySinceTick === undefined) this.beginMaturity(thing);
+          thing.nextBehaviorTick ??= this.ticks + this.behaviorDelay(thing.genome);
+          const pulse = maturePulseRemaining(thing, this.ticks) === 0;
+          const act = this.ticks >= thing.nextBehaviorTick;
+          if (pulse || act) matureActions.push({ cell, thing, pulse, act });
           continue;
         }
         if (thing.phase === "waiting") {
@@ -885,30 +933,138 @@ export class Simulation {
         if (thing.progressTicks >= thing.growthTicks) {
           thing.progressTicks = thing.growthTicks;
           thing.phase = "ready";
-          thing.readySinceTick = this.ticks;
+          this.beginMaturity(thing);
         }
       }
       cell.energy = clamp(energy - demand * coverage);
     }
-    return duePulses;
+    return matureActions;
   }
 
-  private pulseMatureForms(forms: readonly { cell: SimulationCell; thing: Thing }[]): void {
-    let totalThings = this.thingCount;
-    for (const { cell, thing } of forms) {
+  private beginMaturity(thing: Thing): void {
+    const { dormancy, growthRate, spread } = thing.genome;
+    const delay = 31 + dormancy * 18 - growthRate * 12 - spread * 14 + this.random() * 24;
+    thing.readySinceTick = this.ticks;
+    thing.maturePulseAt = this.ticks + Math.round(clamp(delay, 20, 72));
+    thing.nextBehaviorTick = this.ticks + this.behaviorDelay(thing.genome);
+  }
+
+  private behaviorDelay({ dormancy, growthRate, spread }: Genome): number {
+    const delay = 22 + dormancy * 9 - growthRate * 10 - spread * 8 + this.random() * 18;
+    return Math.round(clamp(delay, 12, 38));
+  }
+
+  private runMatureActions(actions: readonly MatureAction[]): void {
+    let totalThings: number | undefined;
+    for (const { cell, thing, pulse, act } of actions) {
       // A form collected on the same tick has already been replaced.
       if (!cell.things.includes(thing)) continue;
-      cell.energy = clamp(cell.energy + 0.12);
-      cell.resonance = 1;
-      if (totalThings >= MAX_WORLD_THINGS || this.random() >= thing.genome.spread) continue;
-      const target = this.spreadToNeighbor(cell, thing);
-      if (!target) continue;
-      target.resonance = Math.max(target.resonance, 0.65);
-      totalThings += 1;
-      this.log(
-        `Generation ${thing.generation + 1} sprouted at ${target.column + 1}.${target.row + 1}.`,
-      );
+      if (pulse) {
+        totalThings ??= this.thingCount;
+        totalThings += this.pulseMatureForm(cell, thing, totalThings < MAX_WORLD_THINGS);
+      }
+      if (act) {
+        this.actMatureForm(cell, thing);
+        thing.nextBehaviorTick = this.ticks + this.behaviorDelay(thing.genome);
+      }
     }
+  }
+
+  private pulseMatureForm(cell: SimulationCell, thing: Thing, canSpread: boolean): number {
+    cell.energy = clamp(cell.energy + 0.12);
+    cell.resonance = 1;
+    if (!canSpread || this.random() >= thing.genome.spread) return 0;
+    const target = this.spreadToNeighbor(cell, thing);
+    if (!target) return 0;
+    target.resonance = Math.max(target.resonance, 0.65);
+    this.log(
+      `Generation ${thing.generation + 1} sprouted at ${target.column + 1}.${target.row + 1}.`,
+    );
+    return 1;
+  }
+
+  private actMatureForm(cell: SimulationCell, thing: Thing): void {
+    const adjacent = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
+      (candidate): candidate is SimulationCell => candidate?.buildable === true,
+    );
+    switch (formBehavior(thing.genome)) {
+      case "rooted": {
+        const source = adjacent.reduce(
+          (best, candidate) => (candidate.energy > best.energy ? candidate : best),
+          cell,
+        );
+        const uptake = Math.min(
+          (source.energy - cell.energy) * 0.4,
+          (cell.terrain === "basin" ? 0.09 : 0.055) * thing.genome.metabolism,
+        );
+        if (uptake < 0.01) return;
+        source.energy -= uptake;
+        cell.energy += uptake;
+        cell.resonance = Math.max(cell.resonance, 0.45);
+        return;
+      }
+      case "roaming":
+        this.forage(cell, thing, adjacent);
+        return;
+      case "flux":
+        this.cycleStoredEnergy(cell, thing, adjacent);
+    }
+  }
+
+  private forage(cell: SimulationCell, thing: Thing, adjacent: readonly SimulationCell[]): void {
+    let target: SimulationCell | undefined;
+    let best = 0.045;
+    for (const neighbor of adjacent) {
+      if (neighbor.things.length >= MAX_THINGS_PER_CELL) continue;
+      const shelter =
+        neighbor.terrain === "basin" ? 0.018 : neighbor.terrain === "ridge" ? -0.018 : 0;
+      const score = neighbor.energy - cell.energy + shelter - neighbor.things.length * 0.025;
+      if (score <= best) continue;
+      best = score;
+      target = neighbor;
+    }
+    if (!target) return;
+    const eaten = Math.min(target.energy, 0.08 * thing.genome.metabolism);
+    target.energy -= eaten;
+    cell.energy = clamp(cell.energy + eaten * thing.genome.spread);
+    cell.resonance = Math.max(cell.resonance, 0.55);
+    cell.things.splice(cell.things.indexOf(thing), 1);
+    target.things.push(thing);
+  }
+
+  private cycleStoredEnergy(
+    cell: SimulationCell,
+    thing: Thing,
+    adjacent: readonly SimulationCell[],
+  ): void {
+    const stored = thing.storedEnergy ?? 0;
+    if (this.energyPhase === fluxChargePhase(thing.genome)) {
+      const capacity = 0.16 + thing.genome.spread * 0.28;
+      const reserve = cell.terrain === "basin" ? 0.06 : cell.terrain === "ridge" ? 0.14 : 0.1;
+      const intake = Math.max(0, Math.min(cell.energy - reserve, capacity - stored, 0.08));
+      cell.energy -= intake;
+      thing.storedEnergy = stored + intake;
+      return;
+    }
+    if (stored <= 0) return;
+    const targetScore = (target: SimulationCell): number => {
+      const matchingGrower = target.things.some(
+        (form) => form.phase === "growing" && affinity(thing.genome.hue, form.genome.hue) > 0.4,
+      );
+      return (1 - target.energy) * (matchingGrower ? 2 : 1);
+    };
+    let target = cell;
+    let best = targetScore(cell);
+    for (const candidate of adjacent) {
+      const score = targetScore(candidate);
+      if (score <= best) continue;
+      target = candidate;
+      best = score;
+    }
+    const released = Math.min(stored, 1 - target.energy);
+    target.energy += released;
+    thing.storedEnergy = stored - released;
+    if (released > 0) target.resonance = Math.max(target.resonance, clamp(released * 4));
   }
 
   private tickMotes(): void {
@@ -1022,7 +1178,7 @@ export class Simulation {
     this.samples += 1;
     const parent = { ...thing, lineageNumber: thing.lineageNumber ?? this.samples };
     cell.things[thingIndex] = this.createThing(cell.terrain, thing.generation + 1, parent);
-    cell.energy = clamp(cell.energy + 0.16);
+    cell.energy = clamp(cell.energy + 0.16 + (thing.storedEnergy ?? 0));
     this.addMote(cell, thing.genome.hue, thing.genome.dormancy);
     this.specimens.unshift({
       number: this.samples,
@@ -1096,6 +1252,7 @@ export class Simulation {
             mutateValue(this.random, parentGenome.dormancy + adaptation, 0.3, 0.4, 1.8),
           metabolism: mutateValue(this.random, parentGenome.metabolism, 0.28, 0.45, 1.7),
           spread: mutateValue(this.random, parentGenome.spread, 0.16, 0.08, 0.58),
+          temperament: mutateValue(this.random, temperament(parentGenome), 0.28, 0, 1),
         }
       : {
           hue: this.random() * 360,
@@ -1103,6 +1260,7 @@ export class Simulation {
           dormancy: 0.6 + this.random() * 0.8,
           metabolism: 0.65 + this.random() * 0.7,
           spread: 0.12 + this.random() * 0.32,
+          temperament: this.random(),
         };
     const shape = this.mutateShape(parent?.shape);
     const hue = Math.round(genome.hue);

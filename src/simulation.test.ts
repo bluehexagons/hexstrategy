@@ -5,15 +5,18 @@ import {
   MAP_ROWS,
   MAX_THINGS_PER_CELL,
   ENERGY_PHASE_TICKS,
-  MATURE_PULSE_TICKS,
   Simulation,
   TICK_MS,
+  formBehaviorLabel,
   generatorProgress,
+  maturePulseRemaining,
   thingProgress,
   thingRotation,
   thingScale,
   type SimulationCell,
+  type Genome,
   type Mote,
+  type Thing,
 } from "./simulation";
 
 function buildableCells(simulation: Simulation, count: number): SimulationCell[] {
@@ -41,6 +44,38 @@ function growthWithPeer(peerMetabolism: number, reverse = false) {
     energy: cell.energy,
     contested: world.inspectInteractions(cell).contested,
   };
+}
+
+function readyForm(world: Simulation, cell: SimulationCell, traits: Partial<Genome>): Thing {
+  world.seedCells([cell.key]);
+  const previous = cell.things[0]!;
+  const form: Thing = {
+    ...previous,
+    phase: "ready" as const,
+    genome: { ...previous.genome, ...traits },
+    readySinceTick: world.ticks,
+    maturePulseAt: world.ticks + 500,
+    nextBehaviorTick: world.ticks + 1,
+  };
+  cell.things[0] = form;
+  return form;
+}
+
+function maturityTiming(roll: number, traits: Partial<Genome>) {
+  const world = new Simulation(() => roll, false, 91_117);
+  const cell = world.cellAt("20,20")!;
+  world.seedCells([cell.key]);
+  const previous = cell.things[0]!;
+  const form: Thing = {
+    ...previous,
+    phase: "growing" as const,
+    genome: { ...previous.genome, ...traits },
+    progressTicks: previous.growthTicks - 0.001,
+  };
+  cell.things[0] = form;
+  world.advance(TICK_MS);
+  expect(form.phase).toBe("ready");
+  return { pulse: form.maturePulseAt! - world.ticks, action: form.nextBehaviorTick! - world.ticks };
 }
 
 describe("Simulation", () => {
@@ -280,18 +315,38 @@ describe("saved worlds", () => {
 });
 
 describe("evolving ecology", () => {
-  it("pulses once after twelve seconds of maturity and can spread while still ready to collect", () => {
+  it("varies the pulse and first action timers with inherited traits and random rolls", () => {
+    const fast = { dormancy: 0.75, growthRate: 1.3, spread: 0.4 };
+    const slow = { dormancy: 1.35, growthRate: 0.7, spread: 0.16 };
+    const early = maturityTiming(0.2, fast);
+    const late = maturityTiming(0.8, fast);
+    const dormant = maturityTiming(0.2, slow);
+
+    expect(early.pulse).toBeLessThan(late.pulse);
+    expect(early.action).toBeLessThan(late.action);
+    expect(early.pulse).toBeLessThan(dormant.pulse);
+    expect(early.action).toBeLessThan(dormant.action);
+  });
+
+  it("pulses once on its scheduled tick and can spread while still ready to collect", () => {
     const world = new Simulation(() => 0, false, 91_117);
     const parentCell = world.cellAt("20,20")!;
     world.seedCells([parentCell.key]);
     const form = parentCell.things[0]!;
-    const parent = { ...form, phase: "growing" as const, lineageNumber: 7 };
+    const parent = {
+      ...form,
+      phase: "growing" as const,
+      lineageNumber: 7,
+      genome: { ...form.genome, temperament: 0.52 },
+    };
     parent.progressTicks = parent.growthTicks - 0.01;
     parentCell.things[0] = parent;
     world.advance(TICK_MS);
     expect(parent.phase).toBe("ready");
 
-    world.advance((MATURE_PULSE_TICKS - 1) * TICK_MS);
+    const delay = parent.maturePulseAt! - world.ticks;
+    parent.nextBehaviorTick = world.ticks + 200;
+    world.advance((delay - 1) * TICK_MS);
     expect(parentCell.resonance).toBe(0);
     expect(world.thingCount).toBe(1);
     world.advance(TICK_MS);
@@ -304,9 +359,9 @@ describe("evolving ecology", () => {
       .map((neighbor) => world.cellAt(neighbor))
       .find((cell) => cell?.things.length)!;
     expect(child.things[0]).toMatchObject({ generation: 2, phase: "waiting", lineageNumber: 7 });
-    expect(child.things[0]!.genome).not.toEqual(parent.genome);
+    expect(child.things[0]!.genome.temperament).toBeCloseTo(0.38);
     expect(child.resonance).toBeGreaterThan(0);
-    world.advance(MATURE_PULSE_TICKS * TICK_MS);
+    world.advance(20 * TICK_MS);
     expect(parentCell.resonance).toBe(0);
     expect(world.thingCount).toBe(2);
   });
@@ -315,28 +370,38 @@ describe("evolving ecology", () => {
     const world = new Simulation(() => 0.5, false, 91_117);
     const cell = world.cellAt("20,20")!;
     const target = world.cellAt("21,20")!;
-    world.seedCells([cell.key]);
-    cell.things[0]!.phase = "ready";
-    world.advance(MATURE_PULSE_TICKS * TICK_MS);
+    const form = readyForm(world, cell, { temperament: 0.35 });
+    form.maturePulseAt = 1;
+    form.storedEnergy = 0.25;
     world.selectCell(cell.key);
     world.advance(TICK_MS);
     expect(world.samples).toBe(1);
     expect(cell.resonance).toBe(0);
+    expect(cell.energy).toBeGreaterThan(0.4);
     expect(world.thingCount).toBe(1);
     expect(world.seedCells([target.key], 1)).toBe(1);
-    expect(target.things[0]?.readySinceTick).toBeUndefined();
+    expect(target.things[0]).toMatchObject({
+      readySinceTick: undefined,
+      maturePulseAt: undefined,
+      nextBehaviorTick: undefined,
+      storedEnergy: undefined,
+    });
   });
 
   it("resumes a saved maturity countdown and starts a fresh countdown for older saves", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
-    world.seedCells([cell.key]);
-    cell.things[0]!.phase = "ready";
-    world.advance(MATURE_PULSE_TICKS * TICK_MS);
+    const form = readyForm(world, cell, { temperament: 0.1 });
+    form.maturePulseAt = 2;
+    form.nextBehaviorTick = 200;
+    world.advance(TICK_MS);
     const snapshot = world.snapshot();
     const resumed = Simulation.restore(snapshot);
-    delete snapshot.cells[cell.index]!.things[0]!.readySinceTick;
+    const savedForm = snapshot.cells[cell.index]!.things[0]!;
+    delete savedForm.maturePulseAt;
     const legacy = Simulation.restore(snapshot);
+    delete savedForm.readySinceTick;
+    const untracked = Simulation.restore(snapshot);
 
     resumed.setPaused(true);
     expect(resumed.advance(2 * TICK_MS)).toBe(0);
@@ -345,10 +410,114 @@ describe("evolving ecology", () => {
     resumed.advance(TICK_MS);
     legacy.advance(TICK_MS);
     expect(resumed.cellAt(cell.key)!.resonance).toBe(1);
-    expect(legacy.cellAt(cell.key)!.resonance).toBe(0);
-    legacy.advance(MATURE_PULSE_TICKS * TICK_MS);
+    expect(maturePulseRemaining(legacy.cellAt(cell.key)!.things[0]!, legacy.ticks)).toBe(46);
+    legacy.advance(46 * TICK_MS);
     expect(legacy.cellAt(cell.key)!.resonance).toBe(1);
+    legacy.advance(20 * TICK_MS);
+    const afterPulse = Simulation.restore(legacy.snapshot());
+    afterPulse.advance(TICK_MS);
+    expect(afterPulse.cellAt(cell.key)!.resonance).toBe(0);
+
+    untracked.advance(TICK_MS);
+    const newForm = untracked.cellAt(cell.key)!.things[0]!;
+    expect(newForm.readySinceTick).toBe(untracked.ticks);
+    expect(maturePulseRemaining(newForm, untracked.ticks)).toBeGreaterThan(0);
   });
+
+  it("draws energy into the rooted form's hex without moving the form", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    const source = world.cellAt("21,20")!;
+    cell.energy = 0.1;
+    source.energy = 0.8;
+    const form = readyForm(world, cell, { temperament: 0.1, metabolism: 1 });
+    const baseline = Simulation.restore(world.snapshot());
+    baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = 2;
+    world.advance(TICK_MS);
+    baseline.advance(TICK_MS);
+
+    const uptake = cell.energy - baseline.cellAt(cell.key)!.energy;
+    expect(formBehaviorLabel(form.genome)).toBe("Rooted");
+    expect(cell.things[0]).toBe(form);
+    expect(uptake).toBeGreaterThan(0);
+    expect(baseline.cellAt(source.key)!.energy - source.energy).toBeCloseTo(uptake);
+  });
+
+  it("forages in a richer hex with room and leaves a share in the previous hex", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    const target = world.cellAt("21,20")!;
+    const full = neighbors(cell)
+      .map((coordinate) => world.cellAt(coordinate)!)
+      .find((candidate) => candidate.buildable && candidate !== target)!;
+    cell.energy = 0.1;
+    target.energy = 0.8;
+    full.energy = 1;
+    for (let index = 0; index < MAX_THINGS_PER_CELL; index += 1) world.seedCells([full.key]);
+    const form = readyForm(world, cell, { temperament: 0.9, metabolism: 1, spread: 0.5 });
+    const baseline = Simulation.restore(world.snapshot());
+    baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = 2;
+    world.advance(TICK_MS);
+    baseline.advance(TICK_MS);
+
+    const eaten = baseline.cellAt(target.key)!.energy - target.energy;
+    expect(formBehaviorLabel(form.genome)).toBe("Roaming");
+    expect(cell.things).toHaveLength(0);
+    expect(target.things[0]).toBe(form);
+    expect(world.thingCount).toBe(baseline.thingCount);
+    expect(eaten).toBeCloseTo(0.08);
+    expect(cell.energy - baseline.cellAt(cell.key)!.energy).toBeCloseTo(eaten * form.genome.spread);
+  });
+
+  it.each([
+    { temperament: 0.35, chargeAt: 0, releaseAt: ENERGY_PHASE_TICKS, label: "Surge flux" },
+    {
+      temperament: 0.65,
+      chargeAt: ENERGY_PHASE_TICKS,
+      releaseAt: ENERGY_PHASE_TICKS * 2,
+      label: "Lull flux",
+    },
+  ])(
+    "charges and releases as $label across a save",
+    ({ temperament, chargeAt, releaseAt, label }) => {
+      const world = new Simulation(undefined, false, 91_117);
+      const cell = world.cellAt("20,20")!;
+      const target = world.cellAt("21,20")!;
+      const other = neighbors(cell)
+        .map((coordinate) => world.cellAt(coordinate)!)
+        .find((candidate) => candidate.buildable && candidate !== target)!;
+      cell.energy = 0.8;
+      target.energy = 0.25;
+      other.energy = 0.05;
+      world.ticks = chargeAt;
+      const form = readyForm(world, cell, { temperament, hue: 350 });
+      world.seedCells([target.key, other.key]);
+      for (const [neighbor, hue] of [
+        [target, 10],
+        [other, 180],
+      ] as const) {
+        const previous = neighbor.things[0]!;
+        neighbor.things[0] = { ...previous, phase: "growing", genome: { ...previous.genome, hue } };
+      }
+      world.advance(TICK_MS);
+      expect(formBehaviorLabel(form.genome)).toBe(label);
+      expect(cell.things[0]!.storedEnergy).toBeCloseTo(0.08);
+
+      world.ticks = releaseAt - 1;
+      form.nextBehaviorTick = releaseAt;
+      const loaded = Simulation.restore(world.snapshot());
+      const baseline = Simulation.restore(world.snapshot());
+      baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = releaseAt + 1;
+      loaded.advance(TICK_MS);
+      baseline.advance(TICK_MS);
+
+      expect(loaded.cellAt(cell.key)!.things[0]!.storedEnergy).toBe(0);
+      expect(loaded.cellAt(target.key)!.energy - baseline.cellAt(target.key)!.energy).toBeCloseTo(
+        0.08,
+      );
+      expect(loaded.cellAt(other.key)!.energy).toBeCloseTo(baseline.cellAt(other.key)!.energy);
+    },
+  );
 
   it("shares a bounded amount of mature output with neighboring growers of similar hue", () => {
     const world = new Simulation(() => 0.5, false, 91_117);

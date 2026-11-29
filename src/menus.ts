@@ -3,6 +3,7 @@ import type { HexCoordinate } from "./hex";
 import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
 import {
+  formBehaviorLabel,
   Simulation,
   SPECIMEN_LIMIT,
   specimenLineage,
@@ -309,7 +310,7 @@ export function setupMenus(actions: GameActions): void {
       const title = document.createElement("b");
       title.textContent = `Specimen ${specimen.number}`;
       const origin = document.createElement("small");
-      origin.textContent = `${specimen.terrain} ${specimen.origin.column + 1}.${specimen.origin.row + 1} · Gen ${specimen.form.generation}`;
+      origin.textContent = `${specimen.terrain} ${specimen.origin.column + 1}.${specimen.origin.row + 1} · Gen ${specimen.form.generation} · ${formBehaviorLabel(specimen.form.genome)}`;
       const genome = document.createElement("small");
       genome.textContent = `Dormancy ${specimen.form.genome.dormancy.toFixed(2)} · Growth ${specimen.form.genome.growthRate.toFixed(2)}`;
       text.append(title, origin, genome);
