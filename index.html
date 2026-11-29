@@ -31,7 +31,6 @@
         Use the overview or pan the camera to explore. See Controls in the game menu.
       </p>
       <div class="sr-only" id="map-announcer" aria-live="polite" aria-atomic="true"></div>
-      <div class="status-toast" id="status-toast" role="status"></div>
       <div class="cell-hint" id="cell-hint" aria-hidden="true"></div>
 
       <header class="game-header">
@@ -43,7 +42,6 @@
             <span class="cycle-stat" title="Sources alternate between high and low output">
               <small>Cycle</small><b id="cycle-value">Surge</b>
             </span>
-            <span><small>Ready</small><b id="ready-count">0</b></span>
             <span class="telemetry-secondary"
               ><small>Sources</small><b id="source-count">0</b></span
             >
@@ -54,6 +52,15 @@
             <span class="telemetry-secondary"><small>Tick</small><b id="tick-count">0</b></span>
             <span class="telemetry-secondary"><small>FPS</small><b id="fps-value">–</b></span>
           </div>
+          <button
+            class="ready-nav"
+            id="find-ready-button"
+            type="button"
+            title="Center the camera on the next ready form"
+            disabled
+          >
+            <small>Find ready</small><b id="ready-count">0</b>
+          </button>
         </section>
         <div class="game-header-actions">
           <button
@@ -71,6 +78,7 @@
             hidden
           ></button>
         </div>
+        <div class="status-toast" id="status-toast" role="status"></div>
       </header>
 
       <details class="inspector hud-panel" id="inspector">
@@ -239,7 +247,8 @@
               <dt>Select</dt>
               <dd>
                 Click or tap a cell. Drag to select several with the mouse. Hold
-                <kbd>Shift</kbd> to add cells, or use Multi to toggle them.
+                <kbd>Shift</kbd> to add cells, or use Multi to toggle them. Use Find ready to jump
+                to a red form.
               </dd>
             </div>
             <div>

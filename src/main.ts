@@ -1,12 +1,14 @@
-import { hexKey } from "./hex";
+import { hexKey, type HexCoordinate } from "./hex";
 import { BoardRenderer, type Point } from "./renderer";
 import {
   formBehaviorLabel,
   maturePulseRemaining,
   Simulation,
+  thingProgress,
   TICK_MS,
   type SelectionMode,
   type SimulationCell,
+  type Thing,
 } from "./simulation";
 import { setupMenus } from "./menus";
 import type { SavedGame } from "./saves";
@@ -51,6 +53,7 @@ const sampleCount = element("sample-count", HTMLElement);
 const worldSeed = element("world-seed", HTMLElement);
 const thingCount = element("thing-count", HTMLElement);
 const readyCount = element("ready-count", HTMLElement);
+const findReadyButton = element("find-ready-button", HTMLButtonElement);
 const moteCount = element("mote-count", HTMLElement);
 const sourceCount = element("source-count", HTMLElement);
 const energyValue = element("energy-value", HTMLElement);
@@ -94,6 +97,8 @@ let fpsStart = previousFrame;
 let framesSinceSample = 0;
 let boardDirty = true;
 let overviewDirty = true;
+let lastReadyIndex: number | undefined;
+let lastSelectionMarkup = "";
 const renderer = new BoardRenderer(canvas);
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const coarsePointerQuery = window.matchMedia("(pointer: coarse)");
@@ -166,13 +171,36 @@ function updateCanvasDescription(): void {
   );
 }
 
-function renderSelection(): void {
+function secondsForTicks(ticks: number): number {
+  return Math.ceil((ticks * TICK_MS) / 1000);
+}
+
+function formMarkup(form: Thing): string {
+  const { phase, genome, generation, lineageNumber, storedEnergy } = form;
+  const phaseLabel = phase === "ready" ? "Ready" : phase === "growing" ? "Growing" : "Waiting";
+  const pulseTicks = maturePulseRemaining(form, simulation.ticks);
+  const progress =
+    phase === "waiting"
+      ? `Growth starts in ${secondsForTicks(form.waitTicks - form.waitedTicks)}s`
+      : phase === "growing"
+        ? `${Math.floor(thingProgress(form) * 100)}% grown`
+        : pulseTicks === undefined
+          ? "Pulse timer starts on the next tick"
+          : pulseTicks > 0
+            ? `Pulses in ${secondsForTicks(pulseTicks)}s if uncollected`
+            : "Already pulsed";
+  return `
+    <li class="selection-form" data-phase="${phase}">
+      <div class="form-heading"><strong>${phaseLabel}</strong><span>Gen ${generation}</span></div>
+      <p>${formBehaviorLabel(genome)} · ${progress}</p>
+      <p>Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}${storedEnergy ? ` · Stored ${Math.round(storedEnergy * 100)}%` : ""}</p>
+    </li>`;
+}
+
+function selectionMarkup(): string {
   const cells = selectedCells();
   if (cells.length === 0) {
-    selectionContent.innerHTML = `
-      <p>${coarsePointerQuery.matches ? "Tap" : "Click"} a hex to inspect it. Select a red form to collect it on the next tick.</p>
-    `;
-    return;
+    return `<p>Select a hex to see its energy and forms. Red forms are ready to collect.</p>`;
   }
 
   const things = cells.reduce((total, cell) => total + cell.things.length, 0);
@@ -182,64 +210,75 @@ function renderSelection(): void {
   );
   const imprints = cells.reduce((total, cell) => total + cell.imprints.length, 0);
   const singleCell = cells.length === 1 ? cells[0] : undefined;
-  const firstReady = singleCell?.things.find(({ phase }) => phase === "ready");
-  const pulseTicks = firstReady && maturePulseRemaining(firstReady, simulation.ticks);
-  const behaviors = new Set(singleCell?.things.map(({ genome }) => formBehaviorLabel(genome)));
-  const stored = singleCell?.things.reduce((sum, { storedEnergy }) => sum + (storedEnergy ?? 0), 0);
-  const generation = cells.reduce(
-    (highest, cell) => Math.max(highest, ...cell.things.map((thing) => thing.generation), 0),
-    0,
+  const energy = Math.round(
+    (cells.reduce((total, cell) => total + cell.energy, 0) * 100) / cells.length,
   );
-  const energy = cells.reduce((total, cell) => total + cell.energy, 0) / cells.length;
   const title = singleCell
     ? `Cell ${singleCell.column + 1}.${singleCell.row + 1}`
     : `${cells.length} cells`;
-  const state = !cells.every(({ buildable }) => buildable)
-    ? "Void cells cannot be seeded or pulsed."
-    : ready > 0
-      ? "Ready to collect on the next tick."
-      : things > 0
-        ? "Collects the first red form in each selected cell."
-        : singleCell?.generator
-          ? "Pulse this source to release a mote."
-          : "";
-  const ecology = singleCell
-    ? `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`
-    : "";
-  const interactions = singleCell ? simulation.inspectInteractions(singleCell) : undefined;
+  const energyMarkup = `<div class="selection-energy">
+    <div><span>${singleCell ? "Energy" : "Average energy"}</span><strong>${energy}%</strong></div>
+    <div class="energy-track" aria-hidden="true"><span style="width:${energy}%"></span></div>
+  </div>`;
+  const collectionNote =
+    ready === 0
+      ? ""
+      : simulation.paused
+        ? "Resume the clock to collect one ready form per selected cell."
+        : "Collecting one ready form per selected cell on the next tick.";
+  if (!singleCell) {
+    const voidCells = cells.filter(({ buildable }) => !buildable).length;
+    const generation = cells.reduce(
+      (highest, cell) => Math.max(highest, ...cell.things.map((form) => form.generation)),
+      0,
+    );
+    return `
+      <div class="selection-profile"><h2>${title}</h2></div>
+      ${energyMarkup}
+      <dl class="selection-stats">
+        <div><dt>Forms</dt><dd>${things}</dd></div>
+        <div><dt>Ready</dt><dd>${ready}</dd></div>
+        <div><dt>Imprints</dt><dd>${imprints}</dd></div>
+        <div><dt>Max gen</dt><dd>${generation || "—"}</dd></div>
+      </dl>
+      ${voidCells ? `<p>${plural(voidCells, "void cell")} cannot be seeded or pulsed.</p>` : ""}
+      ${collectionNote ? `<p>${collectionNote}</p>` : ""}`;
+  }
+
+  const ecology = `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`;
+  const { sending, receiving, contested } = simulation.inspectInteractions(singleCell);
   const links = [
-    interactions?.sending ? `Sending to ${plural(interactions.sending, "hex", "hexes")}` : "",
-    interactions?.receiving
-      ? `Receiving from ${plural(interactions.receiving, "hex", "hexes")}`
-      : "",
+    sending ? `Sending energy to ${plural(sending, "hex", "hexes")}` : "",
+    receiving ? `Receiving energy from ${plural(receiving, "hex", "hexes")}` : "",
   ].filter(Boolean);
-  const traits = singleCell?.things.map(({ genome }) => genome.dormancy.toFixed(2)) ?? [];
-  const lineages = new Set(
-    singleCell?.things.flatMap(({ lineageNumber }) =>
-      lineageNumber === undefined ? [] : [lineageNumber],
-    ),
-  );
-  selectionContent.innerHTML = `
+  const hint =
+    collectionNote ||
+    (!singleCell.buildable
+      ? "Void cells cannot be seeded or pulsed."
+      : singleCell.generator
+        ? "Pulse this source to release a mote."
+        : things === 0
+          ? "Seed this cell to grow a form."
+          : "");
+  return `
     <div class="selection-profile">
       <h2>${title}</h2>
-      ${singleCell ? `<span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>` : ""}
+      <span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>
     </div>
-    ${state ? `<p>${state}</p>` : ""}
-    ${pulseTicks !== undefined ? `<p>${pulseTicks > 0 ? `Pulses in ${Math.ceil((pulseTicks * TICK_MS) / 1000)}s if uncollected.` : "Already pulsed."}</p>` : ""}
-    <dl class="selection-stats">
-      <div><dt>Forms</dt><dd>${things}</dd></div>
-      <div><dt>Ready</dt><dd>${ready}</dd></div>
-      <div><dt>Energy</dt><dd>${Math.round(energy * 100)}%</dd></div>
-      <div><dt>Max gen</dt><dd>${generation || "—"}</dd></div>
-    </dl>
+    ${singleCell.buildable ? energyMarkup : ""}
+    ${things ? `<ul class="selection-forms" aria-label="Forms">${singleCell.things.map(formMarkup).join("")}</ul>` : ""}
+    ${hint ? `<p>${hint}</p>` : ""}
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}
-    ${behaviors.size ? `<p>${[...behaviors].join(" · ")}</p>` : ""}
-    ${stored ? `<p>Stored energy ${Math.round(stored * 100)}%</p>` : ""}
     ${links.length ? `<p class="energy-links">${links.join(" · ")}</p>` : ""}
-    ${interactions?.contested ? "<p>Growing forms compete for energy.</p>" : ""}
-    ${traits.length > 0 ? `<p>Dormancy ${traits.join(" / ")}</p>` : ""}
-    ${lineages.size > 0 ? `<p>${lineages.size === 1 ? "Lineage" : "Lineages"} ${[...lineages].join(", ")}</p>` : ""}
+    ${contested ? "<p>Growing forms compete for energy.</p>" : ""}
   `;
+}
+
+function renderSelection(): void {
+  const markup = selectionMarkup();
+  if (markup === lastSelectionMarkup) return;
+  selectionContent.innerHTML = markup;
+  lastSelectionMarkup = markup;
 }
 
 function queueCameraRedraw(): void {
@@ -270,7 +309,14 @@ function setOverviewOpen(open: boolean): void {
 
 function syncSelection(): void {
   const count = simulation.selectedKeys.size;
-  selectionStatus.textContent = count === 0 ? "No selection" : `${plural(count, "cell")} selected`;
+  const cell =
+    count === 1 ? simulation.cellAt(simulation.selectedKeys.values().next().value!) : undefined;
+  const label = cell
+    ? `Cell ${cell.column + 1}.${cell.row + 1}`
+    : count === 0
+      ? "No selection"
+      : `${plural(count, "cell")} selected`;
+  if (selectionStatus.textContent !== label) selectionStatus.textContent = label;
   selectionStatus.classList.toggle("armed", count > 0);
   if (count === 0 && document.activeElement === deselectButton) inspectorSummary.focus();
   deselectButton.hidden = count === 0;
@@ -286,6 +332,7 @@ function syncInterface(): void {
   worldSeed.textContent = simulation.seedLabel;
   thingCount.textContent = String(stats.forms);
   readyCount.textContent = String(stats.ready);
+  findReadyButton.disabled = stats.ready === 0;
   moteCount.textContent = String(simulation.motes.length);
   sourceCount.textContent = String(stats.sources);
   energyValue.textContent = `${Math.round(stats.averageEnergy * 100)}%`;
@@ -418,6 +465,7 @@ function startWorld(saved?: SavedGame): void {
   simulation = saved ? Simulation.restore(saved.simulation) : new Simulation();
   armSpecimen();
   hoveredKey = null;
+  lastReadyIndex = undefined;
   keyboardMode = false;
   multiSelectMode = false;
   inspector.open = false;
@@ -869,6 +917,23 @@ function resetCamera(): void {
   showToast("Camera centered.");
 }
 
+function centerOnCell(coordinate: HexCoordinate): void {
+  renderer.centerOn(coordinate);
+  hoveredKey = hexKey(coordinate);
+  queueCameraRedraw();
+  updateCanvasDescription();
+  announceCursor();
+}
+
+findReadyButton.addEventListener("click", () => {
+  const cell = simulation.nextReadyCell(lastReadyIndex ?? renderer.cellAtCenter(simulation).index);
+  if (!cell) return;
+  lastReadyIndex = cell.index;
+  if (compactCameraQuery.matches) inspector.open = false;
+  centerOnCell(cell);
+  showToast(`Ready at ${cell.column + 1}.${cell.row + 1}. Select this cell to collect.`);
+});
+
 cameraResetButton.addEventListener("click", resetCamera);
 selectionModeButton.addEventListener("click", () => {
   multiSelectMode = !multiSelectMode;
@@ -902,10 +967,8 @@ overviewCanvas.addEventListener("pointerdown", (event) => {
       Math.floor(((event.clientY - bounds.top) / bounds.height) * simulation.rows),
     ),
   );
-  renderer.centerOn({ column, row });
-  hoveredKey = hexKey({ column, row });
+  centerOnCell({ column, row });
   if (compactCameraQuery.matches) setOverviewOpen(false);
-  queueCameraRedraw();
   showToast(`Camera at ${column + 1}.${row + 1}.`);
 });
 overviewCanvas.addEventListener("keydown", (event) => {
@@ -990,11 +1053,7 @@ setupMenus({
   },
   lineageHabitats: (number) => simulation.lineageHabitats(number),
   locate: (coordinate) => {
-    renderer.centerOn(coordinate);
-    hoveredKey = hexKey(coordinate);
-    queueCameraRedraw();
-    updateCanvasDescription();
-    announceCursor();
+    centerOnCell(coordinate);
     showToast(`Lineage at ${coordinate.column + 1}.${coordinate.row + 1}.`);
   },
 });

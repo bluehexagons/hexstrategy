@@ -525,6 +525,16 @@ export class Simulation {
     return this.cells.get(typeof coordinate === "string" ? coordinate : hexKey(coordinate));
   }
 
+  nextReadyCell(afterIndex: number): SimulationCell | undefined {
+    let first: SimulationCell | undefined;
+    for (const cell of this.cells.values()) {
+      if (!cell.things.some(({ phase }) => phase === "ready")) continue;
+      if (cell.index > afterIndex) return cell;
+      first ??= cell;
+    }
+    return first;
+  }
+
   energyLinksFrom(cell: SimulationCell): EnergyLink[] {
     const donors = cell.things.filter(({ phase }) => phase === "ready");
     if (donors.length === 0) return [];

@@ -79,6 +79,23 @@ function maturityTiming(roll: number, traits: Partial<Genome>) {
 }
 
 describe("Simulation", () => {
+  it("finds the next ready cell and wraps while leaving selection and collection alone", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const [first, waiting, last] = buildableCells(world, 3);
+    if (!first || !waiting || !last) throw new Error("Expected three buildable cells");
+    expect(world.nextReadyCell(0)).toBeUndefined();
+    world.seedCells([waiting.key]);
+    readyForm(world, first, {});
+    const form = readyForm(world, last, {});
+    world.selectCell(waiting.key);
+
+    expect(world.nextReadyCell(first.index)).toBe(last);
+    expect(world.nextReadyCell(last.index)).toBe(first);
+    expect([...world.selectedKeys]).toEqual([waiting.key]);
+    expect(last.things[0]).toBe(form);
+    expect(world.samples).toBe(0);
+  });
+
   it("generates a large procedural map while retaining the original void", () => {
     const first = new Simulation(() => 0.5, false, 123_456);
     const second = new Simulation(() => 0.5, false, 123_456);

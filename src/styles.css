@@ -564,7 +564,7 @@ button.primary:not(:disabled) {
   pointer-events: none;
 }
 
-.game-header > * {
+.game-header > :not(.status-toast) {
   pointer-events: auto;
 }
 
@@ -628,6 +628,42 @@ button.primary:not(:disabled) {
   display: block;
   margin-top: 3px;
   font: 13px var(--mono);
+}
+
+.ready-nav {
+  align-self: stretch;
+  min-width: 54px;
+  min-height: 44px;
+  padding: 5px 10px;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  background: #2d2324;
+  color: #ffd4cd;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ready-nav:disabled {
+  background: transparent;
+  color: var(--muted);
+}
+
+.ready-nav small,
+.ready-nav b {
+  display: block;
+  font: 10px var(--mono);
+}
+
+.ready-nav b {
+  margin-top: 3px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .ready-nav:not(:disabled):hover {
+    background: #492d2d;
+  }
 }
 
 .cycle-stat {
@@ -761,7 +797,7 @@ button.primary:not(:disabled) {
   position: absolute;
   bottom: var(--controls-bottom);
   left: var(--edge-left);
-  width: min(248px, calc(100% - var(--edge-left) - var(--edge-right)));
+  width: min(282px, calc(100% - var(--edge-left) - var(--edge-right)));
 }
 
 .inspector summary {
@@ -832,8 +868,8 @@ button.primary:not(:disabled) {
 .selection-content p,
 .selection-stats dt {
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .selection-profile h2 {
@@ -843,6 +879,76 @@ button.primary:not(:disabled) {
 
 .selection-content p {
   margin: 6px 0 0;
+}
+
+.selection-energy {
+  margin-top: 10px;
+}
+
+.selection-energy > div:first-child,
+.form-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.selection-energy span,
+.form-heading span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.selection-energy strong,
+.form-heading span {
+  font-family: var(--mono);
+}
+
+.energy-track {
+  height: 5px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #293733;
+}
+
+.energy-track span {
+  display: block;
+  height: 100%;
+  background: var(--cyan);
+}
+
+.selection-forms {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.selection-form {
+  --phase-color: #c9bf9a;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-inline-start: 2px solid var(--phase-color);
+  background: #192322;
+}
+
+.selection-form[data-phase="growing"] {
+  --phase-color: var(--cyan);
+}
+
+.selection-form[data-phase="ready"] {
+  --phase-color: #ff9b94;
+}
+
+.form-heading strong {
+  color: var(--phase-color);
+  font-size: 13px;
+}
+
+.selection-form p {
+  margin-top: 3px;
 }
 
 .selection-content .energy-links {
@@ -877,9 +983,10 @@ button.primary:not(:disabled) {
 }
 
 .status-toast {
-  top: calc(var(--edge-top) + 61px);
+  top: calc(100% + 6px);
   left: 50%;
-  max-width: calc(100% - 32px);
+  max-width: 100%;
+  width: max-content;
   transform: translateX(-50%);
   border-left: 2px solid var(--acid);
   color: var(--ink);
@@ -919,7 +1026,7 @@ button.primary:not(:disabled) {
   }
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1040px) {
   .game {
     --dock-clearance: 56px;
   }
@@ -1027,11 +1134,19 @@ button.primary:not(:disabled) {
   }
 
   .telemetry {
-    gap: 8px;
-    padding: 6px 8px;
+    gap: 6px;
+    padding: 6px;
   }
 
   .telemetry small {
+    font-size: 9px;
+  }
+
+  .ready-nav {
+    padding-inline: 6px;
+  }
+
+  .ready-nav small {
     font-size: 9px;
   }
 
@@ -1040,7 +1155,7 @@ button.primary:not(:disabled) {
   }
 
   .cycle-stat {
-    min-width: 61px;
+    min-width: 58px;
   }
 
   .hud-button {
@@ -1116,7 +1231,7 @@ button.primary:not(:disabled) {
 
   .selection-panel {
     left: -1px;
-    width: min(260px, calc(100vw - var(--edge-left) - var(--edge-right)));
+    width: min(282px, calc(100vw - var(--edge-left) - var(--edge-right)));
   }
 }
 

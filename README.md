@@ -13,6 +13,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Choose **Compare** beside a specimen to see its living lineage by habitat, including form count, highest generation, and mean dormancy. **Locate** centers the camera on a relative in that habitat.
 - Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
 - Open the selection inspector and choose **Deselect cells** to leave selected cells as they are.
+- Open the inspector to see a cell’s energy and each form’s stage, behavior, and pulse timer. Use **Find ready** beside the world stats to visit ready forms and choose which to collect.
 - The overview map jumps directly to distant parts of the world. On compact screens, open it with **Map** beside the zoom controls.
 
 ### Ecology
