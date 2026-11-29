@@ -425,6 +425,7 @@ function pauseGame(): void {
   window.cancelAnimationFrame(frameId);
   frameId = 0;
   resetInput();
+  renderer.finishZoom();
   drawWorld(performance.now(), false);
 }
 
@@ -530,7 +531,11 @@ function moveTouch(event: PointerEvent): void {
         nextPinch.midpoint.x - pinchGesture.midpoint.x,
         nextPinch.midpoint.y - pinchGesture.midpoint.y,
       );
-      renderer.zoomAt(nextPinch.distance / pinchGesture.distance, nextPinch.midpoint);
+      renderer.zoomAt(
+        nextPinch.distance / pinchGesture.distance,
+        nextPinch.midpoint,
+        performance.now(),
+      );
       queueCameraRedraw();
     }
     pinchGesture = nextPinch;
@@ -689,7 +694,7 @@ canvas.addEventListener(
   (event) => {
     event.preventDefault();
     const point = pointFor(event);
-    renderer.zoomAt(Math.exp(-event.deltaY * 0.0012), point);
+    renderer.zoomAt(Math.exp(-event.deltaY * 0.0012), point, performance.now());
     updateHover(point);
     queueCameraRedraw();
   },
@@ -847,7 +852,9 @@ function frame(time: number): void {
   const previousSamples = simulation.samples;
   const processedTicks = simulation.advance(elapsed);
   if (processedTicks > 0) syncInterface();
-  if (!simulation.paused || boardDirty || overviewDirty) drawWorld(time);
+  if (!simulation.paused || boardDirty || overviewDirty || renderer.needsZoomRedraw(time)) {
+    drawWorld(time);
+  }
   const collected = simulation.samples - previousSamples;
   if (collected > 0) {
     showToast(
