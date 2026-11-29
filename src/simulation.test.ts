@@ -4,6 +4,7 @@ import {
   MAP_COLUMNS,
   MAP_ROWS,
   MAX_THINGS_PER_CELL,
+  ENERGY_PHASE_TICKS,
   Simulation,
   TICK_MS,
   generatorProgress,
@@ -11,6 +12,7 @@ import {
   thingRotation,
   thingScale,
   type SimulationCell,
+  type Mote,
 } from "./simulation";
 
 function buildableCells(simulation: Simulation, count: number): SimulationCell[] {
@@ -250,5 +252,139 @@ describe("saved worlds", () => {
 
     expect(loaded.paused).toBe(true);
     expect(loaded.advance(TICK_MS * 8)).toBe(0);
+  });
+});
+
+describe("evolving ecology", () => {
+  it("favors low dormancy in an energized basin and high dormancy on a lean ridge", () => {
+    const world = new Simulation(() => 0.5, false, 91_117);
+    const habitat = [...world.cells.values()];
+    const basin = habitat.find(({ terrain }) => terrain === "basin")!;
+    const ridge = habitat.find(({ terrain }) => terrain === "ridge")!;
+    for (const cell of [basin, ridge]) {
+      cell.energy = cell.terrain === "basin" ? 0.8 : 0;
+      world.seedCells([cell.key]);
+      const form = cell.things.pop()!;
+      for (const dormancy of [0.5, 1.7]) {
+        cell.things.push({
+          ...form,
+          genome: { ...form.genome, dormancy },
+          phase: "growing",
+        });
+      }
+    }
+
+    world.advance(TICK_MS);
+
+    expect(basin.things[0]!.progressTicks).toBeGreaterThan(basin.things[1]!.progressTicks);
+    expect(ridge.things[1]!.progressTicks).toBeGreaterThan(ridge.things[0]!.progressTicks);
+  });
+
+  it("archives the harvested form, replants it in both habitats, and adapts descendants", () => {
+    const world = new Simulation(() => 0.5, false, 91_117);
+    const [origin] = buildableCells(world, 1);
+    const habitat = [...world.cells.values()];
+    const basin = habitat.find((cell) => cell.terrain === "basin" && cell !== origin)!;
+    const ridge = habitat.find((cell) => cell.terrain === "ridge" && cell !== origin)!;
+    world.seedCells([origin!.key]);
+    const original = origin!.things[0]!;
+    original.phase = "ready";
+    world.selectCell(origin!.key);
+    world.advance(TICK_MS);
+    const specimen = world.specimens[0]!;
+
+    expect(specimen.origin).toEqual({ column: origin!.column, row: origin!.row });
+    expect(specimen.terrain).toBe(origin!.terrain);
+    expect(specimen.form).toEqual(original);
+    expect(world.seedCells([basin.key, ridge.key, "2,2"], specimen.number)).toBe(2);
+    const basinForm = basin.things[0]!;
+    const ridgeForm = ridge.things[0]!;
+    expect(basinForm.genome).toEqual(ridgeForm.genome);
+    expect(basinForm.shape).toEqual(original.shape);
+    expect(basinForm.id).not.toEqual(ridgeForm.id);
+    expect(basinForm.phase).toBe("waiting");
+
+    basinForm.phase = ridgeForm.phase = "ready";
+    world.selectCell(basin.key);
+    world.selectCell(ridge.key, "add");
+    world.advance(TICK_MS);
+    expect(basin.things[0]!.genome.dormancy).toBeLessThan(original.genome.dormancy);
+    expect(ridge.things[0]!.genome.dormancy).toBeGreaterThan(original.genome.dormancy);
+    expect(world.specimens.map(({ number }) => number)).toEqual([3, 2, 1]);
+  });
+
+  it("carries a donor's dormancy to the colony founded on a later step", () => {
+    const world = new Simulation(() => 0, false, 91_117);
+    const start = world.cellAt({ column: 20, row: 20 })!;
+    const donor = world.cellAt({ column: 21, row: 20 })!;
+    const target = world.cellAt({ column: 22, row: 20 })!;
+    world.cells.clear();
+    for (const cell of [start, donor, target]) {
+      expect(cell.buildable).toBe(true);
+      cell.energy = 0.4;
+      world.cells.set(cell.key, cell);
+    }
+    world.seedCells([donor.key]);
+    const mote: Mote = {
+      id: "test-mote",
+      hue: 180,
+      payload: 1,
+      moveEvery: 1,
+      lifespan: 30,
+      age: 8,
+      direction: 0,
+      moveTimer: 0,
+      key: start.key,
+      previousKey: start.key,
+    };
+    world.motes.push(mote);
+
+    world.advance(TICK_MS);
+    expect(mote.key).toBe(donor.key);
+    expect(mote.carriedDormancy).toBe(donor.things[0]!.genome.dormancy);
+
+    world.advance(TICK_MS);
+    expect(world.motes).toHaveLength(0);
+    expect(target.things[0]!.genome.dormancy).toBe(mote.carriedDormancy);
+  });
+
+  it("changes source output, release speed, and the phase countdown at the cycle boundary", () => {
+    const surge = new Simulation(undefined, true, 91_117);
+    const lull = Simulation.restore(surge.snapshot());
+    const source = [...surge.cells.values()].find(({ generator }) => generator !== null)!;
+    const lullSource = lull.cellAt(source.key)!;
+    lull.ticks = ENERGY_PHASE_TICKS - 1;
+
+    surge.advance(TICK_MS);
+    lull.advance(TICK_MS);
+
+    expect(surge.energyPhase).toBe("surge");
+    expect(lull.energyPhase).toBe("lull");
+    expect(lull.energyPhaseRemaining).toBe(ENERGY_PHASE_TICKS * TICK_MS);
+    expect(surge.sourceRate).toBeGreaterThan(lull.sourceRate);
+    expect(source.generator!.progressTicks).toBeGreaterThan(lullSource.generator!.progressTicks);
+    expect(source.energy).toBeGreaterThan(lullSource.energy);
+  });
+
+  it("saves collected specimens and carried traits, and opens older worlds without them", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const [cell] = buildableCells(world, 1);
+    world.seedCells([cell!.key]);
+    cell!.things[0]!.phase = "ready";
+    world.selectCell(cell!.key);
+    world.advance(TICK_MS);
+    const snapshot = world.snapshot();
+
+    expect(Simulation.restore(snapshot).snapshot()).toEqual(snapshot);
+    expect(snapshot.specimens).toHaveLength(1);
+    expect(snapshot.motes[0]!.carriedDormancy).toBe(snapshot.specimens![0]!.form.genome.dormancy);
+
+    const legacy = { ...snapshot };
+    delete legacy.specimens;
+    delete legacy.motes[0]!.carriedDormancy;
+    const upgraded = Simulation.restore(legacy);
+    expect(upgraded.samples).toBe(1);
+    expect(upgraded.specimens).toHaveLength(0);
+    expect(upgraded.motes[0]?.carriedDormancy).toBeUndefined();
   });
 });

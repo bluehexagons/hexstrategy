@@ -46,6 +46,7 @@ const readyCount = element("ready-count", HTMLElement);
 const moteCount = element("mote-count", HTMLElement);
 const sourceCount = element("source-count", HTMLElement);
 const energyValue = element("energy-value", HTMLElement);
+const cycleValue = element("cycle-value", HTMLElement);
 const tickCount = element("tick-count", HTMLElement);
 const fpsValue = element("fps-value", HTMLElement);
 const clockIndicator = element("clock-indicator", HTMLSpanElement);
@@ -55,6 +56,8 @@ const selectionStatus = element("selection-status", HTMLSpanElement);
 const selectionContent = element("selection-content", HTMLDivElement);
 const cellHint = element("cell-hint", HTMLDivElement);
 const seedButton = element("seed-button", HTMLButtonElement);
+const seedLabel = element("seed-label", HTMLSpanElement);
+const specimenButton = element("specimen-armed", HTMLButtonElement);
 const pulseButton = element("pulse-button", HTMLButtonElement);
 const clearButton = element("clear-button", HTMLButtonElement);
 const pauseButton = element("pause-button", HTMLButtonElement);
@@ -66,6 +69,7 @@ const statusToast = element("status-toast", HTMLDivElement);
 const mapAnnouncer = element("map-announcer", HTMLDivElement);
 
 let simulation: Simulation;
+let armedSpecimen: number | undefined;
 let frameId = 0;
 let hoveredKey: string | null = null;
 let keyboardMode = false;
@@ -194,6 +198,13 @@ function renderSelection(): void {
   const ecology = singleCell
     ? `${singleCell.terrain} terrain · ${singleCell.generator ? "source online" : "ambient field"}`
     : "linked field sample";
+  const habitat =
+    singleCell?.terrain === "basin"
+      ? "Basins hold energy and favor faster growth."
+      : singleCell?.terrain === "ridge"
+        ? "Ridges lose energy quickly. Dormant forms grow better in lean conditions."
+        : "";
+  const traits = singleCell?.things.map(({ genome }) => genome.dormancy.toFixed(2)) ?? [];
   selectionContent.innerHTML = `
     <div class="selection-profile">
       <span class="selection-glyph" aria-hidden="true">${ready > 0 ? "◆" : "◇"}</span>
@@ -207,6 +218,8 @@ function renderSelection(): void {
       <div><dt>Gen</dt><dd>${generation || "—"}</dd></div>
     </dl>
     <p class="imprint-count">${plural(imprints, "persistent imprint")}</p>
+    ${habitat ? `<p>${habitat}</p>` : ""}
+    ${traits.length > 0 ? `<p>Dormancy ${traits.join(" / ")}</p>` : ""}
   `;
 }
 
@@ -225,6 +238,9 @@ function syncInterface(): void {
   moteCount.textContent = String(simulation.motes.length);
   sourceCount.textContent = String(simulation.generatorCount);
   energyValue.textContent = `${Math.round(simulation.averageEnergy * 100)}%`;
+  const sourcePhase = simulation.energyPhase === "surge" ? "Surge" : "Lull";
+  cycleValue.textContent = `${sourcePhase} ${Math.ceil(simulation.energyPhaseRemaining / 1000)}s`;
+  cycleValue.dataset.phase = simulation.energyPhase;
   tickCount.textContent = String(simulation.ticks).padStart(5, "0");
   clockIndicator.classList.toggle("paused", simulation.paused);
   clockLabel.textContent = simulation.paused ? "Resume" : "Pause";
@@ -235,6 +251,12 @@ function syncInterface(): void {
     count === 0 ? "No cells selected" : `${plural(count, "cell")} selected`;
   selectionStatus.classList.toggle("armed", count > 0);
   if (inspector.open) renderSelection();
+  if (
+    armedSpecimen !== undefined &&
+    !simulation.specimens.some(({ number }) => number === armedSpecimen)
+  ) {
+    armSpecimen();
+  }
   updateCanvasDescription();
   syncCamera();
 }
@@ -280,15 +302,37 @@ function moveKeyboardCursor(key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "Arrow
   announceCursor();
 }
 
+function armSpecimen(number?: number): void {
+  armedSpecimen = number;
+  seedLabel.textContent = number === undefined ? "Seed" : "Plant";
+  seedButton.title =
+    number === undefined
+      ? "Add a form to selected or hovered cells"
+      : `Plant specimen ${number} in selected or hovered cells`;
+  specimenButton.hidden = number === undefined;
+  if (number !== undefined) {
+    specimenButton.textContent = `Specimen ${number} ×`;
+    specimenButton.setAttribute("aria-label", `Cancel specimen ${number}`);
+  }
+}
+
 function runSeedAction(): void {
   const keys = actionKeys();
   if (keys.length === 0) {
     showToast("SELECT OR HOVER A CELL");
     return;
   }
-  const seeded = simulation.seedCells(keys);
+  const specimen = armedSpecimen;
+  const seeded = simulation.seedCells(keys, specimen);
+  if (seeded > 0) armSpecimen();
   syncInterface();
-  showToast(seeded > 0 ? `SEEDED ${plural(seeded, "THING").toUpperCase()}` : "NO OPEN SEED SLOTS");
+  showToast(
+    seeded === 0
+      ? "NO OPEN SEED SLOTS"
+      : specimen === undefined
+        ? `SEEDED ${plural(seeded, "THING").toUpperCase()}`
+        : `PLANTED SPECIMEN ${specimen} IN ${plural(seeded, "CELL").toUpperCase()}`,
+  );
 }
 
 function runClearAction(): void {
@@ -324,6 +368,7 @@ function togglePause(): void {
 
 function startWorld(saved?: SavedGame): void {
   simulation = saved ? Simulation.restore(saved.simulation) : new Simulation();
+  armSpecimen();
   hoveredKey = null;
   keyboardMode = false;
   multiSelectMode = false;
@@ -688,6 +733,10 @@ canvas.addEventListener("focus", () => {
 });
 
 seedButton.addEventListener("click", runSeedAction);
+specimenButton.addEventListener("click", () => {
+  armSpecimen();
+  canvas.focus();
+});
 pulseButton.addEventListener("click", runPulseAction);
 clearButton.addEventListener("click", runClearAction);
 pauseButton.addEventListener("click", togglePause);
@@ -758,10 +807,19 @@ function drawWorld(
 function frame(time: number): void {
   const elapsed = Math.min(1000, Math.max(0, time - previousFrame));
   previousFrame = time;
+  const previousSamples = simulation.samples;
   const processedTicks = simulation.advance(elapsed);
   drawWorld(time);
 
   if (processedTicks > 0) syncInterface();
+  const collected = simulation.samples - previousSamples;
+  if (collected > 0) {
+    showToast(
+      collected === 1
+        ? `SPECIMEN ${simulation.samples} COLLECTED`
+        : `${collected} SPECIMENS COLLECTED`,
+    );
+  }
   framesSinceSample += 1;
   const fpsElapsed = time - fpsStart;
   if (fpsElapsed >= 500) {
@@ -781,4 +839,9 @@ setupMenus({
   },
   snapshot: () => ({ simulation: simulation.snapshot(), camera: renderer.position }),
   notify: showToast,
+  specimens: () => simulation.specimens,
+  armSpecimen: (number) => {
+    armSpecimen(number);
+    showToast("CHOOSE CELLS, THEN PLANT");
+  },
 });

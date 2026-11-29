@@ -5,6 +5,8 @@ export const MAP_COLUMNS = 96;
 export const MAP_ROWS = 64;
 export const MAX_THINGS_PER_CELL = 3;
 export const MAX_MOTES = 360;
+export const SPECIMEN_LIMIT = 12;
+export const ENERGY_PHASE_TICKS = 64;
 const MAX_IMPRINTS_PER_CELL = 6;
 const MAX_WORLD_THINGS = 720;
 
@@ -18,6 +20,7 @@ export type ThingAnimation =
   | "spin-and-shrink-counterclockwise";
 export type SelectionMode = "replace" | "add" | "toggle";
 export type Terrain = "field" | "basin" | "ridge" | "void";
+export type EnergyPhase = "surge" | "lull";
 
 export interface ShapePoint {
   readonly x: number;
@@ -56,6 +59,19 @@ export interface Imprint {
   readonly scale: number;
 }
 
+export interface Specimen {
+  readonly number: number;
+  readonly origin: HexCoordinate;
+  readonly terrain: Terrain;
+  readonly form: Readonly<Thing>;
+}
+
+interface ParentTraits {
+  readonly genome: Genome;
+  readonly shape?: readonly ShapePoint[];
+  readonly carriedDormancy?: number;
+}
+
 export interface Generator {
   readonly id: string;
   readonly hue: number;
@@ -75,6 +91,7 @@ export interface Mote {
   direction: number;
   moveTimer: number;
   age: number;
+  carriedDormancy?: number;
 }
 
 export interface SimulationCell extends HexCoordinate {
@@ -109,6 +126,7 @@ export interface SimulationSnapshot {
   readonly motes: Mote[];
   readonly selectedKeys: string[];
   readonly activity: string[];
+  readonly specimens?: Specimen[];
 }
 
 const ANIMATIONS: readonly ThingAnimation[] = [
@@ -212,8 +230,8 @@ export function thingScale(thing: Thing, progress: number): number {
     : 1;
 }
 
-export function generatorProgress(generator: Generator, tickFraction = 0): number {
-  return Math.min(1, (generator.progressTicks + clamp(tickFraction)) / generator.cycleTicks);
+export function generatorProgress(generator: Generator, tickFraction = 0, rate = 1): number {
+  return Math.min(1, (generator.progressTicks + clamp(tickFraction) * rate) / generator.cycleTicks);
 }
 
 export class Simulation {
@@ -223,6 +241,7 @@ export class Simulation {
   readonly cells = new Map<string, SimulationCell>();
   readonly selectedKeys = new Set<string>();
   readonly motes: Mote[] = [];
+  readonly specimens: Specimen[] = [];
   activity: string[];
   samples = 0;
   ticks = 0;
@@ -283,6 +302,7 @@ export class Simulation {
       motes: this.motes,
       selectedKeys: [...this.selectedKeys],
       activity: this.activity,
+      specimens: this.specimens,
     });
   }
 
@@ -300,6 +320,7 @@ export class Simulation {
     simulation.nextThingId = state.nextThingId;
     simulation.nextMoteId = state.nextMoteId;
     simulation.motes.push(...state.motes);
+    simulation.specimens.push(...(state.specimens ?? []));
     simulation.activity = state.activity;
     for (const key of state.selectedKeys) simulation.selectCell(key, "add");
     for (const cell of simulation.cells.values()) {
@@ -358,6 +379,18 @@ export class Simulation {
     return this.paused ? 0 : this.accumulatorMs / TICK_MS;
   }
 
+  get energyPhase(): EnergyPhase {
+    return Math.floor(this.ticks / ENERGY_PHASE_TICKS) % 2 === 0 ? "surge" : "lull";
+  }
+
+  get energyPhaseRemaining(): number {
+    return (ENERGY_PHASE_TICKS - (this.ticks % ENERGY_PHASE_TICKS)) * TICK_MS;
+  }
+
+  get sourceRate(): number {
+    return this.energyPhase === "surge" ? 1.25 : 0.65;
+  }
+
   cellAt(coordinate: HexCoordinate | string): SimulationCell | undefined {
     return this.cells.get(typeof coordinate === "string" ? coordinate : hexKey(coordinate));
   }
@@ -380,13 +413,33 @@ export class Simulation {
     this.selectedKeys.clear();
   }
 
-  seedCells(keys: Iterable<string>): number {
+  seedCells(keys: Iterable<string>, specimenNumber?: number): number {
+    const specimen = this.specimens.find(({ number }) => number === specimenNumber);
+    if (specimenNumber !== undefined && !specimen) return 0;
     let seeded = 0;
     for (const key of new Set(keys)) {
       const cell = this.cellAt(key);
-      if (this.addThing(cell, 1)) seeded += 1;
+      if (!specimen) {
+        if (this.addThing(cell, 1)) seeded += 1;
+        continue;
+      }
+      if (!cell?.buildable || cell.things.length >= MAX_THINGS_PER_CELL) continue;
+      cell.things.push({
+        ...specimen.form,
+        id: `thing-${this.nextThingId++}`,
+        phase: "waiting",
+        waitedTicks: 0,
+        progressTicks: 0,
+      });
+      seeded += 1;
     }
-    if (seeded > 0) this.log(`Seeded ${seeded} new ${seeded === 1 ? "thing" : "things"}.`);
+    if (seeded > 0) {
+      this.log(
+        specimen
+          ? `Planted specimen ${specimen.number} in ${seeded} cells.`
+          : `Seeded ${seeded} new ${seeded === 1 ? "thing" : "things"}.`,
+      );
+    }
     return seeded;
   }
 
@@ -559,6 +612,7 @@ export class Simulation {
   }
 
   private diffuseEnergy(): void {
+    const sourceOutput = this.energyPhase === "surge" ? 1.45 : 0.46;
     for (const cell of this.cells.values()) {
       if (!cell.buildable) {
         this.nextEnergy[cell.index] = 0;
@@ -572,9 +626,11 @@ export class Simulation {
           ? adjacent.reduce((total, candidate) => total + candidate.energy, 0) / adjacent.length
           : cell.energy;
       const ambient = cell.moisture * 0.003 + (cell.terrain === "basin" ? 0.002 : 0);
-      const generated = cell.generator?.output ?? 0;
+      const generated = (cell.generator?.output ?? 0) * sourceOutput;
+      const retention = cell.terrain === "basin" ? 0.94 : cell.terrain === "ridge" ? 0.85 : 0.9;
+      const diffusion = cell.terrain === "ridge" ? 0.115 : 0.975 - retention;
       this.nextEnergy[cell.index] = clamp(
-        cell.energy * 0.9 + neighboringEnergy * 0.075 + ambient + generated,
+        cell.energy * retention + neighboringEnergy * diffusion + ambient + generated,
       );
     }
 
@@ -582,12 +638,13 @@ export class Simulation {
   }
 
   private tickGenerators(): void {
+    const rate = this.sourceRate;
     for (const cell of this.cells.values()) {
       const generator = cell.generator;
       if (!generator) continue;
-      generator.progressTicks += 1;
+      generator.progressTicks += rate;
       if (generator.progressTicks < generator.cycleTicks) continue;
-      generator.progressTicks = 0;
+      generator.progressTicks -= generator.cycleTicks;
       this.addMote(cell, generator.hue);
     }
   }
@@ -604,9 +661,13 @@ export class Simulation {
           if (thing.waitedTicks >= thing.waitTicks) thing.phase = "growing";
           continue;
         }
+        const dormancy = clamp((thing.genome.dormancy - 0.4) / 1.4);
         const availableEnergy = 0.44 + cell.energy * 1.16;
-        thing.progressTicks += thing.genome.growthRate * availableEnergy;
-        cell.energy = clamp(cell.energy - thing.genome.metabolism * 0.006);
+        const exposure = cell.terrain === "ridge" ? 1 : cell.terrain === "basin" ? 0.25 : 0.5;
+        const scarcity = exposure * clamp((0.23 - cell.energy) / 0.23);
+        const activeGrowth = (1 - dormancy * 0.27) * (1 - scarcity * (0.83 - dormancy * 0.78));
+        thing.progressTicks += thing.genome.growthRate * availableEnergy * activeGrowth;
+        cell.energy = clamp(cell.energy - thing.genome.metabolism * 0.006 * (1 - dormancy * 0.5));
         if (thing.progressTicks >= thing.growthTicks) {
           thing.progressTicks = thing.growthTicks;
           thing.phase = "ready";
@@ -639,6 +700,8 @@ export class Simulation {
       mote.direction = destination.direction;
       destination.cell.energy = clamp(destination.cell.energy + mote.payload * 0.028);
 
+      const donor = destination.cell.things[0];
+      if (donor) mote.carriedDormancy ??= donor.genome.dormancy;
       const growing = destination.cell.things.find(({ phase }) => phase === "growing");
       if (growing)
         growing.progressTicks = Math.min(
@@ -653,11 +716,14 @@ export class Simulation {
         destination.cell.energy > 0.14;
       if (canColonize && this.random() < 0.012 + destination.cell.moisture * 0.012) {
         const thing = this.addThing(destination.cell, 1, {
-          hue: mote.hue,
-          growthRate: 0.9 + this.random() * 0.4,
-          dormancy: 0.7 + this.random() * 0.5,
-          metabolism: 0.7 + this.random() * 0.6,
-          spread: 0.14 + this.random() * 0.2,
+          genome: {
+            hue: mote.hue,
+            growthRate: 0.9 + this.random() * 0.4,
+            dormancy: 0.7 + this.random() * 0.5,
+            metabolism: 0.7 + this.random() * 0.6,
+            spread: 0.14 + this.random() * 0.2,
+          },
+          carriedDormancy: mote.carriedDormancy,
         });
         if (thing) {
           totalThings += 1;
@@ -711,10 +777,17 @@ export class Simulation {
     if (cell.imprints.length > MAX_IMPRINTS_PER_CELL) cell.imprints.shift();
 
     const shouldSpread = this.random() < thing.genome.spread;
-    cell.things[thingIndex] = this.createThing(thing.generation + 1, thing.genome, thing.shape);
+    cell.things[thingIndex] = this.createThing(cell.terrain, thing.generation + 1, thing);
     cell.energy = clamp(cell.energy + 0.16);
-    this.addMote(cell, thing.genome.hue);
+    this.addMote(cell, thing.genome.hue, thing.genome.dormancy);
     this.samples += 1;
+    this.specimens.unshift({
+      number: this.samples,
+      origin: { column: cell.column, row: cell.row },
+      terrain: cell.terrain,
+      form: thing,
+    });
+    if (this.specimens.length > SPECIMEN_LIMIT) this.specimens.pop();
     this.selectedKeys.delete(cell.key);
     this.log(`Picked generation ${thing.generation + 1} at ${cell.column + 1}.${cell.row + 1}.`);
 
@@ -725,7 +798,7 @@ export class Simulation {
           Boolean(candidate?.buildable && candidate.things.length === 0),
         );
       const target = openNeighbors[Math.floor(this.random() * openNeighbors.length)];
-      if (target && this.addThing(target, thing.generation + 1, thing.genome, thing.shape)) {
+      if (target && this.addThing(target, thing.generation + 1, thing)) {
         this.log(
           `Generation ${thing.generation + 1} echoed into ${target.column + 1}.${target.row + 1}.`,
         );
@@ -736,16 +809,15 @@ export class Simulation {
   private addThing(
     cell: SimulationCell | undefined,
     generation: number,
-    parentGenome?: Genome,
-    parentShape?: readonly ShapePoint[],
+    parent?: ParentTraits,
   ): Thing | null {
     if (!cell?.buildable || cell.things.length >= MAX_THINGS_PER_CELL) return null;
-    const thing = this.createThing(generation, parentGenome, parentShape);
+    const thing = this.createThing(cell.terrain, generation, parent);
     cell.things.push(thing);
     return thing;
   }
 
-  private addMote(cell: SimulationCell, hue: number): Mote | null {
+  private addMote(cell: SimulationCell, hue: number, carriedDormancy?: number): Mote | null {
     if (this.motes.length >= MAX_MOTES) return null;
     const mote: Mote = {
       id: `mote-${this.nextMoteId++}`,
@@ -758,21 +830,22 @@ export class Simulation {
       moveTimer: 0,
       age: 0,
       lifespan: 42 + Math.floor(this.random() * 54),
+      carriedDormancy,
     };
     this.motes.push(mote);
     return mote;
   }
 
-  private createThing(
-    generation: number,
-    parentGenome?: Genome,
-    parentShape?: readonly ShapePoint[],
-  ): Thing {
+  private createThing(terrain: Terrain, generation: number, parent?: ParentTraits): Thing {
+    const parentGenome = parent?.genome;
+    const adaptation = terrain === "ridge" ? 0.1 : terrain === "basin" ? -0.08 : 0;
     const genome: Genome = parentGenome
       ? {
           hue: (parentGenome.hue + (this.random() - 0.5) * 54 + 360) % 360,
           growthRate: mutateValue(this.random, parentGenome.growthRate, 0.28, 0.55, 1.65),
-          dormancy: mutateValue(this.random, parentGenome.dormancy, 0.3, 0.4, 1.8),
+          dormancy:
+            parent?.carriedDormancy ??
+            mutateValue(this.random, parentGenome.dormancy + adaptation, 0.3, 0.4, 1.8),
           metabolism: mutateValue(this.random, parentGenome.metabolism, 0.28, 0.45, 1.7),
           spread: mutateValue(this.random, parentGenome.spread, 0.16, 0.08, 0.58),
         }
@@ -783,7 +856,7 @@ export class Simulation {
           metabolism: 0.65 + this.random() * 0.7,
           spread: 0.12 + this.random() * 0.32,
         };
-    const shape = this.mutateShape(parentShape);
+    const shape = this.mutateShape(parent?.shape);
     const hue = Math.round(genome.hue);
 
     return {

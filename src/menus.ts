@@ -1,10 +1,10 @@
 import { BoardRenderer } from "./renderer";
 import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
-import { Simulation, TICK_MS } from "./simulation";
+import { Simulation, SPECIMEN_LIMIT, TICK_MS, type Specimen } from "./simulation";
 
 type MenuRoot = "title" | "pause";
-type MenuPage = MenuRoot | "slots" | "controls" | "confirm" | "loading";
+type MenuPage = MenuRoot | "slots" | "specimens" | "controls" | "confirm" | "loading";
 const AUTOSAVE_INTERVAL_MS = 30_000;
 
 interface GameActions {
@@ -14,6 +14,31 @@ interface GameActions {
   start(saved?: SavedGame): void;
   snapshot(): SavedGame;
   notify(message: string): void;
+  specimens(): readonly Specimen[];
+  armSpecimen(number: number): void;
+}
+
+function specimenGlyph({ form }: Specimen): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.className = "specimen-glyph";
+  canvas.width = canvas.height = 64;
+  canvas.setAttribute("aria-hidden", "true");
+  const context = canvas.getContext("2d");
+  if (!context) return canvas;
+  context.translate(32, 32);
+  context.rotate(form.baseRotation);
+  context.beginPath();
+  for (const [index, { x, y }] of form.shape.entries()) {
+    if (index === 0) context.moveTo(x * 52, y * 52);
+    else context.lineTo(x * 52, y * 52);
+  }
+  context.closePath();
+  context.fillStyle = form.fill;
+  context.strokeStyle = form.stroke;
+  context.lineWidth = 2;
+  context.fill();
+  context.stroke();
+  return canvas;
 }
 
 function nextPaint(): Promise<void> {
@@ -28,6 +53,8 @@ export function setupMenus(actions: GameActions): void {
   const heading = dialog.querySelector<HTMLHeadingElement>("#menu-heading")!;
   const status = dialog.querySelector<HTMLParagraphElement>("#menu-status")!;
   const slotsElement = dialog.querySelector<HTMLDivElement>("#save-slots")!;
+  const specimenList = dialog.querySelector<HTMLDivElement>("#specimen-list")!;
+  const specimenHelp = dialog.querySelector<HTMLParagraphElement>("#specimen-help")!;
   const confirmDescription = dialog.querySelector<HTMLParagraphElement>("#confirm-description")!;
   const titleCanvas = dialog.querySelector<HTMLCanvasElement>("#title-canvas")!;
   const pages = [...dialog.querySelectorAll<HTMLElement>(".menu-page")];
@@ -253,6 +280,34 @@ export function setupMenus(actions: GameActions): void {
     }, AUTOSAVE_INTERVAL_MS);
   }
 
+  function openSpecimens(): void {
+    const specimens = actions.specimens();
+    specimenHelp.textContent = specimens.length
+      ? `Choose a specimen, select cells, then Plant. The collection keeps your latest ${SPECIMEN_LIMIT} samples.`
+      : "Select a red form on the map to collect a specimen on the next tick.";
+    specimenList.replaceChildren();
+    for (const specimen of specimens) {
+      const pick = document.createElement("button");
+      pick.className = "menu-button specimen-card";
+      pick.type = "button";
+      const text = document.createElement("span");
+      const title = document.createElement("b");
+      title.textContent = `Specimen ${specimen.number}`;
+      const origin = document.createElement("small");
+      origin.textContent = `${specimen.terrain} ${specimen.origin.column + 1}.${specimen.origin.row + 1} · Gen ${specimen.form.generation}`;
+      const genome = document.createElement("small");
+      genome.textContent = `Dormancy ${specimen.form.genome.dormancy.toFixed(2)} · Growth ${specimen.form.genome.growthRate.toFixed(2)}`;
+      text.append(title, origin, genome);
+      pick.append(specimenGlyph(specimen), text);
+      pick.addEventListener("click", () => {
+        resume();
+        actions.armSpecimen(specimen.number);
+      });
+      specimenList.append(pick);
+    }
+    show("specimens", "Specimens");
+  }
+
   function returnToTitle(message = ""): void {
     actions.leave();
     root = "title";
@@ -310,6 +365,8 @@ export function setupMenus(actions: GameActions): void {
   });
   button("resume-button").addEventListener("click", resume);
   button("save-button").addEventListener("click", () => void openSlots("save"));
+  button("specimens-button").addEventListener("click", openSpecimens);
+  button("specimens-back-button").addEventListener("click", back);
   for (const source of ["title", "pause"]) {
     button(`${source}-load-button`).addEventListener("click", () => void openSlots("load"));
     button(`${source}-controls-button`).addEventListener("click", () =>

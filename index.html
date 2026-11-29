@@ -44,6 +44,9 @@
           <div class="telemetry">
             <span><small>Samples</small><b id="sample-count">0</b></span>
             <span><small>Forms</small><b id="thing-count">0</b></span>
+            <span class="cycle-stat" title="Sources alternate between high and low output">
+              <small>Cycle</small><b id="cycle-value">Surge</b>
+            </span>
             <span class="telemetry-secondary"><small>Ready</small><b id="ready-count">0</b></span>
             <span class="telemetry-secondary"
               ><small>Sources</small><b id="source-count">0</b></span
@@ -52,18 +55,26 @@
             <span class="telemetry-secondary"
               ><small>Energy</small><b id="energy-value">0%</b></span
             >
-            <span><small>Tick</small><b id="tick-count">0</b></span>
+            <span class="telemetry-secondary"><small>Tick</small><b id="tick-count">0</b></span>
             <span class="telemetry-secondary"><small>FPS</small><b id="fps-value">–</b></span>
           </div>
         </section>
-        <button
-          class="hud-button game-menu-button"
-          id="game-menu-button"
-          type="button"
-          aria-haspopup="dialog"
-        >
-          <span aria-hidden="true">☰</span> Menu <kbd>Esc</kbd>
-        </button>
+        <div class="game-header-actions">
+          <button
+            class="hud-button game-menu-button"
+            id="game-menu-button"
+            type="button"
+            aria-haspopup="dialog"
+          >
+            <span aria-hidden="true">☰</span> Menu <kbd>Esc</kbd>
+          </button>
+          <button
+            class="hud-button specimen-armed"
+            id="specimen-armed"
+            type="button"
+            hidden
+          ></button>
+        </div>
       </header>
 
       <details class="inspector hud-panel" id="inspector">
@@ -91,7 +102,7 @@
             type="button"
             title="Add a form to selected or hovered cells"
           >
-            Seed <kbd>A</kbd>
+            <span id="seed-label">Seed</span> <kbd>A</kbd>
           </button>
           <button
             class="hud-button pulse"
@@ -170,6 +181,7 @@
         <div class="menu-page" id="pause-menu" hidden>
           <button class="menu-button primary" id="resume-button" type="button">Resume</button>
           <button class="menu-button" id="save-button" type="button">Save Game</button>
+          <button class="menu-button" id="specimens-button" type="button">Specimens</button>
           <button class="menu-button" id="pause-load-button" type="button">Load Game</button>
           <button class="menu-button" id="pause-controls-button" type="button">Controls</button>
           <button class="menu-button" id="return-title-button" type="button">
@@ -179,6 +191,13 @@
         <div class="menu-page" id="slots-menu" hidden>
           <div class="save-slots" id="save-slots" aria-label="Save slots"></div>
           <button class="menu-button secondary" id="slots-back-button" type="button">Back</button>
+        </div>
+        <div class="menu-page" id="specimens-menu" hidden>
+          <p class="specimen-help" id="specimen-help"></p>
+          <div class="save-slots" id="specimen-list"></div>
+          <button class="menu-button secondary" id="specimens-back-button" type="button">
+            Back
+          </button>
         </div>
         <div class="menu-page" id="controls-menu" hidden>
           <dl class="control-list">
@@ -213,6 +232,13 @@
             <div>
               <dt>Pause</dt>
               <dd><kbd>P</kbd> toggles the world clock. <kbd>Esc</kbd> opens the game menu.</dd>
+            </div>
+            <div>
+              <dt>Ecology</dt>
+              <dd>
+                Basins hold energy. On ridges and during lulls, dormant forms conserve it. A mote
+                with a pale tail carries dormancy to its next colony.
+              </dd>
             </div>
           </dl>
           <button class="menu-button secondary" id="controls-back-button" type="button">

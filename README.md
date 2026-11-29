@@ -11,9 +11,15 @@ This deliberately follows the character of the original prototype instead of tur
 - Choose **New Game** on the title screen to generate a new world. **Continue** opens your most recent save, and **Load Game** lets you choose a slot.
 - Open **Menu** or press **Esc** to pause play and access the three save slots, controls, and main menu. **Save Game** records the world and camera in this browser. Use **Load Game** to manage or delete saves.
 - The game writes a separate autosave every 30 seconds during gameplay and when you choose **Save & Return to Main Menu**.
-- When an armed shape turns red, its mutation is picked by the live clock. Its successor inherits a mutated genome and shape.
+- When an armed shape turns red, it is collected on the next tick. Its successor inherits a mutated genome and shape. The **Specimens** menu keeps the latest 12 collected forms. Choose one, select cells, and use **Plant** to grow copies of the same form in different habitats.
 - Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
 - The overview map jumps directly to distant parts of the world.
+
+### Ecology
+
+- Basins retain energy. Ridges lose it faster. Forms with low dormancy grow faster when energy is plentiful, while forms with high dormancy use less energy and grow better under scarcity. Descendants tend toward higher dormancy on ridges and lower dormancy in basins.
+- Sources alternate between 16-second surges and lulls. They supply more energy and release motes more frequently during a surge. The HUD shows the current phase and the time until the next one.
+- A mote can pick up dormancy from a form it visits or is released from during collection. Motes with a pale tail carry that trait to the colony they found.
 
 ### Touch
 

@@ -187,6 +187,7 @@ export class BoardRenderer {
     context.clearRect(0, 0, this.width, this.height);
     const pulse = animate ? (Math.sin(time / 220) + 1) / 2 : 0.5;
     const visibleCells = this.visibleCells(simulation);
+    const sourceRate = simulation.sourceRate;
 
     for (const cell of visibleCells) {
       this.drawCell(
@@ -201,7 +202,7 @@ export class BoardRenderer {
     for (const cell of visibleCells) {
       const center = this.center(cell);
       if (cell.generator)
-        this.drawGenerator(cell.generator, center, simulation.tickFraction, pulse);
+        this.drawGenerator(cell.generator, center, simulation.tickFraction, sourceRate, pulse);
       for (const imprint of cell.imprints) this.drawImprint(imprint, center);
       this.drawThings(cell, center, simulation.tickFraction, pulse);
     }
@@ -399,11 +400,12 @@ export class BoardRenderer {
     generator: Generator,
     center: Point,
     tickFraction: number,
+    rate: number,
     pulse: number,
   ): void {
     const context = this.context;
     const radius = Math.max(2.6, this.hexSize * 0.26);
-    const progress = generatorProgress(generator, tickFraction);
+    const progress = generatorProgress(generator, tickFraction, rate);
     context.save();
     context.translate(center.x, center.y);
     context.rotate(Math.PI / 4);
@@ -558,6 +560,11 @@ export class BoardRenderer {
     context.shadowColor = context.fillStyle;
     context.shadowBlur = radius * 2.4;
     context.fill();
+    if (mote.carriedDormancy !== undefined) {
+      context.fillStyle = "#eafdb2";
+      context.shadowBlur = 0;
+      context.fillRect(-radius * 1.85, -radius * 0.26, radius * 0.52, radius * 0.52);
+    }
     context.restore();
   }
 
