@@ -78,13 +78,18 @@
           <span id="selection-status">No selection</span>
           <span class="inspector-chevron" aria-hidden="true"></span>
         </summary>
-        <div
-          id="selection-content"
-          class="selection-content"
-          role="region"
-          aria-label="Cell details"
-          tabindex="0"
-        ></div>
+        <div class="selection-panel">
+          <div
+            id="selection-content"
+            class="selection-content"
+            role="region"
+            aria-label="Cell details"
+            tabindex="0"
+          ></div>
+          <button class="hud-button deselect-button" id="deselect-button" type="button" hidden>
+            Deselect cells
+          </button>
+        </div>
       </details>
 
       <div class="action-dock hud-panel">
@@ -142,7 +147,7 @@
             id="overview-canvas"
             role="button"
             tabindex="0"
-            aria-label="World overview. Tap or click to jump, or press Enter to recenter."
+            aria-label="World overview. Tap or click to jump. Use arrow keys to pan and Enter to recenter."
           ></canvas>
         </div>
         <div class="camera-tools" aria-label="Camera controls" role="group">
@@ -185,7 +190,9 @@
         </div>
         <div class="menu-page" id="title-menu">
           <button class="menu-button" id="continue-button" type="button" disabled>Continue</button>
-          <button class="menu-button primary" id="new-game-button" type="button">New game</button>
+          <button class="menu-button primary" id="new-game-button" type="button" disabled>
+            New game
+          </button>
           <button class="menu-button" id="title-load-button" type="button">Load game</button>
           <button class="menu-button" id="title-controls-button" type="button">Controls</button>
         </div>
@@ -237,7 +244,10 @@
             </div>
             <div>
               <dt>Map cursor</dt>
-              <dd>Move with the arrow keys. Press <kbd>Enter</kbd> to select.</dd>
+              <dd>
+                Move with the arrow keys and press <kbd>Enter</kbd> to select. Hold
+                <kbd>Shift</kbd> and use the arrows to pan the camera.
+              </dd>
             </div>
             <div>
               <dt>Pan</dt>

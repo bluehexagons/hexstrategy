@@ -8,10 +8,11 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 
 - Choose **New game** to generate a world. **Continue** opens your most recent save. Use **Load game** to choose a slot or delete a save.
 - Open **Menu** or press **Esc** to pause. **Save game** records the world and camera in one of three slots in this browser.
-- The game updates the autosave every 30 seconds during play and when you choose **Save and return to title**. It also tries to save when you switch tabs or put the browser in the background. The world clock stops while the tab is hidden.
+- The game updates the autosave every 30 seconds during play and when you choose **Save and return to title**. It also tries to save when you switch tabs or put the browser in the background. The world clock stops while the tab is hidden. If another tab has updated the autosave, use **Save game** to keep the current world in a slot.
 - When an armed shape turns red, it is collected on the next tick. Its successor inherits a mutated genome and shape. The **Specimens** menu keeps the latest 12 collected forms. Choose one, select cells, and use **Plant** to grow copies of the same form in different habitats.
 - Choose **Compare** beside a specimen to see its living lineage by habitat, including form count, highest generation, and mean dormancy. **Locate** centers the camera on a relative in that habitat.
 - Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
+- Open the selection inspector and choose **Deselect cells** to leave selected cells as they are.
 - The overview map jumps directly to distant parts of the world. On compact screens, open it with **Map** beside the zoom controls.
 
 ### Ecology
@@ -35,7 +36,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 
 - Left-click any cell to select it. A selected form is picked when it turns red. Drag across cells for a multi-selection.
 - Hold Shift to add cells or Control/Command to toggle them. The on-screen **Multi** control provides persistent toggle selection.
-- Use the arrow keys to move the map cursor and Enter to select the highlighted cell.
+- Use the arrow keys to move the map cursor and Enter to select the highlighted cell. Hold **Shift** with the arrow keys to pan, or use the arrows with the overview focused.
 - Press **A** to seed, **S** to pulse, and **D** to clear selected or hovered cells.
 - Right-drag, middle-drag, Space-drag, or swipe sideways on a trackpad to pan. **Shift** + scroll pans sideways too. Scroll vertically or pinch to zoom around the pointer, or use **+** and **−** to zoom around the center.
 - Press **P** to pause the world clock and **0** to recenter the camera.

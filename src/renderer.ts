@@ -417,14 +417,26 @@ export class BoardRenderer {
   }
 
   cellAtPoint(simulation: Simulation, x: number, y: number): SimulationCell | null {
+    const cell = simulation.cellAt(this.coordinateAtPoint(x, y));
+    return cell && isPointInHex({ x, y }, this.center(cell), this.hexSize) ? cell : null;
+  }
+
+  cellAtCenter(simulation: Simulation): SimulationCell {
+    const { column, row } = this.coordinateAtPoint(this.width / 2, this.height / 2);
+    return simulation.cellAt({
+      column: Math.max(0, Math.min(simulation.columns - 1, column)),
+      row: Math.max(0, Math.min(simulation.rows - 1, row)),
+    })!;
+  }
+
+  private coordinateAtPoint(x: number, y: number): HexCoordinate {
     const rawX = (x - this.origin.x) / this.hexSize;
     const rawY = (y - this.origin.y) / this.hexSize;
     const axialColumn = (SQRT_THREE / 3) * rawX - rawY / 3;
     const axialRow = (2 / 3) * rawY;
     const rounded = this.roundAxial(axialColumn, axialRow);
     const column = rounded.column + (rounded.row - (rounded.row & 1)) / 2;
-    const cell = simulation.cellAt({ column, row: rounded.row });
-    return cell && isPointInHex({ x, y }, this.center(cell), this.hexSize) ? cell : null;
+    return { column, row: rounded.row };
   }
 
   viewBounds(simulation: Simulation, padding = 0): ViewBounds {

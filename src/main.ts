@@ -41,6 +41,7 @@ interface PinchGesture {
 
 const game = element("game", HTMLElement);
 const inspector = element("inspector", HTMLDetailsElement);
+const inspectorSummary = inspector.querySelector("summary")!;
 const canvas = element("game-canvas", HTMLCanvasElement);
 const overviewCanvas = element("overview-canvas", HTMLCanvasElement);
 const overviewPanel = element("overview-panel", HTMLDivElement);
@@ -61,6 +62,7 @@ const clockLabel = element("clock-label", HTMLSpanElement);
 const zoomValue = element("zoom-value", HTMLSpanElement);
 const selectionStatus = element("selection-status", HTMLSpanElement);
 const selectionContent = element("selection-content", HTMLDivElement);
+const deselectButton = element("deselect-button", HTMLButtonElement);
 const cellHint = element("cell-hint", HTMLDivElement);
 const seedButton = element("seed-button", HTMLButtonElement);
 const seedLabel = element("seed-label", HTMLSpanElement);
@@ -96,6 +98,12 @@ const renderer = new BoardRenderer(canvas);
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const coarsePointerQuery = window.matchMedia("(pointer: coarse)");
 const compactCameraQuery = window.matchMedia("(max-width: 560px), (max-height: 480px)");
+const arrowDirections = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+} as const;
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : pluralForm}`;
@@ -132,23 +140,7 @@ function describeCell(cell: SimulationCell): string {
 }
 
 function cursorStartingKey(): string {
-  const centered = renderer.cellAtPoint(
-    simulation,
-    canvas.clientWidth / 2,
-    canvas.clientHeight / 2,
-  );
-  if (centered) return centered.key;
-  const center = { column: simulation.columns / 2, row: simulation.rows / 2 };
-  const occupied = [...simulation.cells.values()]
-    .filter(({ things }) => things.length > 0)
-    .toSorted(
-      (a, b) =>
-        Math.hypot(a.column - center.column, a.row - center.row) -
-        Math.hypot(b.column - center.column, b.row - center.row),
-    )[0];
-  return (
-    occupied?.key ?? hexKey({ column: Math.floor(center.column), row: Math.floor(center.row) })
-  );
+  return renderer.cellAtCenter(simulation).key;
 }
 
 function announceCursor(): void {
@@ -280,6 +272,8 @@ function syncSelection(): void {
   const count = simulation.selectedKeys.size;
   selectionStatus.textContent = count === 0 ? "No selection" : `${plural(count, "cell")} selected`;
   selectionStatus.classList.toggle("armed", count > 0);
+  if (count === 0 && document.activeElement === deselectButton) inspectorSummary.focus();
+  deselectButton.hidden = count === 0;
   if (inspector.open) renderSelection();
   updateCanvasDescription();
   boardDirty = true;
@@ -325,31 +319,29 @@ function selectCell(cell: SimulationCell, mode: SelectionMode): void {
   syncSelection();
 }
 
-function moveKeyboardCursor(key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown"): void {
-  const current = simulation.cellAt(hoveredKey ?? cursorStartingKey());
-  if (!current) return;
+function deselectCells(): void {
+  simulation.clearSelection();
+  syncSelection();
+}
 
-  let destination =
-    key === "ArrowLeft"
-      ? simulation.cellAt({ column: current.column - 1, row: current.row })
-      : key === "ArrowRight"
-        ? simulation.cellAt({ column: current.column + 1, row: current.row })
-        : undefined;
-
-  if (!destination && (key === "ArrowUp" || key === "ArrowDown")) {
-    const targetRow = current.row + (key === "ArrowUp" ? -1 : 1);
-    const visualColumn = current.column + 0.5 * (current.row & 1);
-    destination = simulation.cellAt({
-      column: Math.round(visualColumn - 0.5 * (targetRow & 1)),
-      row: targetRow,
+function moveKeyboardCursor(key: keyof typeof arrowDirections, pan: boolean): void {
+  const [horizontal, vertical] = arrowDirections[key];
+  keyboardMode = true;
+  if (pan) {
+    renderer.panBy((-horizontal * canvas.clientWidth) / 3, (-vertical * canvas.clientHeight) / 3);
+    hoveredKey = cursorStartingKey();
+  } else {
+    const current = simulation.cellAt(hoveredKey ?? cursorStartingKey())!;
+    const destination = simulation.cellAt({
+      column: current.column + horizontal,
+      row: current.row + vertical,
     });
+    if (destination) {
+      hoveredKey = destination.key;
+      renderer.keepCellInView(destination);
+    }
   }
-
-  if (destination) {
-    hoveredKey = destination.key;
-    renderer.keepCellInView(destination);
-    queueCameraRedraw();
-  }
+  queueCameraRedraw();
   updateCanvasDescription();
   announceCursor();
 }
@@ -621,8 +613,7 @@ function finishTouch(event: PointerEvent, cancelled = false): void {
           : `Selected cell ${cell.column + 1}.${cell.row + 1}.`,
       );
     } else if (!multiSelectMode) {
-      simulation.clearSelection();
-      syncSelection();
+      deselectCells();
     }
   }
 }
@@ -667,8 +658,7 @@ canvas.addEventListener("pointerdown", (event) => {
       pointerInteraction.seenKeys.add(cell.key);
       selectCell(cell, selectionMode);
     } else if (selectionMode === "replace") {
-      simulation.clearSelection();
-      syncSelection();
+      deselectCells();
     }
   }
 });
@@ -713,8 +703,7 @@ function finishPointer(event: PointerEvent, cancelled = false): void {
   const interaction = pointerInteraction;
   if (!interaction || interaction.pointerId !== event.pointerId) return;
   if (!cancelled && interaction.mode === "pan" && interaction.button === 2 && !interaction.moved) {
-    simulation.clearSelection();
-    syncSelection();
+    deselectCells();
   }
   pointerInteraction = null;
   canvas.classList.remove("panning");
@@ -767,8 +756,9 @@ canvas.addEventListener("keydown", (event) => {
     case "ArrowRight":
     case "ArrowUp":
     case "ArrowDown":
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault();
-      moveKeyboardCursor(event.key);
+      moveKeyboardCursor(event.key, event.shiftKey);
       return;
   }
   if (event.key === "Enter") {
@@ -855,6 +845,7 @@ canvas.addEventListener("focus", () => {
 });
 
 seedButton.addEventListener("click", runSeedAction);
+deselectButton.addEventListener("click", deselectCells);
 specimenButton.addEventListener("click", () => {
   armSpecimen();
   canvas.focus();
@@ -918,9 +909,21 @@ overviewCanvas.addEventListener("pointerdown", (event) => {
   showToast(`Camera at ${column + 1}.${row + 1}.`);
 });
 overviewCanvas.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" && event.key !== " ") return;
-  event.preventDefault();
-  resetCamera();
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  switch (event.key) {
+    case "ArrowLeft":
+    case "ArrowRight":
+    case "ArrowUp":
+    case "ArrowDown":
+      event.preventDefault();
+      moveKeyboardCursor(event.key, true);
+      break;
+    case "Enter":
+    case " ":
+      event.preventDefault();
+      resetCamera();
+      break;
+  }
 });
 
 const resizeObserver = new ResizeObserver(() => {

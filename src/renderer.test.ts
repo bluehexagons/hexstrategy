@@ -68,5 +68,8 @@ describe("camera", () => {
     expect(centerCell()?.key).toBe("0,0");
     renderer.restorePosition({ zoom: 4, center: { x: 100_000, y: 100_000 } });
     expect(centerCell()?.key).toBe(`${world.columns - 1},${world.rows - 1}`);
+
+    renderer.panBy(0, 100_000);
+    expect(renderer.cellAtCenter(world).key).toBe(`${world.columns - 1},0`);
   });
 });

@@ -797,12 +797,29 @@ button.primary:not(:disabled) {
   color: var(--acid);
 }
 
+.selection-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-height: max(86px, calc(100dvh - var(--edge-top) - var(--controls-bottom) - 135px));
+  border-top: 1px solid var(--line);
+}
+
 .selection-content {
-  max-height: max(64px, calc(100dvh - var(--edge-top) - var(--controls-bottom) - 135px));
   padding: 9px 12px 12px;
   overflow: auto;
-  border-top: 1px solid var(--line);
   overscroll-behavior: contain;
+}
+
+.selection-panel .deselect-button {
+  min-height: 44px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.selection-panel :focus-visible {
+  outline-offset: -3px;
 }
 
 .selection-profile {
@@ -1064,7 +1081,7 @@ button.primary:not(:disabled) {
   }
 
   .overview-wrap,
-  .selection-content {
+  .selection-panel {
     position: absolute;
     bottom: calc(100% + 6px);
     border: 1px solid var(--line);
@@ -1097,7 +1114,7 @@ button.primary:not(:disabled) {
     margin-inline: 2px;
   }
 
-  .selection-content {
+  .selection-panel {
     left: -1px;
     width: min(260px, calc(100vw - var(--edge-left) - var(--edge-right)));
   }

@@ -37,7 +37,7 @@ function openDatabase(): Promise<IDBDatabase> {
 
 async function accessSaves<T>(
   mode: IDBTransactionMode,
-  operation: (store: IDBObjectStore) => IDBRequest<T>,
+  operation: (store: IDBObjectStore) => Pick<IDBRequest<T>, "result">,
 ): Promise<T> {
   const database = await openDatabase();
   try {
@@ -65,7 +65,7 @@ export async function listSaves(): Promise<SaveSummary[]> {
   }));
 }
 
-export async function loadSave(slot: Slot): Promise<SavedGame> {
+export async function loadSave(slot: Slot): Promise<SavedGame & Pick<SaveSummary, "savedAt">> {
   const record: SaveRecord | undefined = await accessSaves("readonly", (store) => store.get(slot));
   if (record?.version !== 1) throw new Error("Save is missing or uses an unsupported format");
   const { camera, simulation } = record;
@@ -77,12 +77,34 @@ export async function loadSave(slot: Slot): Promise<SavedGame> {
   ) {
     throw new Error("Saved camera position is invalid");
   }
-  return { camera, simulation };
+  return { camera, simulation, savedAt: record.savedAt };
 }
 
 export async function writeSave(slot: Slot, game: SavedGame, overwrite: boolean): Promise<void> {
   const record: SaveRecord = { ...game, version: 1, slot, savedAt: Date.now() };
   await accessSaves("readwrite", (store) => (overwrite ? store.put(record) : store.add(record)));
+}
+
+export async function writeAutosave(
+  game: SavedGame,
+  expectedSavedAt: number | null,
+): Promise<number | undefined> {
+  return accessSaves("readwrite", (store) => {
+    // Check and replace the autosave within the same transaction.
+    const read: IDBRequest<SaveRecord | undefined> = store.get(AUTOSAVE_SLOT);
+    let savedAt: number | undefined;
+    read.addEventListener("success", () => {
+      if ((read.result?.savedAt ?? null) !== expectedSavedAt) return;
+      savedAt = Math.max(Date.now(), (expectedSavedAt ?? 0) + 1);
+      const record: SaveRecord = { ...game, version: 1, slot: AUTOSAVE_SLOT, savedAt };
+      store.put(record);
+    });
+    return {
+      get result() {
+        return savedAt;
+      },
+    };
+  });
 }
 
 export async function deleteSave(slot: Slot): Promise<void> {

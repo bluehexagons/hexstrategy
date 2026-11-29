@@ -1,6 +1,14 @@
 import { BoardRenderer } from "./renderer";
 import type { HexCoordinate } from "./hex";
-import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
+import {
+  AUTOSAVE_SLOT,
+  deleteSave,
+  listSaves,
+  loadSave,
+  SAVE_SLOTS,
+  writeAutosave,
+  writeSave,
+} from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
 import {
   formBehaviorLabel,
@@ -86,16 +94,44 @@ export function setupMenus(actions: GameActions): void {
   let confirmationBack: MenuPage = "title";
   let autosaveTimer = 0;
   let autosaveWork: Promise<void> | undefined;
+  let autosaveSavedAt: number | null = null;
+  let autosaveConflict = false;
   let comparisonSource: HTMLButtonElement | undefined;
+  const autosaveConflictMessage =
+    "Autosave changed in another tab. Save to a slot to keep this world.";
 
-  async function autosave(): Promise<void> {
-    const pending = writeSave(AUTOSAVE_SLOT, actions.snapshot(), true);
-    autosaveWork = pending.catch(() => undefined);
+  async function autosave(): Promise<boolean> {
+    if (autosaveConflict) return false;
+    const pending = writeAutosave(actions.snapshot(), autosaveSavedAt);
+    autosaveWork = pending.then(
+      () => undefined,
+      () => undefined,
+    );
     try {
-      await pending;
+      const savedAt = await pending;
+      if (savedAt === undefined) {
+        autosaveConflict = true;
+        return false;
+      }
+      autosaveSavedAt = savedAt;
+      return true;
     } finally {
       autosaveWork = undefined;
     }
+  }
+
+  function tryAutosave(): void {
+    if (autosaveWork || autosaveConflict) return;
+    void autosave().then(
+      (saved) => {
+        if (!saved && !document.hidden && !dialog.open) actions.notify(autosaveConflictMessage);
+      },
+      () => {
+        if (!document.hidden && !dialog.open) {
+          actions.notify("Autosave failed. Try Save game from the pause menu.");
+        }
+      },
+    );
   }
 
   function show(next: MenuPage, title: string, message = ""): void {
@@ -141,7 +177,10 @@ export function setupMenus(actions: GameActions): void {
     button("cancel-button").focus();
   }
 
-  async function enter(slot?: Slot): Promise<void> {
+  async function enter(
+    slot?: Slot,
+    expectedAutosave = slots.find((entry) => entry.slot === AUTOSAVE_SLOT)?.savedAt ?? null,
+  ): Promise<void> {
     if (busy) return;
     const returnPage = page === "confirm" ? confirmationBack : page;
     busy = true;
@@ -150,6 +189,8 @@ export function setupMenus(actions: GameActions): void {
       await nextPaint();
       const saved = slot === undefined ? undefined : await loadSave(slot);
       actions.start(saved);
+      autosaveSavedAt = slot === AUTOSAVE_SLOT && saved ? saved.savedAt : expectedAutosave;
+      autosaveConflict = false;
       resume();
     } catch {
       const message =
@@ -171,8 +212,13 @@ export function setupMenus(actions: GameActions): void {
     slotsElement.inert = true;
     show("slots", slotTitle(), remove ? "Deleting save…" : "Saving world…");
     try {
-      if (remove) await deleteSave(slot);
-      else await writeSave(slot, actions.snapshot(), operation === "overwrite");
+      if (remove) {
+        await deleteSave(slot);
+        if (slot === AUTOSAVE_SLOT && root === "pause") {
+          autosaveSavedAt = null;
+          autosaveConflict = false;
+        }
+      } else await writeSave(slot, actions.snapshot(), operation === "overwrite");
       await updateSaves();
       renderSlots();
       status.textContent = remove
@@ -287,16 +333,16 @@ export function setupMenus(actions: GameActions): void {
     dialog.close();
     actions.resume();
     autosaveTimer = window.setInterval(() => {
-      if (document.hidden || autosaveWork) return;
-      void autosave().catch(() => {
-        if (!dialog.open) actions.notify("Autosave failed. Try Save game from the pause menu.");
-      });
+      if (!document.hidden) tryAutosave();
     }, AUTOSAVE_INTERVAL_MS);
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && autosaveTimer !== 0 && !autosaveWork) {
-      void autosave().catch(() => undefined);
+    if (autosaveTimer !== 0) {
+      if (document.hidden) tryAutosave();
+      else if (autosaveConflict) actions.notify(autosaveConflictMessage);
+    } else if (!document.hidden && page === "title" && !busy) {
+      void updateSaves().catch(() => undefined);
     }
   });
 
@@ -383,6 +429,14 @@ export function setupMenus(actions: GameActions): void {
     home(message);
   }
 
+  function confirmLeaveWithoutSaving(message: string): void {
+    home();
+    confirm("Return without autosaving?", message, "Return to title", () => {
+      returnToTitle();
+      void updateSaves().catch(() => undefined);
+    });
+  }
+
   async function saveAndLeave(): Promise<void> {
     if (busy) return;
     busy = true;
@@ -390,19 +444,18 @@ export function setupMenus(actions: GameActions): void {
     try {
       await nextPaint();
       await autosaveWork;
-      await autosave();
+      if (!(await autosave())) {
+        confirmLeaveWithoutSaving(`${autosaveConflictMessage} Choose Cancel to go back.`);
+        return;
+      }
       const message = await updateSaves().then(
         () => "Game saved.",
         () => "Game saved. Open Load game to reload the save list.",
       );
       returnToTitle(message);
     } catch {
-      home();
-      confirm(
-        "Return without saving?",
+      confirmLeaveWithoutSaving(
         "Autosave failed. Unsaved changes to the current world will be lost.",
-        "Return without saving",
-        () => returnToTitle(),
       );
     } finally {
       busy = false;
@@ -419,22 +472,40 @@ export function setupMenus(actions: GameActions): void {
     else if (page !== "title") home();
   }
 
-  newGameButton.addEventListener("click", () => {
-    if (slots.some(({ slot }) => slot === AUTOSAVE_SLOT)) {
+  async function startFromTitle(mode: "new" | "continue"): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      await updateSaves();
+    } catch {
+      if (mode === "continue") {
+        if (page === "title") status.textContent = "Could not read saves. Try Load game to retry.";
+        return;
+      }
+    } finally {
+      busy = false;
+    }
+    if (page !== "title") return;
+    if (mode === "continue") {
+      const slot = newestSlot();
+      if (slot !== undefined) void enter(slot);
+      else status.textContent = "No saves are available.";
+      return;
+    }
+    const existingAutosave = slots.find(({ slot }) => slot === AUTOSAVE_SLOT);
+    if (existingAutosave) {
       confirm(
         "Start a new game?",
         "Future autosaves will replace the current autosave.",
         "New game",
         () => {
-          void enter();
+          void enter(undefined, existingAutosave.savedAt);
         },
       );
     } else void enter();
-  });
-  continueButton.addEventListener("click", () => {
-    const slot = newestSlot();
-    if (slot !== undefined) void enter(slot);
-  });
+  }
+  newGameButton.addEventListener("click", () => void startFromTitle("new"));
+  continueButton.addEventListener("click", () => void startFromTitle("continue"));
   button("resume-button").addEventListener("click", resume);
   button("save-button").addEventListener("click", () => void openSlots("save"));
   button("specimens-button").addEventListener("click", openSpecimens);
@@ -493,6 +564,8 @@ export function setupMenus(actions: GameActions): void {
       await updateSaves();
     } catch {
       if (page === "title") status.textContent = "This browser can’t access saves.";
+    } finally {
+      newGameButton.disabled = false;
     }
   }
 
