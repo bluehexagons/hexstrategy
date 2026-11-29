@@ -40,6 +40,11 @@ const MINIMUM_HEX_SIZE = 7;
 const MINIMUM_TOUCH_HEX_SIZE = 14;
 const MAXIMUM_HEX_SIZE = 72;
 const STARTING_ZOOM = 2.35;
+const MAX_TERRAIN_MARGIN = 144;
+const HEX_CORNERS = Array.from({ length: 6 }, (_, index) => {
+  const angle = (Math.PI / 180) * (60 * index - 30);
+  return { x: Math.cos(angle), y: Math.sin(angle) };
+});
 const TERRAIN_COLORS: Readonly<
   Record<Terrain, { readonly fill: string; readonly stroke: string; readonly overview: string }>
 > = {
@@ -49,6 +54,24 @@ const TERRAIN_COLORS: Readonly<
   void: { fill: "#090d10", stroke: "#1b2529", overview: "#0e1417" },
 };
 const SELECTION_COLOR = "#c1e68a";
+
+interface RenderScene {
+  readonly world: Simulation;
+  readonly tick: number;
+  readonly hexSize: number;
+  readonly origin: Point;
+  readonly features: readonly SimulationCell[];
+  readonly links: readonly { source: SimulationCell; target: SimulationCell; amount: number }[];
+}
+
+function sameBounds(a: ViewBounds | null, b: ViewBounds): boolean {
+  return (
+    a?.minimumColumn === b.minimumColumn &&
+    a.maximumColumn === b.maximumColumn &&
+    a.minimumRow === b.minimumRow &&
+    a.maximumRow === b.maximumRow
+  );
+}
 
 export function calculateHexSize(
   width: number,
@@ -76,12 +99,20 @@ export class BoardRenderer {
   private readonly context: CanvasRenderingContext2D;
   private width = 1;
   private height = 1;
+  private ratio = 1;
+  private terrainMargin = 0;
   private hexSize = 18;
   private fitSize = 8;
   private origin: Point = { x: 0, y: 0 };
   private initialized = false;
+  private readonly terrainLayer = document.createElement("canvas");
+  private scene: RenderScene | null = null;
   private overviewTerrain: HTMLCanvasElement | null = null;
   private overviewSeed = -1;
+  private readonly overviewLayer = document.createElement("canvas");
+  private overviewWorld: Simulation | null = null;
+  private overviewTick = -1;
+  private overviewView: ViewBounds | null = null;
   private readonly minimumHexSize = window.matchMedia("(any-pointer: coarse)").matches
     ? MINIMUM_TOUCH_HEX_SIZE
     : MINIMUM_HEX_SIZE;
@@ -120,18 +151,28 @@ export class BoardRenderer {
   resize(simulation: Simulation): void {
     const previousPosition = this.initialized ? this.position : null;
     const bounds = this.canvas.getBoundingClientRect();
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    this.ratio = Math.min(window.devicePixelRatio || 1, 2);
     this.width = Math.max(bounds.width, 1);
     this.height = Math.max(bounds.height, 1);
-    this.canvas.width = Math.round(this.width * ratio);
-    this.canvas.height = Math.round(this.height * ratio);
-    this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.terrainMargin = Math.min(
+      MAX_TERRAIN_MARGIN,
+      Math.ceil(Math.min(this.width, this.height) * 0.2),
+    );
+    this.canvas.width = Math.round(this.width * this.ratio);
+    this.canvas.height = Math.round(this.height * this.ratio);
+    this.context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    this.scene = null;
 
     const board = this.boardBounds(simulation);
     this.fitSize = calculateHexSize(this.width, this.height, board.width, board.height);
     if (previousPosition) this.restorePosition(previousPosition);
     else this.resetCamera(simulation);
     this.initialized = true;
+  }
+
+  invalidateWorld(): void {
+    this.scene = null;
+    this.overviewWorld = null;
   }
 
   resetCamera(simulation: Simulation): void {
@@ -187,49 +228,106 @@ export class BoardRenderer {
     const context = this.context;
     context.clearRect(0, 0, this.width, this.height);
     const pulse = animate ? (Math.sin(time / 220) + 1) / 2 : 0.5;
-    const visibleCells = this.visibleCells(simulation);
+    const tickFraction = simulation.tickFraction;
     const sourceRate = simulation.sourceRate;
+    const scene = this.sceneFor(simulation);
+    const offsetX = this.origin.x - scene.origin.x - this.terrainMargin;
+    const offsetY = this.origin.y - scene.origin.y - this.terrainMargin;
+    context.drawImage(
+      this.terrainLayer,
+      Math.round(offsetX * this.ratio) / this.ratio,
+      Math.round(offsetY * this.ratio) / this.ratio,
+      this.terrainLayer.width / this.ratio,
+      this.terrainLayer.height / this.ratio,
+    );
 
-    for (const cell of visibleCells) {
-      this.drawCell(
-        cell,
-        this.center(cell),
-        simulation.selectedKeys.has(cell.key),
-        hoveredKey === cell.key,
-        pulse,
-      );
-    }
-
-    if (this.hexSize >= 9) {
-      for (const cell of visibleCells) {
-        if (cell.things.length === 0) continue;
-        for (const { target, amount } of simulation.energyLinksFrom(cell)) {
-          this.drawEnergyLink(this.center(cell), this.center(target), amount);
-        }
-      }
-    }
-
-    for (const cell of visibleCells) {
+    // Draw marks in layers so each can visit just the cells that need it.
+    for (const cell of scene.features) {
       const center = this.center(cell);
+      if (this.isVisible(center)) this.drawCellEffects(cell, center, pulse);
+    }
+    for (const key of simulation.selectedKeys) {
+      const cell = simulation.cellAt(key);
+      if (!cell) continue;
+      const center = this.center(cell);
+      if (this.isVisible(center)) this.drawCellFocus(center, true);
+    }
+    const hovered =
+      hoveredKey && !simulation.selectedKeys.has(hoveredKey) && simulation.cellAt(hoveredKey);
+    if (hovered) {
+      const center = this.center(hovered);
+      if (this.isVisible(center)) this.drawCellFocus(center, false);
+    }
+    for (const { source, target, amount } of scene.links) {
+      const from = this.center(source);
+      const to = this.center(target);
+      if (this.isVisible(from) || this.isVisible(to)) this.drawEnergyLink(from, to, amount);
+    }
+
+    for (const cell of scene.features) {
+      const center = this.center(cell);
+      if (!this.isVisible(center)) continue;
       if (cell.generator)
-        this.drawGenerator(cell.generator, center, simulation.tickFraction, sourceRate, pulse);
+        this.drawGenerator(cell.generator, center, tickFraction, sourceRate, pulse);
       for (const imprint of cell.imprints) this.drawImprint(imprint, center);
-      this.drawThings(cell, center, simulation.tickFraction, pulse);
+      if (cell.things.length > 0) this.drawThings(cell, center, tickFraction, pulse);
     }
     this.drawMotes(simulation);
   }
 
   drawOverview(overview: HTMLCanvasElement, simulation: Simulation): void {
     const bounds = overview.getBoundingClientRect();
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.max(1, bounds.width);
     const height = Math.max(1, bounds.height);
-    overview.width = Math.round(width * ratio);
-    overview.height = Math.round(height * ratio);
+    const pixelWidth = Math.round(width * this.ratio);
+    const pixelHeight = Math.round(height * this.ratio);
+    const view = this.viewBounds(simulation);
+    const refresh =
+      simulation !== this.overviewWorld ||
+      simulation.ticks !== this.overviewTick ||
+      this.overviewLayer.width !== pixelWidth ||
+      this.overviewLayer.height !== pixelHeight;
+    const resized = overview.width !== pixelWidth || overview.height !== pixelHeight;
+    if (!refresh && !resized && sameBounds(this.overviewView, view)) return;
+    if (refresh) {
+      this.overviewLayer.width = pixelWidth;
+      this.overviewLayer.height = pixelHeight;
+      this.paintOverviewBase(simulation, width, height);
+      this.overviewWorld = simulation;
+      this.overviewTick = simulation.ticks;
+    }
+    if (resized) {
+      overview.width = pixelWidth;
+      overview.height = pixelHeight;
+    }
     const context = overview.getContext("2d");
     if (!context) return;
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.overviewView = view;
+    context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     context.clearRect(0, 0, width, height);
+    context.drawImage(this.overviewLayer, 0, 0, pixelWidth / this.ratio, pixelHeight / this.ratio);
+
+    if (view.minimumColumn > view.maximumColumn || view.minimumRow > view.maximumRow) return;
+    const cellWidth = width / simulation.columns;
+    const cellHeight = height / simulation.rows;
+    const x = Math.round(view.minimumColumn * cellWidth);
+    const y = Math.round(view.minimumRow * cellHeight);
+    const viewWidth = Math.max(1, Math.round((view.maximumColumn + 1) * cellWidth) - x);
+    const viewHeight = Math.max(1, Math.round((view.maximumRow + 1) * cellHeight) - y);
+    context.beginPath();
+    context.rect(0, 0, width, height);
+    context.rect(x, y, viewWidth, viewHeight);
+    context.fillStyle = "rgba(6, 10, 12, 0.27)";
+    context.fill("evenodd");
+    context.strokeStyle = SELECTION_COLOR;
+    context.lineWidth = 1;
+    context.strokeRect(x + 0.5, y + 0.5, Math.max(1, viewWidth - 1), Math.max(1, viewHeight - 1));
+  }
+
+  private paintOverviewBase(simulation: Simulation, width: number, height: number): void {
+    const context = this.overviewLayer.getContext("2d");
+    if (!context) return;
+    context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     context.fillStyle = "rgba(5, 9, 10, 0.92)";
     context.fillRect(0, 0, width, height);
 
@@ -274,21 +372,6 @@ export class BoardRenderer {
         );
       }
     }
-
-    const view = this.viewBounds(simulation);
-    if (view.minimumColumn > view.maximumColumn || view.minimumRow > view.maximumRow) return;
-    const x = Math.round(view.minimumColumn * cellWidth);
-    const y = Math.round(view.minimumRow * cellHeight);
-    const viewWidth = Math.max(1, Math.round((view.maximumColumn + 1) * cellWidth) - x);
-    const viewHeight = Math.max(1, Math.round((view.maximumRow + 1) * cellHeight) - y);
-    context.beginPath();
-    context.rect(0, 0, width, height);
-    context.rect(x, y, viewWidth, viewHeight);
-    context.fillStyle = "rgba(6, 10, 12, 0.27)";
-    context.fill("evenodd");
-    context.strokeStyle = SELECTION_COLOR;
-    context.lineWidth = 1;
-    context.strokeRect(x + 0.5, y + 0.5, Math.max(1, viewWidth - 1), Math.max(1, viewHeight - 1));
   }
 
   cellAtPoint(simulation: Simulation, x: number, y: number): SimulationCell | null {
@@ -302,50 +385,75 @@ export class BoardRenderer {
     return cell && isPointInHex({ x, y }, this.center(cell), this.hexSize * 0.98) ? cell : null;
   }
 
-  viewBounds(simulation: Simulation): ViewBounds {
-    const rawMinimumY = (-this.hexSize - this.origin.y) / this.hexSize;
-    const rawMaximumY = (this.height + this.hexSize - this.origin.y) / this.hexSize;
+  viewBounds(simulation: Simulation, padding = 0): ViewBounds {
+    const overdraw = this.hexSize + padding;
+    const rawMinimumY = (-overdraw - this.origin.y) / this.hexSize;
+    const rawMaximumY = (this.height + overdraw - this.origin.y) / this.hexSize;
     const minimumRow = Math.max(0, Math.floor(rawMinimumY / 1.5));
     const maximumRow = Math.min(simulation.rows - 1, Math.ceil(rawMaximumY / 1.5));
-    const rawMinimumX = (-this.hexSize - this.origin.x) / this.hexSize;
-    const rawMaximumX = (this.width + this.hexSize - this.origin.x) / this.hexSize;
+    const rawMinimumX = (-overdraw - this.origin.x) / this.hexSize;
+    const rawMaximumX = (this.width + overdraw - this.origin.x) / this.hexSize;
     const minimumColumn = Math.max(0, Math.floor(rawMinimumX / SQRT_THREE - 0.5));
     const maximumColumn = Math.min(simulation.columns - 1, Math.ceil(rawMaximumX / SQRT_THREE));
     return { minimumColumn, maximumColumn, minimumRow, maximumRow };
   }
 
-  private visibleCells(simulation: Simulation): SimulationCell[] {
-    const view = this.viewBounds(simulation);
-    const visible: SimulationCell[] = [];
+  private sceneFor(world: Simulation): RenderScene {
+    const previous = this.scene;
+    const margin = this.terrainMargin;
+    if (
+      previous?.world === world &&
+      previous.tick === world.ticks &&
+      previous.hexSize === this.hexSize &&
+      Math.abs(this.origin.x - previous.origin.x) < margin &&
+      Math.abs(this.origin.y - previous.origin.y) < margin
+    ) {
+      return previous;
+    }
+    const layer = this.terrainLayer;
+    const width = Math.ceil((this.width + 2 * margin) * this.ratio);
+    const height = Math.ceil((this.height + 2 * margin) * this.ratio);
+    if (layer.width !== width) layer.width = width;
+    if (layer.height !== height) layer.height = height;
+    const context = layer.getContext("2d")!;
+    context.resetTransform();
+    context.clearRect(0, 0, width, height);
+    context.setTransform(this.ratio, 0, 0, this.ratio, margin * this.ratio, margin * this.ratio);
+
+    const features: SimulationCell[] = [];
+    const links: RenderScene["links"][number][] = [];
+    const view = this.viewBounds(world, margin + this.hexSize);
     for (let row = view.minimumRow; row <= view.maximumRow; row += 1) {
-      const rowOffset = 0.5 * (row & 1);
-      const rawMinimumX = (-this.hexSize - this.origin.x) / this.hexSize;
-      const rawMaximumX = (this.width + this.hexSize - this.origin.x) / this.hexSize;
-      const minimumColumn = Math.max(0, Math.floor(rawMinimumX / SQRT_THREE - rowOffset));
-      const maximumColumn = Math.min(
-        simulation.columns - 1,
-        Math.ceil(rawMaximumX / SQRT_THREE - rowOffset),
-      );
-      for (let column = minimumColumn; column <= maximumColumn; column += 1) {
-        const cell = simulation.cellAt(hexKey({ column, row }));
-        if (cell) visible.push(cell);
+      for (let column = view.minimumColumn; column <= view.maximumColumn; column += 1) {
+        const cell = world.cellAt(hexKey({ column, row }));
+        if (!cell) continue;
+        this.drawTerrain(context, cell, this.center(cell));
+        if (cell.generator || cell.resonance > 0.02 || cell.things.length || cell.imprints.length) {
+          features.push(cell);
+        }
+        if (this.hexSize >= 9 && cell.things.length > 0) {
+          for (const link of world.energyLinksFrom(cell)) links.push({ source: cell, ...link });
+        }
       }
     }
-    return visible;
+    this.scene = {
+      world,
+      tick: world.ticks,
+      hexSize: this.hexSize,
+      origin: this.origin,
+      features,
+      links,
+    };
+    return this.scene;
   }
 
-  private drawCell(
+  private drawTerrain(
+    context: CanvasRenderingContext2D,
     cell: SimulationCell,
     center: Point,
-    selected: boolean,
-    hovered: boolean,
-    pulse: number,
   ): void {
-    const context = this.context;
-    const ready = cell.things.some(({ phase }) => phase === "ready");
     const palette = TERRAIN_COLORS[cell.terrain];
-    context.save();
-    this.hexPath(center, this.hexSize * 0.98);
+    this.hexPath(context, center, this.hexSize * 0.98);
     context.fillStyle = palette.fill;
     context.fill();
 
@@ -357,15 +465,6 @@ export class BoardRenderer {
     context.lineWidth = Math.min(1.25, Math.max(0.6, this.hexSize * 0.032));
     context.stroke();
 
-    if (cell.resonance > 0.02) {
-      this.hexPath(center, this.hexSize * (0.66 + (1 - cell.resonance) * 0.25));
-      context.fillStyle = `rgba(99, 223, 214, ${cell.resonance * 0.16})`;
-      context.fill();
-      context.strokeStyle = `rgba(99, 223, 214, ${cell.resonance * 0.86})`;
-      context.lineWidth = Math.max(1, this.hexSize * 0.065);
-      context.stroke();
-    }
-
     if (!cell.buildable && this.hexSize >= 9) {
       context.strokeStyle = "rgba(235, 92, 91, 0.2)";
       context.lineWidth = Math.max(0.8, this.hexSize * 0.035);
@@ -376,30 +475,44 @@ export class BoardRenderer {
       context.lineTo(center.x - this.hexSize * 0.22, center.y + this.hexSize * 0.22);
       context.stroke();
     }
+  }
 
+  private drawCellEffects(cell: SimulationCell, center: Point, pulse: number): void {
+    const context = this.context;
+    const ready = cell.things.some(({ phase }) => phase === "ready");
+    if (cell.resonance > 0.02) {
+      this.hexPath(context, center, this.hexSize * (0.66 + (1 - cell.resonance) * 0.25));
+      context.fillStyle = `rgba(99, 223, 214, ${cell.resonance * 0.16})`;
+      context.fill();
+      context.strokeStyle = `rgba(99, 223, 214, ${cell.resonance * 0.86})`;
+      context.lineWidth = Math.max(1, this.hexSize * 0.065);
+      context.stroke();
+    }
     if (ready) {
-      this.hexPath(center, this.hexSize * (0.73 + pulse * 0.045));
+      this.hexPath(context, center, this.hexSize * (0.73 + pulse * 0.045));
       context.fillStyle = `rgba(255, 82, 85, ${0.11 + pulse * 0.08})`;
       context.fill();
       context.strokeStyle = `rgba(255, 99, 101, ${0.58 + pulse * 0.36})`;
       context.lineWidth = Math.max(1, this.hexSize * 0.055);
       context.stroke();
     }
+  }
 
+  private drawCellFocus(center: Point, selected: boolean): void {
+    const context = this.context;
     if (selected) {
-      this.hexPath(center, this.hexSize * 0.91);
+      this.hexPath(context, center, this.hexSize * 0.91);
       context.fillStyle = "rgba(193, 230, 138, 0.1)";
       context.fill();
       context.strokeStyle = SELECTION_COLOR;
       context.lineWidth = Math.min(3, Math.max(1.5, this.hexSize * 0.08));
       context.stroke();
-    } else if (hovered) {
-      this.hexPath(center, this.hexSize * 0.86);
+    } else {
+      this.hexPath(context, center, this.hexSize * 0.86);
       context.strokeStyle = "rgba(236, 245, 242, 0.64)";
       context.lineWidth = Math.max(0.8, this.hexSize * 0.04);
       context.stroke();
     }
-    context.restore();
   }
 
   private drawGenerator(
@@ -660,13 +773,12 @@ export class BoardRenderer {
     return Math.max(this.minimumHexSize, Math.min(MAXIMUM_HEX_SIZE, size));
   }
 
-  private hexPath(center: Point, radius: number): void {
-    const context = this.context;
+  private hexPath(context: CanvasRenderingContext2D, center: Point, radius: number): void {
     context.beginPath();
     for (let index = 0; index < 6; index += 1) {
-      const angle = (Math.PI / 180) * (60 * index - 30);
-      const x = center.x + radius * Math.cos(angle);
-      const y = center.y + radius * Math.sin(angle);
+      const corner = HEX_CORNERS[index]!;
+      const x = center.x + radius * corner.x;
+      const y = center.y + radius * corner.y;
       if (index === 0) context.moveTo(x, y);
       else context.lineTo(x, y);
     }

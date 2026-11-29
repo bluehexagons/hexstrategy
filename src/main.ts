@@ -82,6 +82,8 @@ let toastTimer = 0;
 let previousFrame = performance.now();
 let fpsStart = previousFrame;
 let framesSinceSample = 0;
+let boardDirty = true;
+let overviewDirty = true;
 const renderer = new BoardRenderer(canvas);
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const coarsePointerQuery = window.matchMedia("(any-pointer: coarse)");
@@ -232,21 +234,38 @@ function renderSelection(): void {
   `;
 }
 
-function syncCamera(): void {
-  zoomValue.textContent = coarsePointerQuery.matches
-    ? `${(renderer.camera.zoomPercent / 100).toFixed(1)}×`
-    : `${renderer.camera.zoomPercent}%`;
+function queueCameraRedraw(): void {
+  boardDirty = true;
+  overviewDirty = true;
+}
+
+function updateOverview(): void {
+  const percent = renderer.camera.zoomPercent;
+  const zoom = coarsePointerQuery.matches ? `${(percent / 100).toFixed(1)}×` : `${percent}%`;
+  if (zoomValue.textContent !== zoom) zoomValue.textContent = zoom;
   renderer.drawOverview(overviewCanvas, simulation);
+  overviewDirty = false;
+}
+
+function syncSelection(): void {
+  const count = simulation.selectedKeys.size;
+  selectionStatus.textContent =
+    count === 0 ? "No cells selected" : `${plural(count, "cell")} selected`;
+  selectionStatus.classList.toggle("armed", count > 0);
+  if (inspector.open) renderSelection();
+  updateCanvasDescription();
+  boardDirty = true;
 }
 
 function syncInterface(): void {
+  const stats = simulation.worldStats;
   sampleCount.textContent = String(simulation.samples).padStart(3, "0");
   worldSeed.textContent = simulation.seedLabel;
-  thingCount.textContent = String(simulation.thingCount);
-  readyCount.textContent = String(simulation.readyCount);
+  thingCount.textContent = String(stats.forms);
+  readyCount.textContent = String(stats.ready);
   moteCount.textContent = String(simulation.motes.length);
-  sourceCount.textContent = String(simulation.generatorCount);
-  energyValue.textContent = `${Math.round(simulation.averageEnergy * 100)}%`;
+  sourceCount.textContent = String(stats.sources);
+  energyValue.textContent = `${Math.round(stats.averageEnergy * 100)}%`;
   const sourcePhase = simulation.energyPhase === "surge" ? "Surge" : "Lull";
   cycleValue.textContent = `${sourcePhase} ${Math.ceil(simulation.energyPhaseRemaining / 1000)}s`;
   cycleValue.dataset.phase = simulation.energyPhase;
@@ -255,19 +274,14 @@ function syncInterface(): void {
   clockLabel.textContent = simulation.paused ? "Resume" : "Pause";
   pauseButton.title = simulation.paused ? "Resume the world clock" : "Pause the world clock";
   pauseButton.setAttribute("aria-pressed", String(simulation.paused));
-  const count = simulation.selectedKeys.size;
-  selectionStatus.textContent =
-    count === 0 ? "No cells selected" : `${plural(count, "cell")} selected`;
-  selectionStatus.classList.toggle("armed", count > 0);
-  if (inspector.open) renderSelection();
   if (
     armedSpecimen !== undefined &&
     !simulation.specimens.some(({ number }) => number === armedSpecimen)
   ) {
     armSpecimen();
   }
-  updateCanvasDescription();
-  syncCamera();
+  syncSelection();
+  overviewDirty = true;
 }
 
 function showToast(message: string): void {
@@ -279,7 +293,7 @@ function showToast(message: string): void {
 
 function selectCell(cell: SimulationCell, mode: SelectionMode): void {
   simulation.selectCell(cell.key, mode);
-  syncInterface();
+  syncSelection();
 }
 
 function moveKeyboardCursor(key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown"): void {
@@ -305,7 +319,7 @@ function moveKeyboardCursor(key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "Arrow
   if (destination) {
     hoveredKey = destination.key;
     renderer.keepCellInView(destination);
-    syncCamera();
+    queueCameraRedraw();
   }
   updateCanvasDescription();
   announceCursor();
@@ -333,7 +347,10 @@ function runSeedAction(): void {
   }
   const specimen = armedSpecimen;
   const seeded = simulation.seedCells(keys, specimen);
-  if (seeded > 0) armSpecimen();
+  if (seeded > 0) {
+    armSpecimen();
+    renderer.invalidateWorld();
+  }
   syncInterface();
   showToast(
     seeded === 0
@@ -351,6 +368,7 @@ function runClearAction(): void {
     return;
   }
   const cleared = simulation.clearCells(keys);
+  if (cleared > 0) renderer.invalidateWorld();
   syncInterface();
   showToast(cleared > 0 ? `Cleared ${plural(cleared, "cell")}.` : "No forms or imprints to clear.");
 }
@@ -362,13 +380,15 @@ function runPulseAction(): void {
     return;
   }
   const pulsed = simulation.pulseCells(keys);
+  if (pulsed > 0) renderer.invalidateWorld();
   syncInterface();
   showToast(pulsed > 0 ? `Pulsed ${plural(pulsed, "cell")}.` : "Void cells cannot be pulsed.");
 }
 
 function togglePause(): void {
   simulation.setPaused(!simulation.paused);
-  previousFrame = performance.now();
+  resetFrameClock();
+  if (simulation.paused) fpsValue.textContent = "–";
   syncInterface();
   showToast(simulation.paused ? "World paused." : "World resumed.");
 }
@@ -409,15 +429,22 @@ function pauseGame(): void {
 }
 
 function resumeGame(): void {
-  previousFrame = performance.now();
-  fpsStart = previousFrame;
-  framesSinceSample = 0;
+  resetFrameClock();
+  if (simulation.paused) fpsValue.textContent = "–";
   canvas.focus();
   frameId = window.requestAnimationFrame(frame);
 }
 
+function resetFrameClock(): void {
+  previousFrame = performance.now();
+  fpsStart = previousFrame;
+  framesSinceSample = 0;
+}
+
 function updateHover(point: Point): void {
-  hoveredKey = renderer.cellAtPoint(simulation, point.x, point.y)?.key ?? null;
+  const nextKey = renderer.cellAtPoint(simulation, point.x, point.y)?.key ?? null;
+  boardDirty ||= hoveredKey !== nextKey;
+  hoveredKey = nextKey;
   canvas.classList.toggle("interactive", hoveredKey !== null && !spacePressed);
   const cell = hoveredKey ? simulation.cellAt(hoveredKey) : undefined;
   const contents = cell?.things.some(({ phase }) => phase === "ready")
@@ -466,6 +493,7 @@ function beginTouch(event: PointerEvent): void {
   event.preventDefault();
   keyboardMode = false;
   hoveredKey = null;
+  boardDirty = true;
   const point = pointFor(event);
   touchContacts.set(event.pointerId, {
     pointerId: event.pointerId,
@@ -503,7 +531,7 @@ function moveTouch(event: PointerEvent): void {
         nextPinch.midpoint.y - pinchGesture.midpoint.y,
       );
       renderer.zoomAt(nextPinch.distance / pinchGesture.distance, nextPinch.midpoint);
-      syncCamera();
+      queueCameraRedraw();
     }
     pinchGesture = nextPinch;
     return;
@@ -512,7 +540,7 @@ function moveTouch(event: PointerEvent): void {
   if (contact.moved) {
     renderer.panBy(horizontal, vertical);
     canvas.classList.add("panning");
-    syncCamera();
+    queueCameraRedraw();
   }
 }
 
@@ -544,7 +572,7 @@ function finishTouch(event: PointerEvent, cancelled = false): void {
       );
     } else if (!multiSelectMode) {
       simulation.clearSelection();
-      syncInterface();
+      syncSelection();
     }
   }
 }
@@ -588,7 +616,7 @@ canvas.addEventListener("pointerdown", (event) => {
       selectCell(cell, selectionMode);
     } else if (selectionMode === "replace") {
       simulation.clearSelection();
-      syncInterface();
+      syncSelection();
     }
   }
 });
@@ -614,7 +642,7 @@ canvas.addEventListener("pointermove", (event) => {
 
   if (interaction.mode === "pan") {
     renderer.panBy(horizontal, vertical);
-    syncCamera();
+    queueCameraRedraw();
     return;
   }
 
@@ -634,7 +662,7 @@ function finishPointer(event: PointerEvent): void {
   if (!interaction || interaction.pointerId !== event.pointerId) return;
   if (interaction.mode === "pan" && interaction.button === 2 && !interaction.moved) {
     simulation.clearSelection();
-    syncInterface();
+    syncSelection();
   }
   pointerInteraction = null;
   canvas.classList.remove("panning");
@@ -650,6 +678,7 @@ canvas.addEventListener("pointercancel", (event) => {
 canvas.addEventListener("pointerleave", () => {
   if (pointerInteraction || touchContacts.size > 0) return;
   hoveredKey = null;
+  boardDirty = true;
   canvas.classList.remove("interactive");
   cellHint.classList.remove("visible");
 });
@@ -662,7 +691,7 @@ canvas.addEventListener(
     const point = pointFor(event);
     renderer.zoomAt(Math.exp(-event.deltaY * 0.0012), point);
     updateHover(point);
-    syncCamera();
+    queueCameraRedraw();
   },
   { passive: false },
 );
@@ -711,7 +740,7 @@ window.addEventListener("keydown", (event) => {
       break;
     case "0":
       renderer.resetCamera(simulation);
-      syncCamera();
+      queueCameraRedraw();
       break;
     default:
       return;
@@ -733,6 +762,7 @@ inspector.addEventListener("toggle", () => {
 canvas.addEventListener("focus", () => {
   keyboardMode = true;
   hoveredKey ??= cursorStartingKey();
+  boardDirty = true;
   updateCanvasDescription();
   announceCursor();
 });
@@ -748,14 +778,14 @@ pauseButton.addEventListener("click", togglePause);
 
 function zoomFromCenter(factor: number): void {
   renderer.zoomAt(factor, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 });
-  syncCamera();
+  queueCameraRedraw();
 }
 
 zoomOutButton.addEventListener("click", () => zoomFromCenter(0.82));
 zoomInButton.addEventListener("click", () => zoomFromCenter(1.22));
 cameraResetButton.addEventListener("click", () => {
   renderer.resetCamera(simulation);
-  syncCamera();
+  queueCameraRedraw();
   showToast("Camera centered.");
 });
 selectionModeButton.addEventListener("click", () => {
@@ -783,21 +813,21 @@ overviewCanvas.addEventListener("pointerdown", (event) => {
   );
   renderer.centerOn({ column, row });
   hoveredKey = hexKey({ column, row });
-  syncCamera();
+  queueCameraRedraw();
   showToast(`Camera at ${column + 1}.${row + 1}.`);
 });
 overviewCanvas.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" && event.key !== " ") return;
   event.preventDefault();
   renderer.resetCamera(simulation);
-  syncCamera();
+  queueCameraRedraw();
   showToast("Camera centered.");
 });
 
 const resizeObserver = new ResizeObserver(() => {
   if (game.hidden) return;
   renderer.resize(simulation);
-  syncCamera();
+  queueCameraRedraw();
   drawWorld(performance.now(), false);
 });
 resizeObserver.observe(canvasWrap);
@@ -807,6 +837,8 @@ function drawWorld(
   animate = !reducedMotionQuery.matches && !simulation.paused,
 ): void {
   renderer.draw(simulation, hoveredKey, time, animate);
+  boardDirty = false;
+  if (overviewDirty) updateOverview();
 }
 
 function frame(time: number): void {
@@ -814,9 +846,8 @@ function frame(time: number): void {
   previousFrame = time;
   const previousSamples = simulation.samples;
   const processedTicks = simulation.advance(elapsed);
-  drawWorld(time);
-
   if (processedTicks > 0) syncInterface();
+  if (!simulation.paused || boardDirty || overviewDirty) drawWorld(time);
   const collected = simulation.samples - previousSamples;
   if (collected > 0) {
     showToast(
@@ -825,12 +856,14 @@ function frame(time: number): void {
         : `Collected ${collected} specimens.`,
     );
   }
-  framesSinceSample += 1;
-  const fpsElapsed = time - fpsStart;
-  if (fpsElapsed >= 500) {
-    fpsValue.textContent = String(Math.round((framesSinceSample * 1000) / fpsElapsed));
-    framesSinceSample = 0;
-    fpsStart = time;
+  if (!simulation.paused) {
+    framesSinceSample += 1;
+    const fpsElapsed = time - fpsStart;
+    if (fpsElapsed >= 500) {
+      fpsValue.textContent = String(Math.round((framesSinceSample * 1000) / fpsElapsed));
+      framesSinceSample = 0;
+      fpsStart = time;
+    }
   }
   frameId = window.requestAnimationFrame(frame);
 }
@@ -853,7 +886,7 @@ setupMenus({
   locate: (coordinate) => {
     renderer.centerOn(coordinate);
     hoveredKey = hexKey(coordinate);
-    syncCamera();
+    queueCameraRedraw();
     updateCanvasDescription();
     announceCursor();
     showToast(`Lineage at ${coordinate.column + 1}.${coordinate.row + 1}.`);

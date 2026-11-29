@@ -10,6 +10,9 @@ export const ENERGY_PHASE_TICKS = 64;
 const MAX_IMPRINTS_PER_CELL = 6;
 const MAX_WORLD_THINGS = 720;
 const MATURE_OUTPUT = 0.01;
+const NEIGHBOR_KEYS = Array.from({ length: MAP_COLUMNS * MAP_ROWS }, (_, index) =>
+  neighbors({ column: index % MAP_COLUMNS, row: Math.floor(index / MAP_COLUMNS) }).map(hexKey),
+);
 
 export type ThingPhase = "waiting" | "growing" | "ready";
 export type ThingAnimation =
@@ -405,14 +408,13 @@ export class Simulation {
   }
 
   get thingCount(): number {
-    return [...this.cells.values()].reduce((total, cell) => total + cell.things.length, 0);
+    let forms = 0;
+    for (const cell of this.cells.values()) forms += cell.things.length;
+    return forms;
   }
 
   get readyCount(): number {
-    return [...this.cells.values()].reduce(
-      (total, cell) => total + cell.things.filter(({ phase }) => phase === "ready").length,
-      0,
-    );
+    return this.worldStats.ready;
   }
 
   get growingCount(): number {
@@ -427,18 +429,34 @@ export class Simulation {
   }
 
   get generatorCount(): number {
-    return [...this.cells.values()].filter(({ generator }) => generator !== null).length;
+    return this.worldStats.sources;
   }
 
   get averageEnergy(): number {
-    let total = 0;
+    return this.worldStats.averageEnergy;
+  }
+
+  get worldStats(): {
+    readonly forms: number;
+    readonly ready: number;
+    readonly sources: number;
+    readonly averageEnergy: number;
+  } {
+    let forms = 0;
+    let ready = 0;
+    let sources = 0;
+    let energy = 0;
     let buildable = 0;
     for (const cell of this.cells.values()) {
-      if (!cell.buildable) continue;
-      total += cell.energy;
-      buildable += 1;
+      forms += cell.things.length;
+      for (const thing of cell.things) if (thing.phase === "ready") ready += 1;
+      if (cell.generator) sources += 1;
+      if (cell.buildable) {
+        energy += cell.energy;
+        buildable += 1;
+      }
     }
-    return buildable > 0 ? total / buildable : 0;
+    return { forms, ready, sources, averageEnergy: buildable > 0 ? energy / buildable : 0 };
   }
 
   get tickFraction(): number {
@@ -464,11 +482,10 @@ export class Simulation {
   energyLinksFrom(cell: SimulationCell): EnergyLink[] {
     const donors = cell.things.filter(({ phase }) => phase === "ready");
     if (donors.length === 0) return [];
-    const targets = neighbors(cell)
-      .map((coordinate) => this.cellAt(coordinate))
-      .filter((target): target is SimulationCell =>
+    const targets = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
+      (target): target is SimulationCell =>
         Boolean(target?.things.some(({ phase }) => phase === "growing")),
-      );
+    );
     if (targets.length === 0) return [];
 
     const amounts = targets.map(() => 0);
@@ -505,8 +522,8 @@ export class Simulation {
   } {
     return {
       sending: this.energyLinksFrom(cell).length,
-      receiving: neighbors(cell).filter((coordinate) => {
-        const neighbor = this.cellAt(coordinate);
+      receiving: NEIGHBOR_KEYS[cell.index]!.filter((key) => {
+        const neighbor = this.cells.get(key);
         return neighbor && this.energyLinksFrom(neighbor).some(({ target }) => target === cell);
       }).length,
       contested:
@@ -617,8 +634,8 @@ export class Simulation {
       pulsed += 1;
       cell.energy = clamp(cell.energy + 0.32);
       cell.resonance = 1;
-      for (const coordinate of neighbors(cell)) {
-        const neighbor = this.cellAt(coordinate);
+      for (const neighborKey of NEIGHBOR_KEYS[cell.index]!) {
+        const neighbor = this.cells.get(neighborKey);
         if (!neighbor?.buildable) continue;
         neighbor.energy = clamp(neighbor.energy + 0.16);
         neighbor.resonance = Math.max(neighbor.resonance, 0.6);
@@ -730,9 +747,9 @@ export class Simulation {
       thing.progressTicks = thing.growthTicks * (0.12 + this.random() * 0.62);
 
       if (index % 2 !== 0) continue;
-      const nearby = neighbors(cell)
-        .map((coordinate) => this.cellAt(coordinate))
-        .filter((candidate) => candidate?.buildable && candidate.things.length === 0);
+      const nearby = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
+        (candidate) => candidate?.buildable && candidate.things.length === 0,
+      );
       const companion = this.addThing(
         nearby[Math.floor(this.random() * nearby.length)],
         thing.generation + 1,
@@ -785,13 +802,15 @@ export class Simulation {
         this.nextEnergy[cell.index] = 0;
         continue;
       }
-      const adjacent = neighbors(cell)
-        .map((coordinate) => this.cellAt(coordinate))
-        .filter((candidate): candidate is SimulationCell => Boolean(candidate?.buildable));
-      const neighboringEnergy =
-        adjacent.length > 0
-          ? adjacent.reduce((total, candidate) => total + candidate.energy, 0) / adjacent.length
-          : cell.energy;
+      let adjacentEnergy = 0;
+      let adjacentCount = 0;
+      for (const key of NEIGHBOR_KEYS[cell.index]!) {
+        const neighbor = this.cells.get(key);
+        if (!neighbor?.buildable) continue;
+        adjacentEnergy += neighbor.energy;
+        adjacentCount += 1;
+      }
+      const neighboringEnergy = adjacentCount > 0 ? adjacentEnergy / adjacentCount : cell.energy;
       const ambient = cell.moisture * 0.003 + (cell.terrain === "basin" ? 0.002 : 0);
       const generated = (cell.generator?.output ?? 0) * sourceOutput;
       const retention = cell.terrain === "basin" ? 0.94 : cell.terrain === "ridge" ? 0.85 : 0.9;
@@ -928,19 +947,17 @@ export class Simulation {
     cell: SimulationCell,
     mote: Mote,
   ): { readonly cell: SimulationCell; readonly direction: number } | null {
-    const candidates = neighbors(cell)
-      .map((coordinate, direction) => ({ cell: this.cellAt(coordinate), direction }))
-      .filter((candidate): candidate is { cell: SimulationCell; direction: number } =>
-        Boolean(candidate.cell?.buildable),
-      );
     let best: { readonly cell: SimulationCell; readonly direction: number } | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
-    for (const candidate of candidates) {
-      const emptyBonus = candidate.cell.things.length === 0 ? 0.12 : 0;
-      const momentum = candidate.direction === mote.direction ? 0.2 : 0;
-      const energyGradient = (1 - candidate.cell.energy) * 0.28;
-      const basinAffinity = candidate.cell.moisture * 0.16;
-      const donor = nearestFormByHue(candidate.cell, mote.hue);
+    const keys = NEIGHBOR_KEYS[cell.index]!;
+    for (let direction = 0; direction < keys.length; direction += 1) {
+      const candidate = this.cells.get(keys[direction]!);
+      if (!candidate?.buildable) continue;
+      const emptyBonus = candidate.things.length === 0 ? 0.12 : 0;
+      const momentum = direction === mote.direction ? 0.2 : 0;
+      const energyGradient = (1 - candidate.energy) * 0.28;
+      const basinAffinity = candidate.moisture * 0.16;
+      const donor = nearestFormByHue(candidate, mote.hue);
       const formAffinity = donor ? 0.32 * affinity(mote.hue, donor.genome.hue) : 0;
       const score =
         emptyBonus +
@@ -950,7 +967,7 @@ export class Simulation {
         formAffinity +
         this.random() * 0.24;
       if (score > bestScore) {
-        best = candidate;
+        best = { cell: candidate, direction };
         bestScore = score;
       }
     }
@@ -987,11 +1004,10 @@ export class Simulation {
     this.log(`Picked generation ${thing.generation + 1} at ${cell.column + 1}.${cell.row + 1}.`);
 
     if (shouldSpread) {
-      const openNeighbors = neighbors(cell)
-        .map((coordinate) => this.cellAt(coordinate))
-        .filter((candidate): candidate is SimulationCell =>
+      const openNeighbors = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
+        (candidate): candidate is SimulationCell =>
           Boolean(candidate?.buildable && candidate.things.length === 0),
-        );
+      );
       const target = openNeighbors[Math.floor(this.random() * openNeighbors.length)];
       if (target && this.addThing(target, thing.generation + 1, parent)) {
         this.log(
