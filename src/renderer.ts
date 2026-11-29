@@ -55,11 +55,26 @@ const TERRAIN_COLORS: Readonly<
 };
 const SELECTION_COLOR = "#c1e68a";
 
-interface RenderScene {
+interface TerrainView {
   readonly world: Simulation;
-  readonly tick: number;
   readonly hexSize: number;
   readonly origin: Point;
+  readonly surface: TerrainSurface;
+  readonly tiles: readonly { cell: SimulationCell; center: Point }[];
+}
+
+interface TerrainSurface {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly coversMap: boolean;
+}
+
+interface RenderScene {
+  readonly terrain: TerrainView;
+  readonly tick: number;
+  readonly ground: HTMLCanvasElement;
   readonly features: readonly SimulationCell[];
   readonly links: readonly { source: SimulationCell; target: SimulationCell; amount: number }[];
 }
@@ -106,6 +121,8 @@ export class BoardRenderer {
   private origin: Point = { x: 0, y: 0 };
   private initialized = false;
   private readonly terrainLayer = document.createElement("canvas");
+  private readonly energyLayer = document.createElement("canvas");
+  private terrainView: TerrainView | null = null;
   private scene: RenderScene | null = null;
   private overviewTerrain: HTMLCanvasElement | null = null;
   private overviewSeed = -1;
@@ -161,6 +178,7 @@ export class BoardRenderer {
     this.canvas.width = Math.round(this.width * this.ratio);
     this.canvas.height = Math.round(this.height * this.ratio);
     this.context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    this.terrainView = null;
     this.scene = null;
 
     const board = this.boardBounds(simulation);
@@ -231,14 +249,15 @@ export class BoardRenderer {
     const tickFraction = simulation.tickFraction;
     const sourceRate = simulation.sourceRate;
     const scene = this.sceneFor(simulation);
-    const offsetX = this.origin.x - scene.origin.x - this.terrainMargin;
-    const offsetY = this.origin.y - scene.origin.y - this.terrainMargin;
+    const terrain = scene.terrain;
+    const offsetX = Math.round((this.origin.x - terrain.origin.x) * this.ratio);
+    const offsetY = Math.round((this.origin.y - terrain.origin.y) * this.ratio);
     context.drawImage(
-      this.terrainLayer,
-      Math.round(offsetX * this.ratio) / this.ratio,
-      Math.round(offsetY * this.ratio) / this.ratio,
-      this.terrainLayer.width / this.ratio,
-      this.terrainLayer.height / this.ratio,
+      scene.ground,
+      (terrain.surface.left + offsetX) / this.ratio,
+      (terrain.surface.top + offsetY) / this.ratio,
+      scene.ground.width / this.ratio,
+      scene.ground.height / this.ratio,
     );
 
     // Draw marks in layers so each can visit just the cells that need it.
@@ -398,53 +417,120 @@ export class BoardRenderer {
     return { minimumColumn, maximumColumn, minimumRow, maximumRow };
   }
 
-  private sceneFor(world: Simulation): RenderScene {
-    const previous = this.scene;
+  private terrainFor(world: Simulation): TerrainView {
+    const previous = this.terrainView;
     const margin = this.terrainMargin;
     if (
       previous?.world === world &&
-      previous.tick === world.ticks &&
       previous.hexSize === this.hexSize &&
-      Math.abs(this.origin.x - previous.origin.x) < margin &&
-      Math.abs(this.origin.y - previous.origin.y) < margin
+      (previous.surface.coversMap ||
+        (Math.abs(this.origin.x - previous.origin.x) < margin &&
+          Math.abs(this.origin.y - previous.origin.y) < margin))
     ) {
       return previous;
     }
-    const layer = this.terrainLayer;
-    const width = Math.ceil((this.width + 2 * margin) * this.ratio);
-    const height = Math.ceil((this.height + 2 * margin) * this.ratio);
-    if (layer.width !== width) layer.width = width;
-    if (layer.height !== height) layer.height = height;
-    const context = layer.getContext("2d")!;
-    context.resetTransform();
-    context.clearRect(0, 0, width, height);
-    context.setTransform(this.ratio, 0, 0, this.ratio, margin * this.ratio, margin * this.ratio);
-
-    const features: SimulationCell[] = [];
-    const links: RenderScene["links"][number][] = [];
+    const surface = this.terrainSurface(world);
+    const context = this.prepareGround(this.terrainLayer, surface);
+    const tiles: TerrainView["tiles"][number][] = [];
     const view = this.viewBounds(world, margin + this.hexSize);
     for (let row = view.minimumRow; row <= view.maximumRow; row += 1) {
       for (let column = view.minimumColumn; column <= view.maximumColumn; column += 1) {
         const cell = world.cellAt(hexKey({ column, row }));
         if (!cell) continue;
-        this.drawTerrain(context, cell, this.center(cell));
-        if (cell.generator || cell.resonance > 0.02 || cell.things.length || cell.imprints.length) {
-          features.push(cell);
-        }
-        if (this.hexSize >= 9 && cell.things.length > 0) {
-          for (const link of world.energyLinksFrom(cell)) links.push({ source: cell, ...link });
-        }
+        const center = this.center(cell);
+        this.drawTerrain(context, cell, center);
+        tiles.push({ cell, center });
+      }
+    }
+    this.terrainView = { world, hexSize: this.hexSize, origin: this.origin, surface, tiles };
+    return this.terrainView;
+  }
+
+  private terrainSurface(world: Simulation): TerrainSurface {
+    const board = this.boardBounds(world);
+    const ratio = this.ratio;
+    const margin = this.terrainMargin;
+    const mapLeft = this.origin.x + board.minimumX * this.hexSize;
+    const mapTop = this.origin.y + board.minimumY * this.hexSize;
+    // Capture one extra pixel for the outer strokes and their antialiasing.
+    const boardLeft = Math.floor(mapLeft * ratio) - 1;
+    const boardTop = Math.floor(mapTop * ratio) - 1;
+    const boardRight = Math.ceil((mapLeft + board.width * this.hexSize) * ratio) + 1;
+    const boardBottom = Math.ceil((mapTop + board.height * this.hexSize) * ratio) + 1;
+    const left = Math.max(boardLeft, Math.floor(-margin * ratio));
+    const top = Math.max(boardTop, Math.floor(-margin * ratio));
+    const right = Math.min(boardRight, Math.ceil((this.width + margin) * ratio));
+    const bottom = Math.min(boardBottom, Math.ceil((this.height + margin) * ratio));
+    return {
+      left,
+      top,
+      width: Math.max(1, right - left),
+      height: Math.max(1, bottom - top),
+      coversMap:
+        left === boardLeft && top === boardTop && right === boardRight && bottom === boardBottom,
+    };
+  }
+
+  private prepareGround(
+    layer: HTMLCanvasElement,
+    { left, top, width, height }: TerrainSurface,
+  ): CanvasRenderingContext2D {
+    if (layer.width !== width) layer.width = width;
+    if (layer.height !== height) layer.height = height;
+    const context = layer.getContext("2d")!;
+    context.resetTransform();
+    context.clearRect(0, 0, width, height);
+    context.setTransform(this.ratio, 0, 0, this.ratio, -left, -top);
+    return context;
+  }
+
+  private sceneFor(world: Simulation): RenderScene {
+    const terrain = this.terrainFor(world);
+    const previous = this.scene;
+    if (previous?.terrain === terrain && previous.tick === world.ticks) return previous;
+
+    const energized: TerrainView["tiles"][number][] = [];
+    const features: SimulationCell[] = [];
+    const links: RenderScene["links"][number][] = [];
+    for (const tile of terrain.tiles) {
+      const { cell } = tile;
+      if (cell.buildable && cell.energy > 0.08) energized.push(tile);
+      if (cell.generator || cell.resonance > 0.02 || cell.things.length || cell.imprints.length) {
+        features.push(cell);
+      }
+      if (this.hexSize >= 9 && cell.things.length > 0) {
+        for (const link of world.energyLinksFrom(cell)) links.push({ source: cell, ...link });
       }
     }
     this.scene = {
-      world,
+      terrain,
       tick: world.ticks,
-      hexSize: this.hexSize,
-      origin: this.origin,
+      ground: energized.length ? this.paintEnergy(terrain.surface, energized) : this.terrainLayer,
       features,
       links,
     };
     return this.scene;
+  }
+
+  private paintEnergy(surface: TerrainSurface, energized: TerrainView["tiles"]): HTMLCanvasElement {
+    const context = this.prepareGround(this.energyLayer, surface);
+    context.save();
+    context.resetTransform();
+    context.drawImage(this.terrainLayer, 0, 0);
+    context.restore();
+
+    // Inset the tint by half a stroke at the hex edge to leave the grid lines clear.
+    const radius = this.hexSize * 0.98 - this.terrainLineWidth / SQRT_THREE;
+    for (const { cell, center } of energized) {
+      this.hexPath(context, center, radius);
+      context.fillStyle = `rgba(110, 198, 174, ${(cell.energy - 0.08) * 0.21})`;
+      context.fill();
+    }
+    return this.energyLayer;
+  }
+
+  private get terrainLineWidth(): number {
+    return Math.min(1.25, Math.max(0.6, this.hexSize * 0.032));
   }
 
   private drawTerrain(
@@ -457,12 +543,8 @@ export class BoardRenderer {
     context.fillStyle = palette.fill;
     context.fill();
 
-    if (cell.buildable && cell.energy > 0.08) {
-      context.fillStyle = `rgba(110, 198, 174, ${(cell.energy - 0.08) * 0.21})`;
-      context.fill();
-    }
     context.strokeStyle = palette.stroke;
-    context.lineWidth = Math.min(1.25, Math.max(0.6, this.hexSize * 0.032));
+    context.lineWidth = this.terrainLineWidth;
     context.stroke();
 
     if (!cell.buildable && this.hexSize >= 9) {
