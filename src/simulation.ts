@@ -13,9 +13,25 @@ const LEGACY_MATURE_PULSE_TICKS = 48;
 const MAX_IMPRINTS_PER_CELL = 6;
 const MAX_WORLD_THINGS = 720;
 const MATURE_OUTPUT = 0.01;
-const NEIGHBOR_KEYS = Array.from({ length: MAP_COLUMNS * MAP_ROWS }, (_, index) =>
-  neighbors({ column: index % MAP_COLUMNS, row: Math.floor(index / MAP_COLUMNS) }).map(hexKey),
-);
+const NEIGHBOR_KEYS: string[][] = [];
+const NEIGHBOR_INDICES: number[][] = [];
+for (let row = 0; row < MAP_ROWS; row += 1) {
+  for (let column = 0; column < MAP_COLUMNS; column += 1) {
+    const adjacent = neighbors({ column, row });
+    NEIGHBOR_KEYS.push(adjacent.map(hexKey));
+    NEIGHBOR_INDICES.push(
+      adjacent
+        .filter(
+          (neighbor) =>
+            neighbor.column >= 0 &&
+            neighbor.column < MAP_COLUMNS &&
+            neighbor.row >= 0 &&
+            neighbor.row < MAP_ROWS,
+        )
+        .map((neighbor) => neighbor.row * MAP_COLUMNS + neighbor.column),
+    );
+  }
+}
 
 export type ThingPhase = "waiting" | "growing" | "ready";
 export type ThingAnimation =
@@ -348,6 +364,10 @@ export class Simulation {
   private randomState: number;
   private readonly nextEnergy = new Float32Array(MAP_COLUMNS * MAP_ROWS);
   private readonly nextHydration = new Float32Array(MAP_COLUMNS * MAP_ROWS);
+  private readonly resourceCells: (SimulationCell | undefined)[] = Array.from(
+    { length: MAP_COLUMNS * MAP_ROWS },
+    () => undefined,
+  );
   private accumulatorMs = 0;
   private nextThingId = 1;
   private nextMoteId = 1;
@@ -839,9 +859,6 @@ export class Simulation {
   private tick(): void {
     this.ticks += 1;
     this.weather.advance(this.ticks);
-    for (const cell of this.cells.values()) {
-      if (cell.resonance > 0) cell.resonance = cell.resonance < 0.02 ? 0 : cell.resonance * 0.78;
-    }
     this.balanceResources();
     this.tickGenerators();
     this.distributeMatureEnergy();
@@ -858,6 +875,14 @@ export class Simulation {
 
   private balanceResources(): void {
     const sourceOutput = this.energyPhase === "surge" ? 1.45 : 0.46;
+    const activeCells = this.resourceCells;
+    // Index the live map before reading any neighbors, including after cells are removed.
+    activeCells.fill(undefined);
+    for (const cell of this.cells.values()) {
+      if (cell.resonance > 0) cell.resonance = cell.resonance < 0.02 ? 0 : cell.resonance * 0.78;
+      if (cell.buildable) activeCells[cell.index] = cell;
+    }
+
     for (const cell of this.cells.values()) {
       if (!cell.buildable) {
         this.nextEnergy[cell.index] = 0;
@@ -867,9 +892,9 @@ export class Simulation {
       let adjacentEnergy = 0;
       let adjacentHydration = 0;
       let adjacentCount = 0;
-      for (const key of NEIGHBOR_KEYS[cell.index]!) {
-        const neighbor = this.cells.get(key);
-        if (!neighbor?.buildable) continue;
+      for (const index of NEIGHBOR_INDICES[cell.index]!) {
+        const neighbor = activeCells[index];
+        if (!neighbor) continue;
         adjacentEnergy += neighbor.energy;
         adjacentHydration += neighbor.hydration;
         adjacentCount += 1;
