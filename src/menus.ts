@@ -1,10 +1,11 @@
 import { BoardRenderer } from "./renderer";
-import { deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
+import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
 import { Simulation, TICK_MS } from "./simulation";
 
 type MenuRoot = "title" | "pause";
 type MenuPage = MenuRoot | "slots" | "controls" | "confirm" | "loading";
+const AUTOSAVE_INTERVAL_MS = 30_000;
 
 interface GameActions {
   pause(): void;
@@ -12,6 +13,7 @@ interface GameActions {
   leave(): void;
   start(saved?: SavedGame): void;
   snapshot(): SavedGame;
+  notify(message: string): void;
 }
 
 function nextPaint(): Promise<void> {
@@ -42,6 +44,18 @@ export function setupMenus(actions: GameActions): void {
   let busy = false;
   let confirmation: (() => void) | undefined;
   let confirmationBack: MenuPage = "title";
+  let autosaveTimer = 0;
+  let autosaveWork: Promise<void> | undefined;
+
+  async function autosave(): Promise<void> {
+    const pending = writeSave(AUTOSAVE_SLOT, actions.snapshot(), true);
+    autosaveWork = pending.catch(() => undefined);
+    try {
+      await pending;
+    } finally {
+      autosaveWork = undefined;
+    }
+  }
 
   function show(next: MenuPage, title: string, message = ""): void {
     page = next;
@@ -95,8 +109,7 @@ export function setupMenus(actions: GameActions): void {
       await nextPaint();
       const saved = slot === undefined ? undefined : await loadSave(slot);
       actions.start(saved);
-      dialog.close();
-      actions.resume();
+      resume();
     } catch {
       const message =
         slot === undefined ? "Could not create a world." : "Could not load this save.";
@@ -121,7 +134,9 @@ export function setupMenus(actions: GameActions): void {
       else await writeSave(slot, actions.snapshot(), operation === "overwrite");
       await updateSaves();
       renderSlots();
-      status.textContent = remove ? `Save ${slot} deleted.` : `World saved to slot ${slot}.`;
+      status.textContent = remove
+        ? `${slot === AUTOSAVE_SLOT ? "Autosave" : `Save ${slot}`} deleted.`
+        : `World saved to slot ${slot}.`;
     } catch {
       const message = remove ? "Could not delete this save." : "Could not save this world.";
       await updateSaves().then(renderSlots, () => undefined);
@@ -163,8 +178,11 @@ export function setupMenus(actions: GameActions): void {
 
   function renderSlots(): void {
     slotsElement.replaceChildren();
-    for (const slot of SAVE_SLOTS) {
+    const visibleSlots: readonly Slot[] =
+      slotMode === "load" ? [AUTOSAVE_SLOT, ...SAVE_SLOTS] : SAVE_SLOTS;
+    for (const slot of visibleSlots) {
       const saved = slots.find((entry) => entry.slot === slot);
+      const slotLabel = slot === AUTOSAVE_SLOT ? "Autosave" : `Slot ${slot}`;
       const row = document.createElement("div");
       row.className = "save-slot";
       const select = document.createElement("button");
@@ -173,7 +191,7 @@ export function setupMenus(actions: GameActions): void {
       select.dataset.slot = String(slot);
       select.disabled = !saved && slotMode === "load";
       const label = document.createElement("b");
-      label.textContent = `Slot ${slot}`;
+      label.textContent = slotLabel;
       const detail = document.createElement("span");
       detail.textContent = saved
         ? `World ${saved.seed.toString(16).padStart(8, "0").toUpperCase()} · Tick ${saved.ticks} · ${saved.samples} samples`
@@ -191,16 +209,14 @@ export function setupMenus(actions: GameActions): void {
         remove.type = "button";
         remove.className = "menu-button delete-save";
         remove.textContent = "Delete";
-        remove.setAttribute("aria-label", `Delete save in slot ${slot}`);
+        remove.setAttribute(
+          "aria-label",
+          slot === AUTOSAVE_SLOT ? "Delete autosave" : `Delete save in slot ${slot}`,
+        );
         remove.addEventListener("click", () => {
-          confirm(
-            "Delete Save?",
-            `The world in slot ${slot} will be permanently deleted.`,
-            "Delete",
-            () => {
-              void changeSlot(slot, "delete");
-            },
-          );
+          confirm("Delete Save?", `${slotLabel} will be permanently deleted.`, "Delete", () => {
+            void changeSlot(slot, "delete");
+          });
         });
         row.append(remove);
       }
@@ -215,6 +231,7 @@ export function setupMenus(actions: GameActions): void {
     slotsElement.replaceChildren();
     show("slots", slotTitle(), "Checking save slots…");
     try {
+      await autosaveWork;
       await updateSaves();
       renderSlots();
       status.textContent = "";
@@ -228,6 +245,44 @@ export function setupMenus(actions: GameActions): void {
   function resume(): void {
     dialog.close();
     actions.resume();
+    autosaveTimer = window.setInterval(() => {
+      if (document.hidden || autosaveWork) return;
+      void autosave().catch(() => {
+        if (!dialog.open) actions.notify("Autosave failed. Save manually from the game menu.");
+      });
+    }, AUTOSAVE_INTERVAL_MS);
+  }
+
+  function returnToTitle(message = ""): void {
+    actions.leave();
+    root = "title";
+    home(message);
+  }
+
+  async function saveAndLeave(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    show("loading", "Saving World…");
+    try {
+      await nextPaint();
+      await autosaveWork;
+      await autosave();
+      const message = await updateSaves().then(
+        () => "World autosaved.",
+        () => "World autosaved. Open Load Game to refresh the save list.",
+      );
+      returnToTitle(message);
+    } catch {
+      home();
+      confirm(
+        "Return Without Saving?",
+        "Autosave failed. Progress since your last save will be lost.",
+        "Return Without Saving",
+        () => returnToTitle(),
+      );
+    } finally {
+      busy = false;
+    }
   }
 
   function back(): void {
@@ -237,7 +292,18 @@ export function setupMenus(actions: GameActions): void {
     else if (page !== "title") home();
   }
 
-  newGameButton.addEventListener("click", () => void enter());
+  newGameButton.addEventListener("click", () => {
+    if (slots.some(({ slot }) => slot === AUTOSAVE_SLOT)) {
+      confirm(
+        "Start a New Game?",
+        "Future autosaves will replace the current autosave.",
+        "New Game",
+        () => {
+          void enter();
+        },
+      );
+    } else void enter();
+  });
   continueButton.addEventListener("click", () => {
     const slot = newestSlot();
     if (slot !== undefined) void enter(slot);
@@ -250,18 +316,7 @@ export function setupMenus(actions: GameActions): void {
       show("controls", "Controls"),
     );
   }
-  button("return-title-button").addEventListener("click", () => {
-    confirm(
-      "Return to Main Menu?",
-      "Progress since your last save will be lost.",
-      "Main Menu",
-      () => {
-        actions.leave();
-        root = "title";
-        home();
-      },
-    );
-  });
+  button("return-title-button").addEventListener("click", () => void saveAndLeave());
   button("slots-back-button").addEventListener("click", back);
   button("controls-back-button").addEventListener("click", back);
   button("cancel-button").addEventListener("click", back);
@@ -271,6 +326,7 @@ export function setupMenus(actions: GameActions): void {
     back();
   });
   function pause(): void {
+    window.clearInterval(autosaveTimer);
     actions.pause();
     root = "pause";
     home();

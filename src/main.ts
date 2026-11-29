@@ -780,4 +780,5 @@ setupMenus({
     game.hidden = true;
   },
   snapshot: () => ({ simulation: simulation.snapshot(), camera: renderer.position }),
+  notify: showToast,
 });

@@ -2,7 +2,8 @@ import type { CameraPosition } from "./renderer";
 import type { SimulationSnapshot } from "./simulation";
 
 export const SAVE_SLOTS = [1, 2, 3] as const;
-export type Slot = (typeof SAVE_SLOTS)[number];
+export const AUTOSAVE_SLOT = 0;
+export type Slot = typeof AUTOSAVE_SLOT | (typeof SAVE_SLOTS)[number];
 
 export interface SavedGame {
   readonly simulation: SimulationSnapshot;
