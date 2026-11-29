@@ -306,6 +306,8 @@ button.primary:not(:disabled):hover {
 
 .specimen-card {
   display: flex;
+  min-width: 0;
+  flex: 1;
   align-items: center;
   gap: 12px;
 }
@@ -318,6 +320,56 @@ button.primary:not(:disabled):hover {
 .specimen-card small {
   color: var(--muted);
   font: 11px/1.35 var(--mono);
+}
+
+.compare-specimen {
+  padding-inline: 9px;
+  font-size: 12px;
+}
+
+.lineage-habitat {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: #15201e;
+}
+
+.lineage-habitat h2,
+.lineage-habitat p {
+  margin: 0;
+}
+
+.lineage-habitat h2 {
+  font-size: 15px;
+  text-transform: capitalize;
+}
+
+.lineage-habitat p,
+.lineage-stats dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lineage-stats {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr 1fr 1.5fr;
+  gap: 6px;
+  margin: 0;
+}
+
+.lineage-stats dd {
+  margin: 4px 0 0;
+  color: var(--acid);
+  font: 14px var(--mono);
+}
+
+.locate-lineage {
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 12px;
 }
 
 .specimen-glyph {

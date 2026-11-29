@@ -12,6 +12,7 @@ This deliberately follows the character of the original prototype instead of tur
 - Open **Menu** or press **Esc** to pause play and access the three save slots, controls, and main menu. **Save Game** records the world and camera in this browser. Use **Load Game** to manage or delete saves.
 - The game writes a separate autosave every 30 seconds during gameplay and when you choose **Save & Return to Main Menu**.
 - When an armed shape turns red, it is collected on the next tick. Its successor inherits a mutated genome and shape. The **Specimens** menu keeps the latest 12 collected forms. Choose one, select cells, and use **Plant** to grow copies of the same form in different habitats.
+- Choose **Compare** beside a specimen to see its living lineage by habitat, including form count, highest generation, and mean dormancy. **Locate** centers the camera on a relative in that habitat.
 - Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
 - The overview map jumps directly to distant parts of the world.
 

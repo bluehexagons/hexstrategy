@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { neighbors } from "./hex";
+import { hexDistance, neighbors } from "./hex";
 import {
   MAP_COLUMNS,
   MAP_ROWS,
@@ -386,5 +386,56 @@ describe("evolving ecology", () => {
     expect(upgraded.samples).toBe(1);
     expect(upgraded.specimens).toHaveLength(0);
     expect(upgraded.motes[0]?.carriedDormancy).toBeUndefined();
+  });
+});
+
+describe("specimen lineages", () => {
+  it("compares living descendants by habitat and retains their lineage through saves", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cells = [...world.cells.values()];
+    const basin = cells.find(({ terrain }) => terrain === "basin")!;
+    const secondBasin = cells.find(
+      (cell) => cell.terrain === "basin" && hexDistance(cell, basin) > 2,
+    )!;
+    const ridge = cells.find((cell) => cell.terrain === "ridge" && hexDistance(cell, basin) > 2)!;
+    const field = cells.find(
+      (cell) =>
+        cell.terrain === "field" && hexDistance(cell, basin) > 2 && hexDistance(cell, ridge) > 2,
+    )!;
+    world.seedCells([basin.key, secondBasin.key]);
+    basin.things[0]!.phase = "ready";
+    world.selectCell(basin.key);
+    world.advance(TICK_MS);
+
+    const founder = world.specimens[0]!;
+    world.seedCells([secondBasin.key, ridge.key], founder.number);
+    ridge.things[0]!.phase = "ready";
+    world.selectCell(ridge.key);
+    world.advance(TICK_MS);
+    const relative = world.specimens[0]!;
+    expect(relative.form.lineageNumber).toBe(founder.number);
+    world.seedCells([field.key], relative.number);
+    expect(field.things[0]?.lineageNumber).toBe(founder.number);
+
+    const restored = Simulation.restore(world.snapshot());
+    const comparison = restored.lineageHabitats(founder.number);
+    expect(comparison).toEqual(world.lineageHabitats(founder.number));
+    const basinReport = comparison.find(({ terrain }) => terrain === "basin")!;
+    const ridgeReport = comparison.find(({ terrain }) => terrain === "ridge")!;
+    const fieldReport = comparison.find(({ terrain }) => terrain === "field")!;
+    const familyInBasins = cells
+      .filter(({ terrain }) => terrain === "basin")
+      .flatMap(({ things }) => things)
+      .filter(({ lineageNumber }) => lineageNumber === founder.number);
+    expect(basinReport.forms).toBe(familyInBasins.length);
+    expect(basinReport.meanDormancy).toBeCloseTo(
+      familyInBasins.reduce((sum, thing) => sum + thing.genome.dormancy, 0) / familyInBasins.length,
+    );
+    expect(basinReport.example).toEqual({ column: basin.column, row: basin.row });
+    expect(ridgeReport.highestGeneration).toBeGreaterThan(founder.form.generation);
+    expect(fieldReport.forms).toBeGreaterThan(0);
+    expect(
+      restored.lineageHabitats(999).every(({ forms, example }) => forms === 0 && example === null),
+    ).toBe(true);
   });
 });

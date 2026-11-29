@@ -21,6 +21,7 @@ export type ThingAnimation =
 export type SelectionMode = "replace" | "add" | "toggle";
 export type Terrain = "field" | "basin" | "ridge" | "void";
 export type EnergyPhase = "surge" | "lull";
+const HABITATS = ["basin", "ridge", "field"] as const;
 
 export interface ShapePoint {
   readonly x: number;
@@ -46,6 +47,7 @@ export interface Thing {
   readonly baseRotation: number;
   readonly waitTicks: number;
   readonly growthTicks: number;
+  readonly lineageNumber?: number;
   phase: ThingPhase;
   waitedTicks: number;
   progressTicks: number;
@@ -66,10 +68,23 @@ export interface Specimen {
   readonly form: Readonly<Thing>;
 }
 
+export interface LineageHabitat {
+  readonly terrain: (typeof HABITATS)[number];
+  readonly forms: number;
+  readonly highestGeneration: number;
+  readonly meanDormancy: number | null;
+  readonly example: HexCoordinate | null;
+}
+
 interface ParentTraits {
   readonly genome: Genome;
   readonly shape?: readonly ShapePoint[];
   readonly carriedDormancy?: number;
+  readonly lineageNumber?: number;
+}
+
+export function specimenLineage(specimen: Specimen): number {
+  return specimen.form.lineageNumber ?? specimen.number;
 }
 
 export interface Generator {
@@ -413,6 +428,37 @@ export class Simulation {
     this.selectedKeys.clear();
   }
 
+  lineageHabitats(lineageNumber: number): LineageHabitat[] {
+    const habitats = {
+      basin: { forms: 0, highestGeneration: 0, dormancy: 0, example: null as HexCoordinate | null },
+      ridge: { forms: 0, highestGeneration: 0, dormancy: 0, example: null as HexCoordinate | null },
+      field: { forms: 0, highestGeneration: 0, dormancy: 0, example: null as HexCoordinate | null },
+    };
+    for (const cell of this.cells.values()) {
+      if (cell.terrain === "void") continue;
+      const habitat = habitats[cell.terrain];
+      for (const thing of cell.things) {
+        if (thing.lineageNumber !== lineageNumber) continue;
+        habitat.forms += 1;
+        habitat.dormancy += thing.genome.dormancy;
+        if (thing.generation > habitat.highestGeneration) {
+          habitat.highestGeneration = thing.generation;
+          habitat.example = { column: cell.column, row: cell.row };
+        }
+      }
+    }
+    return HABITATS.map((terrain) => {
+      const { forms, highestGeneration, dormancy, example } = habitats[terrain];
+      return {
+        terrain,
+        forms,
+        highestGeneration,
+        meanDormancy: forms ? dormancy / forms : null,
+        example,
+      };
+    });
+  }
+
   seedCells(keys: Iterable<string>, specimenNumber?: number): number {
     const specimen = this.specimens.find(({ number }) => number === specimenNumber);
     if (specimenNumber !== undefined && !specimen) return 0;
@@ -427,6 +473,7 @@ export class Simulation {
       cell.things.push({
         ...specimen.form,
         id: `thing-${this.nextThingId++}`,
+        lineageNumber: specimenLineage(specimen),
         phase: "waiting",
         waitedTicks: 0,
         progressTicks: 0,
@@ -777,10 +824,11 @@ export class Simulation {
     if (cell.imprints.length > MAX_IMPRINTS_PER_CELL) cell.imprints.shift();
 
     const shouldSpread = this.random() < thing.genome.spread;
-    cell.things[thingIndex] = this.createThing(cell.terrain, thing.generation + 1, thing);
+    this.samples += 1;
+    const parent = { ...thing, lineageNumber: thing.lineageNumber ?? this.samples };
+    cell.things[thingIndex] = this.createThing(cell.terrain, thing.generation + 1, parent);
     cell.energy = clamp(cell.energy + 0.16);
     this.addMote(cell, thing.genome.hue, thing.genome.dormancy);
-    this.samples += 1;
     this.specimens.unshift({
       number: this.samples,
       origin: { column: cell.column, row: cell.row },
@@ -798,7 +846,7 @@ export class Simulation {
           Boolean(candidate?.buildable && candidate.things.length === 0),
         );
       const target = openNeighbors[Math.floor(this.random() * openNeighbors.length)];
-      if (target && this.addThing(target, thing.generation + 1, thing)) {
+      if (target && this.addThing(target, thing.generation + 1, parent)) {
         this.log(
           `Generation ${thing.generation + 1} echoed into ${target.column + 1}.${target.row + 1}.`,
         );
@@ -864,6 +912,7 @@ export class Simulation {
       generation,
       genome,
       shape,
+      lineageNumber: parent?.lineageNumber,
       stroke: `hsl(${hue} 86% 72%)`,
       fill: `hsl(${(hue + 42) % 360} 76% 48%)`,
       animation: ANIMATIONS[Math.floor(this.random() * ANIMATIONS.length)] ?? "shrink",

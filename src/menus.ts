@@ -1,10 +1,18 @@
 import { BoardRenderer } from "./renderer";
+import type { HexCoordinate } from "./hex";
 import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
-import { Simulation, SPECIMEN_LIMIT, TICK_MS, type Specimen } from "./simulation";
+import {
+  Simulation,
+  SPECIMEN_LIMIT,
+  specimenLineage,
+  TICK_MS,
+  type LineageHabitat,
+  type Specimen,
+} from "./simulation";
 
 type MenuRoot = "title" | "pause";
-type MenuPage = MenuRoot | "slots" | "specimens" | "controls" | "confirm" | "loading";
+type MenuPage = MenuRoot | "slots" | "specimens" | "lineage" | "controls" | "confirm" | "loading";
 const AUTOSAVE_INTERVAL_MS = 30_000;
 
 interface GameActions {
@@ -16,6 +24,8 @@ interface GameActions {
   notify(message: string): void;
   specimens(): readonly Specimen[];
   armSpecimen(number: number): void;
+  lineageHabitats(number: number): readonly LineageHabitat[];
+  locate(coordinate: HexCoordinate): void;
 }
 
 function specimenGlyph({ form }: Specimen): HTMLCanvasElement {
@@ -55,6 +65,8 @@ export function setupMenus(actions: GameActions): void {
   const slotsElement = dialog.querySelector<HTMLDivElement>("#save-slots")!;
   const specimenList = dialog.querySelector<HTMLDivElement>("#specimen-list")!;
   const specimenHelp = dialog.querySelector<HTMLParagraphElement>("#specimen-help")!;
+  const lineageSummary = dialog.querySelector<HTMLParagraphElement>("#lineage-summary")!;
+  const lineageHabitats = dialog.querySelector<HTMLDivElement>("#lineage-habitats")!;
   const confirmDescription = dialog.querySelector<HTMLParagraphElement>("#confirm-description")!;
   const titleCanvas = dialog.querySelector<HTMLCanvasElement>("#title-canvas")!;
   const pages = [...dialog.querySelectorAll<HTMLElement>(".menu-page")];
@@ -73,6 +85,7 @@ export function setupMenus(actions: GameActions): void {
   let confirmationBack: MenuPage = "title";
   let autosaveTimer = 0;
   let autosaveWork: Promise<void> | undefined;
+  let comparisonSource: HTMLButtonElement | undefined;
 
   async function autosave(): Promise<void> {
     const pending = writeSave(AUTOSAVE_SLOT, actions.snapshot(), true);
@@ -287,6 +300,8 @@ export function setupMenus(actions: GameActions): void {
       : "Select a red form on the map to collect a specimen on the next tick.";
     specimenList.replaceChildren();
     for (const specimen of specimens) {
+      const row = document.createElement("div");
+      row.className = "save-slot";
       const pick = document.createElement("button");
       pick.className = "menu-button specimen-card";
       pick.type = "button";
@@ -303,9 +318,70 @@ export function setupMenus(actions: GameActions): void {
         resume();
         actions.armSpecimen(specimen.number);
       });
-      specimenList.append(pick);
+      const compare = document.createElement("button");
+      compare.type = "button";
+      compare.className = "menu-button compare-specimen";
+      compare.textContent = "Compare";
+      compare.setAttribute("aria-label", `Compare lineage of specimen ${specimen.number}`);
+      compare.addEventListener("click", () => {
+        comparisonSource = compare;
+        openLineage(specimen);
+      });
+      row.append(pick, compare);
+      specimenList.append(row);
     }
     show("specimens", "Specimens");
+  }
+
+  function openLineage(specimen: Specimen): void {
+    const lineage = specimenLineage(specimen);
+    const { column, row } = specimen.origin;
+    lineageSummary.textContent = `Specimen ${specimen.number} came from ${specimen.terrain} ${column + 1}.${row + 1} and had dormancy ${specimen.form.genome.dormancy.toFixed(2)}.`;
+    lineageHabitats.replaceChildren();
+    for (const habitat of actions.lineageHabitats(lineage)) {
+      const card = document.createElement("section");
+      card.className = "lineage-habitat";
+      const name = document.createElement("h2");
+      name.textContent = habitat.terrain;
+      card.append(name);
+      const { example, forms, highestGeneration, meanDormancy } = habitat;
+      if (example && meanDormancy !== null) {
+        const stats = document.createElement("dl");
+        stats.className = "lineage-stats";
+        for (const [label, value] of [
+          ["Forms", String(forms)],
+          ["Max gen", String(highestGeneration)],
+          ["Mean dormancy", meanDormancy.toFixed(2)],
+        ] as const) {
+          const stat = document.createElement("div");
+          const term = document.createElement("dt");
+          const data = document.createElement("dd");
+          term.textContent = label;
+          data.textContent = value;
+          stat.append(term, data);
+          stats.append(stat);
+        }
+        const locate = document.createElement("button");
+        locate.type = "button";
+        locate.className = "menu-button locate-lineage";
+        locate.textContent = `Locate ${example.column + 1}.${example.row + 1}`;
+        locate.setAttribute(
+          "aria-label",
+          `Locate ${habitat.terrain} branch at ${example.column + 1}.${example.row + 1}`,
+        );
+        locate.addEventListener("click", () => {
+          resume();
+          actions.locate(example);
+        });
+        card.append(stats, locate);
+      } else {
+        const empty = document.createElement("p");
+        empty.textContent = "No living forms";
+        card.append(empty);
+      }
+      lineageHabitats.append(card);
+    }
+    show("lineage", `Lineage ${lineage}`);
   }
 
   function returnToTitle(message = ""): void {
@@ -342,7 +418,10 @@ export function setupMenus(actions: GameActions): void {
 
   function back(): void {
     if (busy) return;
-    if (page === "confirm" && confirmationBack === "slots") show("slots", slotTitle());
+    if (page === "lineage") {
+      show("specimens", "Specimens");
+      comparisonSource?.focus();
+    } else if (page === "confirm" && confirmationBack === "slots") show("slots", slotTitle());
     else if (page === "pause") resume();
     else if (page !== "title") home();
   }
@@ -367,6 +446,7 @@ export function setupMenus(actions: GameActions): void {
   button("save-button").addEventListener("click", () => void openSlots("save"));
   button("specimens-button").addEventListener("click", openSpecimens);
   button("specimens-back-button").addEventListener("click", back);
+  button("lineage-back-button").addEventListener("click", back);
   for (const source of ["title", "pause"]) {
     button(`${source}-load-button`).addEventListener("click", () => void openSlots("load"));
     button(`${source}-controls-button`).addEventListener("click", () =>

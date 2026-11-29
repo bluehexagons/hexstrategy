@@ -205,6 +205,11 @@ function renderSelection(): void {
         ? "Ridges lose energy quickly. Dormant forms grow better in lean conditions."
         : "";
   const traits = singleCell?.things.map(({ genome }) => genome.dormancy.toFixed(2)) ?? [];
+  const lineages = new Set(
+    singleCell?.things.flatMap(({ lineageNumber }) =>
+      lineageNumber === undefined ? [] : [lineageNumber],
+    ),
+  );
   selectionContent.innerHTML = `
     <div class="selection-profile">
       <span class="selection-glyph" aria-hidden="true">${ready > 0 ? "◆" : "◇"}</span>
@@ -220,6 +225,7 @@ function renderSelection(): void {
     <p class="imprint-count">${plural(imprints, "persistent imprint")}</p>
     ${habitat ? `<p>${habitat}</p>` : ""}
     ${traits.length > 0 ? `<p>Dormancy ${traits.join(" / ")}</p>` : ""}
+    ${lineages.size > 0 ? `<p>${lineages.size === 1 ? "Lineage" : "Lineages"} ${[...lineages].join(", ")}</p>` : ""}
   `;
 }
 
@@ -843,5 +849,14 @@ setupMenus({
   armSpecimen: (number) => {
     armSpecimen(number);
     showToast("CHOOSE CELLS, THEN PLANT");
+  },
+  lineageHabitats: (number) => simulation.lineageHabitats(number),
+  locate: (coordinate) => {
+    renderer.centerOn(coordinate);
+    hoveredKey = hexKey(coordinate);
+    syncCamera();
+    updateCanvasDescription();
+    announceCursor();
+    showToast(`LINEAGE AT ${coordinate.column + 1}.${coordinate.row + 1}`);
   },
 });
