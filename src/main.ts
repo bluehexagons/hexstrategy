@@ -214,7 +214,7 @@ function renderSelection(): void {
   selectionContent.innerHTML = `
     <div class="selection-profile">
       <h2>${title}</h2>
-      ${ecology ? `<span>${ecology}</span>` : ""}
+      ${singleCell ? `<span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>` : ""}
     </div>
     ${state ? `<p>${state}</p>` : ""}
     <dl class="selection-stats">

@@ -66,7 +66,7 @@ export function setupMenus(actions: GameActions): void {
   const specimenList = dialog.querySelector<HTMLDivElement>("#specimen-list")!;
   const specimenHelp = dialog.querySelector<HTMLParagraphElement>("#specimen-help")!;
   const lineageSummary = dialog.querySelector<HTMLParagraphElement>("#lineage-summary")!;
-  const lineageHabitats = dialog.querySelector<HTMLDivElement>("#lineage-habitats")!;
+  const lineageHabitats = dialog.querySelector<HTMLTableSectionElement>("#lineage-habitats")!;
   const confirmDescription = dialog.querySelector<HTMLParagraphElement>("#confirm-description")!;
   const titleCanvas = dialog.querySelector<HTMLCanvasElement>("#title-canvas")!;
   const pages = [...dialog.querySelectorAll<HTMLElement>(".menu-page")];
@@ -301,7 +301,7 @@ export function setupMenus(actions: GameActions): void {
     specimenList.replaceChildren();
     for (const specimen of specimens) {
       const row = document.createElement("div");
-      row.className = "save-slot";
+      row.className = "save-slot specimen-row";
       const pick = document.createElement("button");
       pick.className = "menu-button specimen-card";
       pick.type = "button";
@@ -335,36 +335,27 @@ export function setupMenus(actions: GameActions): void {
 
   function openLineage(specimen: Specimen): void {
     const lineage = specimenLineage(specimen);
-    const { column, row } = specimen.origin;
-    lineageSummary.textContent = `Specimen ${specimen.number} came from ${specimen.terrain} ${column + 1}.${row + 1} and had dormancy ${specimen.form.genome.dormancy.toFixed(2)}.`;
+    const { column, row: originRow } = specimen.origin;
+    lineageSummary.textContent = `Specimen ${specimen.number} came from ${specimen.terrain} ${column + 1}.${originRow + 1} and had dormancy ${specimen.form.genome.dormancy.toFixed(2)}.`;
     lineageHabitats.replaceChildren();
     for (const habitat of actions.lineageHabitats(lineage)) {
-      const card = document.createElement("section");
-      card.className = "lineage-habitat";
-      const name = document.createElement("h2");
+      const row = lineageHabitats.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.className = "terrain-label";
+      name.dataset.terrain = habitat.terrain;
       name.textContent = habitat.terrain;
-      card.append(name);
+      row.append(name);
       const { example, forms, highestGeneration, meanDormancy } = habitat;
-      if (example && meanDormancy !== null) {
-        const stats = document.createElement("dl");
-        stats.className = "lineage-stats";
-        for (const [label, value] of [
-          ["Forms", String(forms)],
-          ["Max generation", String(highestGeneration)],
-          ["Mean dormancy", meanDormancy.toFixed(2)],
-        ] as const) {
-          const stat = document.createElement("div");
-          const term = document.createElement("dt");
-          const data = document.createElement("dd");
-          term.textContent = label;
-          data.textContent = value;
-          stat.append(term, data);
-          stats.append(stat);
-        }
+      row.insertCell().textContent = String(forms);
+      row.insertCell().textContent = forms > 0 ? String(highestGeneration) : "—";
+      row.insertCell().textContent = meanDormancy?.toFixed(2) ?? "—";
+      const action = row.insertCell();
+      if (example) {
         const locate = document.createElement("button");
         locate.type = "button";
         locate.className = "menu-button locate-lineage";
-        locate.textContent = `Locate ${example.column + 1}.${example.row + 1}`;
+        locate.textContent = "Locate";
         locate.setAttribute(
           "aria-label",
           `Locate ${habitat.terrain} branch at ${example.column + 1}.${example.row + 1}`,
@@ -373,13 +364,8 @@ export function setupMenus(actions: GameActions): void {
           resume();
           actions.locate(example);
         });
-        card.append(stats, locate);
-      } else {
-        const empty = document.createElement("p");
-        empty.textContent = "No living forms";
-        card.append(empty);
+        action.append(locate);
       }
-      lineageHabitats.append(card);
     }
     show("lineage", `Lineage ${lineage}`);
   }

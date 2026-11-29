@@ -41,13 +41,14 @@ const MINIMUM_TOUCH_HEX_SIZE = 14;
 const MAXIMUM_HEX_SIZE = 72;
 const STARTING_ZOOM = 2.35;
 const TERRAIN_COLORS: Readonly<
-  Record<Terrain, { readonly fill: string; readonly stroke: string }>
+  Record<Terrain, { readonly fill: string; readonly stroke: string; readonly overview: string }>
 > = {
-  field: { fill: "#141c1c", stroke: "#263130" },
-  basin: { fill: "#102024", stroke: "#20383b" },
-  ridge: { fill: "#1c1a22", stroke: "#302d38" },
-  void: { fill: "#06090a", stroke: "#111617" },
+  field: { fill: "#171f1f", stroke: "#2b3836", overview: "#263532" },
+  basin: { fill: "#14282e", stroke: "#2a414b", overview: "#28515d" },
+  ridge: { fill: "#24212b", stroke: "#3d3547", overview: "#473b52" },
+  void: { fill: "#090d10", stroke: "#1b2529", overview: "#0e1417" },
 };
+const SELECTION_COLOR = "#c1e68a";
 
 export function calculateHexSize(
   width: number,
@@ -230,14 +231,7 @@ export class BoardRenderer {
       const terrainContext = terrain.getContext("2d");
       if (terrainContext) {
         for (const cell of simulation.cells.values()) {
-          terrainContext.fillStyle =
-            cell.terrain === "void"
-              ? "#090c0d"
-              : cell.terrain === "basin"
-                ? "#173137"
-                : cell.terrain === "ridge"
-                  ? "#292632"
-                  : "#1b2927";
+          terrainContext.fillStyle = TERRAIN_COLORS[cell.terrain].overview;
           terrainContext.fillRect(cell.column, cell.row, 1, 1);
         }
       }
@@ -273,11 +267,17 @@ export class BoardRenderer {
     }
 
     const view = this.viewBounds(simulation);
-    const x = view.minimumColumn * cellWidth;
-    const y = view.minimumRow * cellHeight;
-    const viewWidth = (view.maximumColumn - view.minimumColumn + 1) * cellWidth;
-    const viewHeight = (view.maximumRow - view.minimumRow + 1) * cellHeight;
-    context.strokeStyle = "#b7ef53";
+    if (view.minimumColumn > view.maximumColumn || view.minimumRow > view.maximumRow) return;
+    const x = Math.round(view.minimumColumn * cellWidth);
+    const y = Math.round(view.minimumRow * cellHeight);
+    const viewWidth = Math.max(1, Math.round((view.maximumColumn + 1) * cellWidth) - x);
+    const viewHeight = Math.max(1, Math.round((view.maximumRow + 1) * cellHeight) - y);
+    context.beginPath();
+    context.rect(0, 0, width, height);
+    context.rect(x, y, viewWidth, viewHeight);
+    context.fillStyle = "rgba(6, 10, 12, 0.27)";
+    context.fill("evenodd");
+    context.strokeStyle = SELECTION_COLOR;
     context.lineWidth = 1;
     context.strokeRect(x + 0.5, y + 0.5, Math.max(1, viewWidth - 1), Math.max(1, viewHeight - 1));
   }
@@ -336,18 +336,17 @@ export class BoardRenderer {
     const ready = cell.things.some(({ phase }) => phase === "ready");
     const palette = TERRAIN_COLORS[cell.terrain];
     context.save();
-    this.hexPath(center, this.hexSize * 0.965);
+    this.hexPath(center, this.hexSize * 0.98);
     context.fillStyle = palette.fill;
     context.fill();
-    context.strokeStyle = palette.stroke;
-    context.lineWidth = Math.max(0.5, this.hexSize * 0.035);
-    context.stroke();
 
     if (cell.buildable && cell.energy > 0.08) {
-      this.hexPath(center, this.hexSize * 0.88);
-      context.fillStyle = `rgba(74, 223, 179, ${Math.min(0.13, cell.energy * 0.13)})`;
+      context.fillStyle = `rgba(110, 198, 174, ${(cell.energy - 0.08) * 0.21})`;
       context.fill();
     }
+    context.strokeStyle = palette.stroke;
+    context.lineWidth = Math.min(1.25, Math.max(0.6, this.hexSize * 0.032));
+    context.stroke();
 
     if (cell.resonance > 0.02) {
       this.hexPath(center, this.hexSize * (0.66 + (1 - cell.resonance) * 0.25));
@@ -370,7 +369,7 @@ export class BoardRenderer {
     }
 
     if (ready) {
-      this.hexPath(center, this.hexSize * (0.82 + pulse * 0.06));
+      this.hexPath(center, this.hexSize * (0.73 + pulse * 0.045));
       context.fillStyle = `rgba(255, 82, 85, ${0.11 + pulse * 0.08})`;
       context.fill();
       context.strokeStyle = `rgba(255, 99, 101, ${0.58 + pulse * 0.36})`;
@@ -379,14 +378,12 @@ export class BoardRenderer {
     }
 
     if (selected) {
-      this.hexPath(center, this.hexSize * 0.87);
-      context.fillStyle = "rgba(183, 239, 83, 0.11)";
+      this.hexPath(center, this.hexSize * 0.91);
+      context.fillStyle = "rgba(193, 230, 138, 0.1)";
       context.fill();
-      context.strokeStyle = "#b7ef53";
-      context.lineWidth = Math.max(1, this.hexSize * 0.06);
-      context.setLineDash([this.hexSize * 0.12, this.hexSize * 0.08]);
+      context.strokeStyle = SELECTION_COLOR;
+      context.lineWidth = Math.min(3, Math.max(1.5, this.hexSize * 0.08));
       context.stroke();
-      context.setLineDash([]);
     } else if (hovered) {
       this.hexPath(center, this.hexSize * 0.86);
       context.strokeStyle = "rgba(236, 245, 242, 0.64)";
