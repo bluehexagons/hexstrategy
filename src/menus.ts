@@ -294,6 +294,12 @@ export function setupMenus(actions: GameActions): void {
     }, AUTOSAVE_INTERVAL_MS);
   }
 
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && autosaveTimer !== 0 && !autosaveWork) {
+      void autosave().catch(() => undefined);
+    }
+  });
+
   function openSpecimens(): void {
     const specimens = actions.specimens();
     specimenHelp.textContent = specimens.length
@@ -451,6 +457,7 @@ export function setupMenus(actions: GameActions): void {
   });
   function pause(): void {
     window.clearInterval(autosaveTimer);
+    autosaveTimer = 0;
     actions.pause();
     root = "pause";
     home();
@@ -474,6 +481,7 @@ export function setupMenus(actions: GameActions): void {
     const drawTitle = () => {
       if (titleCanvas.clientWidth === 0) return;
       artRenderer.resize(artWorld);
+      artRenderer.resetCamera();
       artRenderer.centerOn({ column: 49, row: 34 });
       artRenderer.zoomAt(2.8, { x: titleCanvas.clientWidth / 2, y: titleCanvas.clientHeight / 2 });
       artRenderer.draw(artWorld, "53,35", 0, false);

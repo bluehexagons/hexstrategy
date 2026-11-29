@@ -8,11 +8,11 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 
 - Choose **New game** to generate a world. **Continue** opens your most recent save. Use **Load game** to choose a slot or delete a save.
 - Open **Menu** or press **Esc** to pause. **Save game** records the world and camera in one of three slots in this browser.
-- The game updates the autosave every 30 seconds during play and when you choose **Save and return to title**.
+- The game updates the autosave every 30 seconds during play and when you choose **Save and return to title**. It also tries to save when you switch tabs or put the browser in the background. The world clock stops while the tab is hidden.
 - When an armed shape turns red, it is collected on the next tick. Its successor inherits a mutated genome and shape. The **Specimens** menu keeps the latest 12 collected forms. Choose one, select cells, and use **Plant** to grow copies of the same form in different habitats.
 - Choose **Compare** beside a specimen to see its living lineage by habitat, including form count, highest generation, and mean dormancy. **Locate** centers the camera on a relative in that habitat.
 - Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
-- The overview map jumps directly to distant parts of the world.
+- The overview map jumps directly to distant parts of the world. On compact screens, open it with **Map** beside the zoom controls.
 
 ### Ecology
 
@@ -27,7 +27,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 
 ### Touch
 
-- Tap a cell to select it. Drag with one finger to pan and pinch with two fingers to zoom.
+- Tap a cell to select it. Drag with one finger to pan and pinch with two fingers to zoom. With a pen, tap to select and drag to pan.
 - Turn on **Multi** to add or remove cells with successive taps.
 - Seed, pulse, clear, pause, zoom, and multi-select all have on-screen controls. The action dock remains available at the bottom of the viewport.
 
@@ -37,7 +37,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Hold Shift to add cells or Control/Command to toggle them. The on-screen **Multi** control provides persistent toggle selection.
 - Use the arrow keys to move the map cursor and Enter to select the highlighted cell.
 - Press **A** to seed, **S** to pulse, and **D** to clear selected or hovered cells.
-- Right-drag, middle-drag, or Space-drag to pan. Use the wheel to zoom around the pointer.
+- Right-drag, middle-drag, Space-drag, or swipe sideways on a trackpad to pan. **Shift** + scroll pans sideways too. Scroll vertically or pinch to zoom around the pointer, or use **+** and **−** to zoom around the center.
 - Press **P** to pause the world clock and **0** to recenter the camera.
 
 Void cells cannot support forms. Cell 3.3 is always void, as it was in the original prototype. Play continues until you leave the world.

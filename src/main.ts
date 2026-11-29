@@ -1,4 +1,3 @@
-import "./styles.css";
 import { hexKey } from "./hex";
 import { BoardRenderer, type Point } from "./renderer";
 import {
@@ -29,8 +28,7 @@ interface PointerInteraction {
 }
 
 interface TouchContact {
-  readonly pointerId: number;
-  readonly startPoint: Point;
+  startPoint: Point;
   lastPoint: Point;
   moved: boolean;
   suppressTap: boolean;
@@ -45,6 +43,8 @@ const game = element("game", HTMLElement);
 const inspector = element("inspector", HTMLDetailsElement);
 const canvas = element("game-canvas", HTMLCanvasElement);
 const overviewCanvas = element("overview-canvas", HTMLCanvasElement);
+const overviewPanel = element("overview-panel", HTMLDivElement);
+const overviewToggle = element("overview-toggle", HTMLButtonElement);
 const canvasWrap = element("canvas-wrap", HTMLDivElement);
 const sampleCount = element("sample-count", HTMLElement);
 const worldSeed = element("world-seed", HTMLElement);
@@ -78,6 +78,7 @@ const mapAnnouncer = element("map-announcer", HTMLDivElement);
 let simulation: Simulation;
 let armedSpecimen: number | undefined;
 let frameId = 0;
+let gameActive = false;
 let hoveredKey: string | null = null;
 let keyboardMode = false;
 let multiSelectMode = false;
@@ -93,7 +94,8 @@ let boardDirty = true;
 let overviewDirty = true;
 const renderer = new BoardRenderer(canvas);
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-const coarsePointerQuery = window.matchMedia("(any-pointer: coarse)");
+const coarsePointerQuery = window.matchMedia("(pointer: coarse)");
+const compactCameraQuery = window.matchMedia("(max-width: 560px), (max-height: 480px)");
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : pluralForm}`;
@@ -251,24 +253,37 @@ function renderSelection(): void {
 function queueCameraRedraw(): void {
   boardDirty = true;
   overviewDirty = true;
+  queueFrame();
 }
 
 function updateOverview(): void {
   const percent = renderer.camera.zoomPercent;
   const zoom = coarsePointerQuery.matches ? `${(percent / 100).toFixed(1)}×` : `${percent}%`;
   if (zoomValue.textContent !== zoom) zoomValue.textContent = zoom;
-  renderer.drawOverview(overviewCanvas, simulation);
+  if (!overviewPanel.hidden) renderer.drawOverview(overviewCanvas, simulation);
   overviewDirty = false;
+}
+
+function setOverviewOpen(open: boolean): void {
+  if (!open && overviewPanel.contains(document.activeElement)) {
+    overviewToggle.focus({ preventScroll: true });
+  }
+  overviewPanel.hidden = !open;
+  overviewToggle.setAttribute("aria-expanded", String(open));
+  if (open) {
+    overviewDirty = true;
+    queueFrame();
+  }
 }
 
 function syncSelection(): void {
   const count = simulation.selectedKeys.size;
-  selectionStatus.textContent =
-    count === 0 ? "No cells selected" : `${plural(count, "cell")} selected`;
+  selectionStatus.textContent = count === 0 ? "No selection" : `${plural(count, "cell")} selected`;
   selectionStatus.classList.toggle("armed", count > 0);
   if (inspector.open) renderSelection();
   updateCanvasDescription();
   boardDirty = true;
+  queueFrame();
 }
 
 function syncInterface(): void {
@@ -414,13 +429,14 @@ function startWorld(saved?: SavedGame): void {
   keyboardMode = false;
   multiSelectMode = false;
   inspector.open = false;
+  setOverviewOpen(!compactCameraQuery.matches);
   selectionModeButton.setAttribute("aria-pressed", "false");
   statusToast.classList.remove("visible");
   cellHint.classList.remove("visible");
   game.hidden = false;
   renderer.resize(simulation);
   if (saved) renderer.restorePosition(saved.camera);
-  else renderer.resetCamera(simulation);
+  else renderer.resetCamera();
   syncInterface();
   drawWorld(performance.now());
 }
@@ -436,18 +452,30 @@ function resetInput(): void {
 }
 
 function pauseGame(): void {
-  window.cancelAnimationFrame(frameId);
-  frameId = 0;
-  resetInput();
-  renderer.finishZoom();
+  gameActive = false;
+  stopFrames();
   drawWorld(performance.now(), false);
 }
 
 function resumeGame(): void {
+  gameActive = true;
   resetFrameClock();
   if (simulation.paused) fpsValue.textContent = "–";
-  canvas.focus();
-  frameId = window.requestAnimationFrame(frame);
+  canvas.focus({ preventScroll: true });
+  queueCameraRedraw();
+}
+
+function queueFrame(): void {
+  if (gameActive && !document.hidden && frameId === 0) {
+    frameId = window.requestAnimationFrame(frame);
+  }
+}
+
+function stopFrames(): void {
+  window.cancelAnimationFrame(frameId);
+  frameId = 0;
+  resetInput();
+  renderer.finishZoom();
 }
 
 function resetFrameClock(): void {
@@ -473,6 +501,7 @@ function updateHover(point: Point): void {
     ? `Cell ${cell.column + 1}.${cell.row + 1} · ${cell.terrain}${cell.buildable ? ` · ${contents}` : ""}`
     : "";
   cellHint.classList.toggle("visible", Boolean(cell));
+  if (boardDirty) queueFrame();
 }
 
 function capturePointer(pointerId: number): void {
@@ -506,12 +535,14 @@ function currentPinch(): PinchGesture | null {
 
 function beginTouch(event: PointerEvent): void {
   event.preventDefault();
+  if (pointerInteraction) resetInput();
   keyboardMode = false;
   hoveredKey = null;
+  cellHint.classList.remove("visible");
   boardDirty = true;
+  queueFrame();
   const point = pointFor(event);
   touchContacts.set(event.pointerId, {
-    pointerId: event.pointerId,
     startPoint: point,
     lastPoint: point,
     moved: false,
@@ -530,13 +561,8 @@ function moveTouch(event: PointerEvent): void {
   if (!contact) return;
   event.preventDefault();
   const point = pointFor(event);
-  const horizontal = point.x - contact.lastPoint.x;
-  const vertical = point.y - contact.lastPoint.y;
+  const previousPoint = contact.lastPoint;
   contact.lastPoint = point;
-  if (Math.hypot(point.x - contact.startPoint.x, point.y - contact.startPoint.y) > 8) {
-    contact.moved = true;
-    contact.suppressTap = true;
-  }
 
   if (touchContacts.size >= 2) {
     const nextPinch = currentPinch();
@@ -556,11 +582,14 @@ function moveTouch(event: PointerEvent): void {
     return;
   }
 
-  if (contact.moved) {
-    renderer.panBy(horizontal, vertical);
-    canvas.classList.add("panning");
-    queueCameraRedraw();
-  }
+  const anchor = contact.moved ? previousPoint : contact.startPoint;
+  const horizontal = point.x - anchor.x;
+  const vertical = point.y - anchor.y;
+  if (!contact.moved && Math.hypot(horizontal, vertical) <= 8) return;
+  contact.moved = true;
+  renderer.panBy(horizontal, vertical);
+  canvas.classList.add("panning");
+  queueCameraRedraw();
 }
 
 function finishTouch(event: PointerEvent, cancelled = false): void {
@@ -571,10 +600,12 @@ function finishTouch(event: PointerEvent, cancelled = false): void {
   touchContacts.delete(event.pointerId);
   releasePointer(event.pointerId);
 
-  if (touchContacts.size < 2) pinchGesture = null;
   for (const remaining of touchContacts.values()) {
     remaining.suppressTap = true;
+    remaining.startPoint = remaining.lastPoint;
+    remaining.moved = false;
   }
+  pinchGesture = currentPinch();
   if (touchContacts.size === 0) canvas.classList.remove("panning");
 
   if (!cancelled && !contact.moved && !contact.suppressTap) {
@@ -597,15 +628,17 @@ function finishTouch(event: PointerEvent, cancelled = false): void {
 }
 
 canvas.addEventListener("pointerdown", (event) => {
-  if (event.pointerType === "touch") {
+  if (compactCameraQuery.matches && !overviewPanel.hidden) setOverviewOpen(false);
+  if (event.pointerType === "touch" || (event.pointerType === "pen" && event.button === 0)) {
     beginTouch(event);
     return;
   }
-  if (!event.isPrimary || ![0, 1, 2].includes(event.button)) return;
+  if (touchContacts.size > 0 || !event.isPrimary || ![0, 1, 2].includes(event.button)) return;
   event.preventDefault();
   canvas.focus();
   keyboardMode = false;
   const point = pointFor(event);
+  updateHover(point);
   const shouldPan =
     event.button === 1 || event.button === 2 || (spacePressed && event.button === 0);
   const selectionMode: SelectionMode =
@@ -641,11 +674,11 @@ canvas.addEventListener("pointerdown", (event) => {
 });
 
 canvas.addEventListener("pointermove", (event) => {
-  if (event.pointerType === "touch") {
+  if (touchContacts.has(event.pointerId)) {
     moveTouch(event);
     return;
   }
-  if (!event.isPrimary) return;
+  if (event.pointerType === "touch" || touchContacts.size > 0 || !event.isPrimary) return;
   const point = pointFor(event);
   const interaction = pointerInteraction;
   if (!interaction || interaction.pointerId !== event.pointerId) {
@@ -672,34 +705,33 @@ canvas.addEventListener("pointermove", (event) => {
   selectCell(cell, dragMode);
 });
 
-function finishPointer(event: PointerEvent): void {
-  if (event.pointerType === "touch") {
-    finishTouch(event);
+function finishPointer(event: PointerEvent, cancelled = false): void {
+  if (touchContacts.has(event.pointerId)) {
+    finishTouch(event, cancelled);
     return;
   }
   const interaction = pointerInteraction;
   if (!interaction || interaction.pointerId !== event.pointerId) return;
-  if (interaction.mode === "pan" && interaction.button === 2 && !interaction.moved) {
+  if (!cancelled && interaction.mode === "pan" && interaction.button === 2 && !interaction.moved) {
     simulation.clearSelection();
     syncSelection();
   }
   pointerInteraction = null;
   canvas.classList.remove("panning");
   releasePointer(event.pointerId);
-  updateHover(pointFor(event));
+  if (!cancelled) updateHover(pointFor(event));
 }
 
-canvas.addEventListener("pointerup", finishPointer);
-canvas.addEventListener("pointercancel", (event) => {
-  if (event.pointerType === "touch") finishTouch(event, true);
-  else finishPointer(event);
-});
+canvas.addEventListener("pointerup", (event) => finishPointer(event));
+canvas.addEventListener("pointercancel", (event) => finishPointer(event, true));
+canvas.addEventListener("lostpointercapture", (event) => finishPointer(event, true));
 canvas.addEventListener("pointerleave", () => {
   if (pointerInteraction || touchContacts.size > 0) return;
   hoveredKey = null;
   boardDirty = true;
   canvas.classList.remove("interactive");
   cellHint.classList.remove("visible");
+  queueFrame();
 });
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
@@ -708,7 +740,20 @@ canvas.addEventListener(
   (event) => {
     event.preventDefault();
     const point = pointFor(event);
-    renderer.zoomAt(Math.exp(-event.deltaY * 0.0012), point, performance.now());
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    const horizontal = event.deltaX * scale;
+    const vertical = event.deltaY * scale;
+    const pans =
+      !event.ctrlKey && (event.shiftKey || Math.abs(horizontal) > Math.abs(vertical) * 0.5);
+    if (pans) {
+      renderer.panBy(
+        event.shiftKey ? -(horizontal || vertical) : -horizontal,
+        event.shiftKey ? 0 : -vertical,
+      );
+    } else {
+      const zoom = Math.max(-0.5, Math.min(0.5, -vertical * 0.0012));
+      renderer.zoomAt(Math.exp(zoom), point, performance.now());
+    }
     updateHover(point);
     queueCameraRedraw();
   },
@@ -726,10 +771,15 @@ canvas.addEventListener("keydown", (event) => {
       moveKeyboardCursor(event.key);
       return;
   }
-  if (event.key === "Enter" && hoveredKey) {
+  if (event.key === "Enter") {
     event.preventDefault();
+    hoveredKey ??= cursorStartingKey();
     const mode: SelectionMode =
-      event.ctrlKey || event.metaKey ? "toggle" : event.shiftKey ? "add" : "replace";
+      event.ctrlKey || event.metaKey || multiSelectMode
+        ? "toggle"
+        : event.shiftKey
+          ? "add"
+          : "replace";
     const cell = simulation.cellAt(hoveredKey);
     if (cell) selectCell(cell, mode);
     announceCursor();
@@ -743,23 +793,29 @@ canvas.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("keydown", (event) => {
-  if (frameId === 0 || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (!gameActive || event.ctrlKey || event.metaKey || event.altKey) return;
   switch (event.key.toLowerCase()) {
     case "a":
-      runSeedAction();
+      if (!event.repeat) runSeedAction();
       break;
     case "s":
-      runPulseAction();
+      if (!event.repeat) runPulseAction();
       break;
     case "d":
-      runClearAction();
+      if (!event.repeat) runClearAction();
       break;
     case "p":
       if (!event.repeat) togglePause();
       break;
     case "0":
-      renderer.resetCamera(simulation);
-      queueCameraRedraw();
+      resetCamera();
+      break;
+    case "+":
+    case "=":
+      zoomFromCenter(1.22);
+      break;
+    case "-":
+      zoomFromCenter(0.82);
       break;
     default:
       return;
@@ -774,14 +830,26 @@ window.addEventListener("keyup", (event) => {
 });
 
 window.addEventListener("blur", resetInput);
+document.addEventListener("visibilitychange", () => {
+  if (!gameActive) return;
+  if (document.hidden) stopFrames();
+  else {
+    resetFrameClock();
+    queueCameraRedraw();
+  }
+});
 inspector.addEventListener("toggle", () => {
-  if (inspector.open) renderSelection();
+  if (!inspector.open) return;
+  if (compactCameraQuery.matches) setOverviewOpen(false);
+  renderSelection();
 });
 
 canvas.addEventListener("focus", () => {
+  if (!canvas.matches(":focus-visible")) return;
   keyboardMode = true;
   hoveredKey ??= cursorStartingKey();
   boardDirty = true;
+  queueFrame();
   updateCanvasDescription();
   announceCursor();
 });
@@ -802,18 +870,31 @@ function zoomFromCenter(factor: number): void {
 
 zoomOutButton.addEventListener("click", () => zoomFromCenter(0.82));
 zoomInButton.addEventListener("click", () => zoomFromCenter(1.22));
-cameraResetButton.addEventListener("click", () => {
-  renderer.resetCamera(simulation);
+function resetCamera(): void {
+  renderer.resetCamera();
+  hoveredKey = keyboardMode ? cursorStartingKey() : null;
   queueCameraRedraw();
+  updateCanvasDescription();
   showToast("Camera centered.");
-});
+}
+
+cameraResetButton.addEventListener("click", resetCamera);
 selectionModeButton.addEventListener("click", () => {
   multiSelectMode = !multiSelectMode;
   selectionModeButton.setAttribute("aria-pressed", String(multiSelectMode));
   showToast(multiSelectMode ? "Multi-select on." : "Multi-select off.");
 });
 
+setOverviewOpen(!compactCameraQuery.matches);
+compactCameraQuery.addEventListener("change", () => setOverviewOpen(!compactCameraQuery.matches));
+overviewToggle.addEventListener("click", () => {
+  const open = overviewPanel.hidden === true;
+  if (open) inspector.open = false;
+  setOverviewOpen(open);
+});
+
 overviewCanvas.addEventListener("pointerdown", (event) => {
+  if (!event.isPrimary || event.button !== 0) return;
   event.preventDefault();
   const bounds = overviewCanvas.getBoundingClientRect();
   const column = Math.max(
@@ -832,19 +913,19 @@ overviewCanvas.addEventListener("pointerdown", (event) => {
   );
   renderer.centerOn({ column, row });
   hoveredKey = hexKey({ column, row });
+  if (compactCameraQuery.matches) setOverviewOpen(false);
   queueCameraRedraw();
   showToast(`Camera at ${column + 1}.${row + 1}.`);
 });
 overviewCanvas.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" && event.key !== " ") return;
   event.preventDefault();
-  renderer.resetCamera(simulation);
-  queueCameraRedraw();
-  showToast("Camera centered.");
+  resetCamera();
 });
 
 const resizeObserver = new ResizeObserver(() => {
   if (game.hidden) return;
+  resetInput();
   renderer.resize(simulation);
   queueCameraRedraw();
   drawWorld(performance.now(), false);
@@ -861,14 +942,15 @@ function drawWorld(
 }
 
 function frame(time: number): void {
+  frameId = 0;
   const elapsed = Math.min(1000, Math.max(0, time - previousFrame));
   previousFrame = time;
   const previousSamples = simulation.samples;
   const processedTicks = simulation.advance(elapsed);
   if (processedTicks > 0) syncInterface();
-  if (!simulation.paused || boardDirty || overviewDirty || renderer.needsZoomRedraw(time)) {
-    drawWorld(time);
-  }
+  const animate = !simulation.paused && !reducedMotionQuery.matches;
+  const redraw = animate || boardDirty || overviewDirty || renderer.needsZoomRedraw(time);
+  if (redraw) drawWorld(time, animate);
   const collected = simulation.samples - previousSamples;
   if (collected > 0) {
     showToast(
@@ -878,7 +960,7 @@ function frame(time: number): void {
     );
   }
   if (!simulation.paused) {
-    framesSinceSample += 1;
+    if (redraw) framesSinceSample += 1;
     const fpsElapsed = time - fpsStart;
     if (fpsElapsed >= 500) {
       fpsValue.textContent = String(Math.round((framesSinceSample * 1000) / fpsElapsed));
@@ -886,7 +968,7 @@ function frame(time: number): void {
       fpsStart = time;
     }
   }
-  frameId = window.requestAnimationFrame(frame);
+  if (!simulation.paused || renderer.hasPendingZoomRedraw) queueFrame();
 }
 
 setupMenus({

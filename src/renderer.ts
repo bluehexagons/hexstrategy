@@ -37,9 +37,10 @@ export interface ViewBounds {
 
 const SQRT_THREE = Math.sqrt(3);
 const MINIMUM_HEX_SIZE = 7;
-const MINIMUM_TOUCH_HEX_SIZE = 14;
+const STARTING_TOUCH_HEX_SIZE = 18;
 const MAXIMUM_HEX_SIZE = 72;
 const STARTING_ZOOM = 2.35;
+const MAX_HIGH_DPI_PIXELS = 4_200_000;
 const MAX_TERRAIN_MARGIN = 144;
 const ZOOM_SETTLE_MS = 120;
 const MAX_CACHED_ZOOM_SCALE = 1.28;
@@ -122,6 +123,8 @@ export class BoardRenderer {
   private hexSize = 18;
   private zoomSettleAt = 0;
   private fitSize = 8;
+  private mapWidth = 0;
+  private mapHeight = 0;
   private origin: Point = { x: 0, y: 0 };
   private initialized = false;
   private readonly terrainLayer = document.createElement("canvas");
@@ -134,10 +137,6 @@ export class BoardRenderer {
   private overviewWorld: Simulation | null = null;
   private overviewTick = -1;
   private overviewView: ViewBounds | null = null;
-  private readonly minimumHexSize = window.matchMedia("(any-pointer: coarse)").matches
-    ? MINIMUM_TOUCH_HEX_SIZE
-    : MINIMUM_HEX_SIZE;
-
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas 2D rendering is unavailable");
@@ -164,18 +163,17 @@ export class BoardRenderer {
   restorePosition({ center, zoom }: CameraPosition): void {
     this.finishZoom();
     this.hexSize = this.clampHexSize(this.fitSize * zoom);
-    this.origin = {
-      x: this.width / 2 - center.x * this.hexSize,
-      y: this.height / 2 - center.y * this.hexSize,
-    };
+    this.centerAt(center);
   }
 
   resize(simulation: Simulation): void {
     const previousPosition = this.initialized ? this.position : null;
+    this.finishZoom();
     const bounds = this.canvas.getBoundingClientRect();
-    this.ratio = Math.min(window.devicePixelRatio || 1, 2);
     this.width = Math.max(bounds.width, 1);
     this.height = Math.max(bounds.height, 1);
+    const ratioBudget = Math.sqrt(MAX_HIGH_DPI_PIXELS / (this.width * this.height));
+    this.ratio = Math.min(window.devicePixelRatio || 1, 2, Math.max(1, ratioBudget));
     this.terrainMargin = Math.min(
       MAX_TERRAIN_MARGIN,
       Math.ceil(Math.min(this.width, this.height) * 0.2),
@@ -188,8 +186,10 @@ export class BoardRenderer {
 
     const board = this.boardBounds(simulation);
     this.fitSize = calculateHexSize(this.width, this.height, board.width, board.height);
-    if (previousPosition) this.restorePosition(previousPosition);
-    else this.resetCamera(simulation);
+    this.mapWidth = board.width - SQRT_THREE;
+    this.mapHeight = board.height - 2;
+    if (previousPosition) this.centerAt(previousPosition.center);
+    else this.resetCamera();
     this.initialized = true;
   }
 
@@ -198,28 +198,25 @@ export class BoardRenderer {
     this.overviewWorld = null;
   }
 
-  resetCamera(simulation: Simulation): void {
+  resetCamera(): void {
     this.finishZoom();
-    const board = this.boardBounds(simulation);
-    this.fitSize = calculateHexSize(this.width, this.height, board.width, board.height);
-    this.hexSize = this.clampHexSize(this.fitSize * STARTING_ZOOM);
-    const center = {
-      x: board.minimumX + board.width / 2,
-      y: board.minimumY + board.height / 2,
-    };
-    this.origin = {
-      x: this.width / 2 - center.x * this.hexSize,
-      y: this.height / 2 - center.y * this.hexSize,
-    };
+    const touchMinimum = window.matchMedia("(pointer: coarse)").matches
+      ? STARTING_TOUCH_HEX_SIZE
+      : 0;
+    this.hexSize = this.clampHexSize(Math.max(this.fitSize * STARTING_ZOOM, touchMinimum));
+    this.centerAt({ x: this.mapWidth / 2, y: this.mapHeight / 2 });
   }
 
   centerOn(coordinate: HexCoordinate): void {
     this.finishZoom();
-    const center = this.rawCenter(coordinate);
-    this.origin = {
-      x: this.width / 2 - center.x * this.hexSize,
-      y: this.height / 2 - center.y * this.hexSize,
-    };
+    this.centerAt(this.rawCenter(coordinate));
+  }
+
+  private centerAt(center: Point): void {
+    this.setOrigin(
+      this.width / 2 - center.x * this.hexSize,
+      this.height / 2 - center.y * this.hexSize,
+    );
   }
 
   keepCellInView(coordinate: HexCoordinate): void {
@@ -233,7 +230,16 @@ export class BoardRenderer {
   }
 
   panBy(horizontal: number, vertical: number): void {
-    this.origin = { x: this.origin.x + horizontal, y: this.origin.y + vertical };
+    this.setOrigin(this.origin.x + horizontal, this.origin.y + vertical);
+  }
+
+  private setOrigin(x: number, y: number): void {
+    const midX = this.width / 2;
+    const midY = this.height / 2;
+    this.origin = {
+      x: Math.max(midX - this.mapWidth * this.hexSize, Math.min(x, midX)),
+      y: Math.max(midY - this.mapHeight * this.hexSize, Math.min(y, midY)),
+    };
   }
 
   zoomAt(factor: number, center: Point, gestureTime?: number): void {
@@ -244,10 +250,7 @@ export class BoardRenderer {
     const worldX = (center.x - this.origin.x) / previousSize;
     const worldY = (center.y - this.origin.y) / previousSize;
     this.hexSize = nextSize;
-    this.origin = {
-      x: center.x - worldX * nextSize,
-      y: center.y - worldY * nextSize,
-    };
+    this.setOrigin(center.x - worldX * nextSize, center.y - worldY * nextSize);
   }
 
   finishZoom(): void {
@@ -255,11 +258,11 @@ export class BoardRenderer {
   }
 
   needsZoomRedraw(time: number): boolean {
-    return (
-      this.terrainView !== null &&
-      this.terrainView.hexSize !== this.hexSize &&
-      time >= this.zoomSettleAt
-    );
+    return this.hasPendingZoomRedraw && time >= this.zoomSettleAt;
+  }
+
+  get hasPendingZoomRedraw(): boolean {
+    return this.terrainView !== null && this.terrainView.hexSize !== this.hexSize;
   }
 
   draw(simulation: Simulation, hoveredKey: string | null, time: number, animate = true): void {
@@ -421,7 +424,7 @@ export class BoardRenderer {
     const rounded = this.roundAxial(axialColumn, axialRow);
     const column = rounded.column + (rounded.row - (rounded.row & 1)) / 2;
     const cell = simulation.cellAt({ column, row: rounded.row });
-    return cell && isPointInHex({ x, y }, this.center(cell), this.hexSize * 0.98) ? cell : null;
+    return cell && isPointInHex({ x, y }, this.center(cell), this.hexSize) ? cell : null;
   }
 
   viewBounds(simulation: Simulation, padding = 0): ViewBounds {
@@ -893,7 +896,7 @@ export class BoardRenderer {
   }
 
   private clampHexSize(size: number): number {
-    return Math.max(this.minimumHexSize, Math.min(MAXIMUM_HEX_SIZE, size));
+    return Math.max(MINIMUM_HEX_SIZE, Math.min(MAXIMUM_HEX_SIZE, size));
   }
 
   private hexPath(context: CanvasRenderingContext2D, center: Point, radius: number): void {

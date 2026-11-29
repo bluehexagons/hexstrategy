@@ -10,6 +10,10 @@
   --acid: #c1e68a;
   --cyan: #91d8d0;
   --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 
 * {
@@ -34,6 +38,11 @@ button {
   color: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+button,
+summary {
+  touch-action: manipulation;
 }
 
 button:disabled {
@@ -118,8 +127,8 @@ noscript {
 }
 
 .game-menu {
-  width: min(480px, calc(100% - 28px));
-  max-height: calc(100dvh - 28px);
+  width: min(480px, calc(100% - 28px - 2 * max(var(--safe-left), var(--safe-right))));
+  max-height: calc(100dvh - 28px - 2 * max(var(--safe-top), var(--safe-bottom)));
   padding: 0;
   overflow: auto;
   border: 1px solid var(--line);
@@ -179,8 +188,8 @@ noscript {
 .title-mode .menu-panel {
   width: min(var(--title-rail), 100%);
   min-height: 100%;
-  padding: max(26px, env(safe-area-inset-top)) clamp(24px, 4vw, 60px)
-    max(26px, env(safe-area-inset-bottom));
+  padding: max(26px, var(--safe-top)) max(clamp(24px, 4vw, 60px), var(--safe-right))
+    max(26px, var(--safe-bottom)) max(clamp(24px, 4vw, 60px), var(--safe-left));
 }
 
 .menu-heading {
@@ -238,12 +247,6 @@ noscript {
   text-align: left;
 }
 
-.menu-button:not(:disabled):hover,
-.hud-button:not(:disabled):hover {
-  border-color: var(--acid);
-  background: #24352d;
-}
-
 .menu-button:disabled {
   background: #141c1b;
 }
@@ -252,10 +255,6 @@ button.primary:not(:disabled) {
   border-color: var(--acid);
   background: var(--acid);
   color: #102009;
-}
-
-button.primary:not(:disabled):hover {
-  background: #d2ecad;
 }
 
 .menu-button.secondary {
@@ -270,9 +269,21 @@ button.primary:not(:disabled):hover {
   color: #ffe2dd;
 }
 
-.menu-button.danger:hover {
-  border-color: #ffb2a6;
-  background: #62302b;
+@media (hover: hover) {
+  .menu-button:not(:disabled):hover,
+  .hud-button:not(:disabled):hover {
+    border-color: var(--acid);
+    background: #24352d;
+  }
+
+  button.primary:not(:disabled):hover {
+    background: #d2ecad;
+  }
+
+  .menu-button.danger:hover {
+    border-color: #ffb2a6;
+    background: #62302b;
+  }
 }
 
 .menu-status,
@@ -487,13 +498,15 @@ button.primary:not(:disabled):hover {
 }
 
 .game {
-  --edge-top: max(14px, env(safe-area-inset-top));
-  --edge-right: max(14px, env(safe-area-inset-right));
-  --edge-bottom: max(14px, env(safe-area-inset-bottom));
-  --edge-left: max(14px, env(safe-area-inset-left));
-  --dock-clearance: 56px;
+  --edge-top: calc(8px + var(--safe-top));
+  --edge-right: calc(8px + var(--safe-right));
+  --edge-bottom: calc(8px + var(--safe-bottom));
+  --edge-left: calc(8px + var(--safe-left));
+  --dock-clearance: 0px;
+  --controls-bottom: calc(var(--edge-bottom) + var(--dock-clearance));
   position: fixed;
-  inset: 0;
+  inset: 0 0 auto;
+  height: 100dvh;
   overflow: hidden;
   background: #0c1010;
 }
@@ -649,7 +662,7 @@ button.primary:not(:disabled):hover {
 .action-dock {
   position: absolute;
   bottom: var(--edge-bottom);
-  left: 50%;
+  left: calc(50% + (var(--edge-left) - var(--edge-right)) / 2);
   width: max-content;
   max-width: calc(100% - var(--edge-left) - var(--edge-right));
   transform: translateX(-50%);
@@ -705,7 +718,7 @@ button.primary:not(:disabled):hover {
 .navigation-hud {
   position: absolute;
   right: var(--edge-right);
-  bottom: var(--edge-bottom);
+  bottom: var(--controls-bottom);
   width: 170px;
 }
 
@@ -736,13 +749,17 @@ button.primary:not(:disabled):hover {
   padding-inline: 0;
 }
 
+.camera-tools .overview-toggle {
+  display: none;
+}
+
 #zoom-value {
   font: 11px var(--mono);
 }
 
 .inspector {
   position: absolute;
-  bottom: var(--edge-bottom);
+  bottom: var(--controls-bottom);
   left: var(--edge-left);
   width: min(248px, calc(100% - var(--edge-left) - var(--edge-right)));
 }
@@ -751,7 +768,7 @@ button.primary:not(:disabled):hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 43px;
+  min-height: 44px;
   padding: 0 12px;
   color: var(--muted);
   font-size: 13px;
@@ -781,8 +798,11 @@ button.primary:not(:disabled):hover {
 }
 
 .selection-content {
+  max-height: max(64px, calc(100dvh - var(--edge-top) - var(--controls-bottom) - 135px));
   padding: 9px 12px 12px;
+  overflow: auto;
   border-top: 1px solid var(--line);
+  overscroll-behavior: contain;
 }
 
 .selection-profile {
@@ -883,14 +903,16 @@ button.primary:not(:disabled):hover {
 }
 
 @media (max-width: 1000px) {
+  .game {
+    --dock-clearance: 56px;
+  }
+
   .inspector {
-    bottom: calc(var(--edge-bottom) + var(--dock-clearance));
     width: min(212px, calc(100% - var(--edge-left) - var(--edge-right)));
   }
 
   .navigation-hud {
-    bottom: calc(var(--edge-bottom) + var(--dock-clearance));
-    width: 126px;
+    width: 156px;
   }
 
   #overview-canvas {
@@ -966,13 +988,6 @@ button.primary:not(:disabled):hover {
     display: none;
   }
 
-  .game {
-    --edge-top: max(8px, env(safe-area-inset-top));
-    --edge-right: max(8px, env(safe-area-inset-right));
-    --edge-bottom: max(8px, env(safe-area-inset-bottom));
-    --edge-left: max(8px, env(safe-area-inset-left));
-  }
-
   .action-dock {
     right: var(--edge-right);
     left: var(--edge-left);
@@ -987,21 +1002,19 @@ button.primary:not(:disabled):hover {
   }
 
   .world-identity {
-    padding: 8px;
+    display: none;
   }
 
-  .world-identity b,
   .hud-button {
     font-size: 12px;
   }
 
   .telemetry {
-    gap: 5px;
-    padding: 5px 6px;
+    gap: 8px;
+    padding: 6px 8px;
   }
 
-  .telemetry small,
-  .world-identity small {
+  .telemetry small {
     font-size: 9px;
   }
 
@@ -1030,17 +1043,63 @@ button.primary:not(:disabled):hover {
   .clock-indicator {
     display: none;
   }
+}
 
-  .cell-hint {
-    display: none;
+@media (max-width: 560px), (max-height: 480px) {
+  .navigation-hud {
+    width: 178px;
+  }
+
+  .camera-tools {
+    grid-template-columns: 44px minmax(44px, 1fr) 44px 44px;
+    border-top: 0;
+  }
+
+  .camera-tools button {
+    min-height: 44px;
+  }
+
+  .camera-tools .overview-toggle {
+    display: flex;
+  }
+
+  .overview-wrap,
+  .selection-content {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--panel);
+    box-shadow: 0 2px 8px #0005;
+  }
+
+  .overview-wrap {
+    right: -1px;
+    width: min(240px, calc(100vw - var(--edge-left) - var(--edge-right)));
+  }
+
+  #overview-canvas {
+    height: clamp(56px, 21dvh, 130px);
   }
 
   .inspector {
-    width: min(212px, calc(100% - var(--edge-left) - var(--edge-right) - 120px));
+    width: min(212px, calc(100% - var(--edge-left) - var(--edge-right) - 184px));
   }
 
-  .navigation-hud {
-    width: 112px;
+  .inspector summary {
+    gap: 5px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+
+  .inspector-chevron {
+    flex: none;
+    margin-inline: 2px;
+  }
+
+  .selection-content {
+    left: -1px;
+    width: min(260px, calc(100vw - var(--edge-left) - var(--edge-right)));
   }
 }
 
@@ -1064,10 +1123,6 @@ button.primary:not(:disabled):hover {
   .title-mode.title-home {
     --title-art-height: 100px;
   }
-
-  #overview-canvas {
-    height: 48px;
-  }
 }
 
 @media (max-width: 360px) {
@@ -1077,14 +1132,18 @@ button.primary:not(:disabled):hover {
 }
 
 @media (any-pointer: coarse) {
-  .hud-button {
+  .hud-button,
+  .game-header-actions .specimen-armed {
     min-height: 44px;
   }
 
   .camera-tools .hud-button {
+    min-width: 44px;
     min-height: 44px;
   }
+}
 
+@media (hover: none), (max-width: 560px) {
   .cell-hint {
     display: none;
   }
