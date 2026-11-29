@@ -79,9 +79,9 @@ export async function loadSave(slot: Slot): Promise<SavedGame> {
   return { camera, simulation };
 }
 
-export async function writeSave(slot: Slot, game: SavedGame): Promise<void> {
+export async function writeSave(slot: Slot, game: SavedGame, overwrite: boolean): Promise<void> {
   const record: SaveRecord = { ...game, version: 1, slot, savedAt: Date.now() };
-  await accessSaves("readwrite", (store) => store.put(record));
+  await accessSaves("readwrite", (store) => (overwrite ? store.put(record) : store.add(record)));
 }
 
 export async function deleteSave(slot: Slot): Promise<void> {

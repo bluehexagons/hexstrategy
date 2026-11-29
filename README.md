@@ -8,6 +8,8 @@ This deliberately follows the character of the original prototype instead of tur
 
 ## How to play
 
+- Choose **New Game** on the title screen to generate a new world. **Continue** opens your most recent save, and **Load Game** lets you choose a slot.
+- Open **Menu** or press **Esc** to pause play and access the three save slots, controls, and main menu. **Save Game** records the world and camera in this browser. Use **Load Game** to manage or delete saves.
 - When an armed shape turns red, its mutation is picked by the live clock. Its successor inherits a mutated genome and shape.
 - Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
 - The overview map jumps directly to distant parts of the world.
@@ -16,17 +18,18 @@ This deliberately follows the character of the original prototype instead of tur
 
 - Tap a cell to select it. Drag with one finger to pan and pinch with two fingers to zoom.
 - Turn on **Multi** to add or remove cells with successive taps.
-- Seed, pulse, clear, pause, zoom, regenerate, and multi-select all have on-screen controls. The action dock remains available at the bottom of a phone screen.
+- Seed, pulse, clear, pause, zoom, and multi-select all have on-screen controls. The action dock remains available at the bottom of the viewport.
 
 ### Mouse and keyboard
 
 - Left-click any cell to select it. A selected form is picked when it turns red. Drag across cells for a multi-selection.
 - Hold Shift to add cells or Control/Command to toggle them. The on-screen **Multi** control provides persistent toggle selection.
+- Use the arrow keys to move the map cursor and Enter to select the highlighted cell.
 - Press **A** to seed, **S** to pulse, and **D** to clear selected or hovered cells.
 - Right-drag, middle-drag, or Space-drag to pan. Use the wheel to zoom around the pointer.
 - Press **P** to pause the world clock and **0** to recenter the camera.
 
-Dark rifts are procedurally generated unbuildable terrain; coordinate 3.3 remains dark in every seed because it was the one unbuildable tile encoded in the original level. There is no win state; the sample counter, evolving ecology, and accumulated imprints are the record of the run. **New world** creates a different reproducible seed.
+Dark rifts are procedurally generated unbuildable terrain; coordinate 3.3 remains dark in every seed because it was the one unbuildable tile encoded in the original level. There is no win state; the sample counter, evolving ecology, and accumulated imprints are the record of the run.
 
 ## Restored concepts
 

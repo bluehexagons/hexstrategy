@@ -155,6 +155,16 @@ export class BoardRenderer {
     };
   }
 
+  keepCellInView(coordinate: HexCoordinate): void {
+    const { x, y } = this.center(coordinate);
+    const insetX = Math.min(48, this.width / 3);
+    const insetY = Math.min(72, this.height / 3);
+    this.panBy(
+      Math.max(insetX, Math.min(x, this.width - insetX)) - x,
+      Math.max(insetY, Math.min(y, this.height - insetY)) - y,
+    );
+  }
+
   panBy(horizontal: number, vertical: number): void {
     this.origin = { x: this.origin.x + horizontal, y: this.origin.y + vertical };
   }

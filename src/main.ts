@@ -1,7 +1,9 @@
 import "./styles.css";
 import { hexKey } from "./hex";
 import { BoardRenderer, type Point } from "./renderer";
-import { Simulation, TICK_MS, type SelectionMode, type SimulationCell } from "./simulation";
+import { Simulation, type SelectionMode, type SimulationCell } from "./simulation";
+import { setupMenus } from "./menus";
+import type { SavedGame } from "./saves";
 
 function element<T extends HTMLElement>(id: string, type: { new (): T }): T {
   const found = document.getElementById(id);
@@ -32,6 +34,8 @@ interface PinchGesture {
   readonly distance: number;
 }
 
+const game = element("game", HTMLElement);
+const inspector = element("inspector", HTMLDetailsElement);
 const canvas = element("game-canvas", HTMLCanvasElement);
 const overviewCanvas = element("overview-canvas", HTMLCanvasElement);
 const canvasWrap = element("canvas-wrap", HTMLDivElement);
@@ -49,14 +53,11 @@ const clockLabel = element("clock-label", HTMLSpanElement);
 const zoomValue = element("zoom-value", HTMLSpanElement);
 const selectionStatus = element("selection-status", HTMLSpanElement);
 const selectionContent = element("selection-content", HTMLDivElement);
-const activityLog = element("activity-log", HTMLOListElement);
-const actionPrompt = element("action-prompt", HTMLParagraphElement);
 const cellHint = element("cell-hint", HTMLDivElement);
 const seedButton = element("seed-button", HTMLButtonElement);
 const pulseButton = element("pulse-button", HTMLButtonElement);
 const clearButton = element("clear-button", HTMLButtonElement);
 const pauseButton = element("pause-button", HTMLButtonElement);
-const resetButton = element("reset-button", HTMLButtonElement);
 const zoomOutButton = element("zoom-out-button", HTMLButtonElement);
 const zoomInButton = element("zoom-in-button", HTMLButtonElement);
 const cameraResetButton = element("camera-reset-button", HTMLButtonElement);
@@ -64,7 +65,8 @@ const selectionModeButton = element("selection-mode-button", HTMLButtonElement);
 const statusToast = element("status-toast", HTMLDivElement);
 const mapAnnouncer = element("map-announcer", HTMLDivElement);
 
-let simulation = new Simulation();
+let simulation: Simulation;
+let frameId = 0;
 let hoveredKey: string | null = null;
 let keyboardMode = false;
 let multiSelectMode = false;
@@ -114,6 +116,12 @@ function describeCell(cell: SimulationCell): string {
 }
 
 function cursorStartingKey(): string {
+  const centered = renderer.cellAtPoint(
+    simulation,
+    canvas.clientWidth / 2,
+    canvas.clientHeight / 2,
+  );
+  if (centered) return centered.key;
   const center = { column: simulation.columns / 2, row: simulation.rows / 2 };
   const occupied = [...simulation.cells.values()]
     .filter(({ things }) => things.length > 0)
@@ -152,16 +160,9 @@ function updateCanvasDescription(): void {
 
 function renderSelection(): void {
   const cells = selectedCells();
-  selectionStatus.textContent = cells.length === 0 ? "Watching grid" : `${cells.length} selected`;
-  selectionStatus.className = `status-pill${cells.length > 0 ? " armed" : ""}`;
-
   if (cells.length === 0) {
     selectionContent.innerHTML = `
-      <div class="empty-selection">
-        <span class="empty-symbol" aria-hidden="true">⌁</span>
-        <h2>No cells selected</h2>
-        <p>${coarsePointerQuery.matches ? "Tap" : "Click"} any hex, including empty cells and sources. Seed an empty cell, pulse a source or growth, or select a red shape to pick its next form.</p>
-      </div>
+      <p>${coarsePointerQuery.matches ? "Tap" : "Click"} a hex to inspect it. Select a red form to collect a sample on the next tick.</p>
     `;
     return;
   }
@@ -205,32 +206,8 @@ function renderSelection(): void {
       <div><dt>Energy</dt><dd>${Math.round(energy * 100)}%</dd></div>
       <div><dt>Gen</dt><dd>${generation || "—"}</dd></div>
     </dl>
-    <p class="imprint-count">${plural(imprints, "persistent imprint")} · Seed adds · Pulse spreads energy · Clear removes forms</p>
+    <p class="imprint-count">${plural(imprints, "persistent imprint")}</p>
   `;
-}
-
-function updateActionPrompt(): void {
-  if (simulation.paused) {
-    actionPrompt.innerHTML = `<strong>Clock paused.</strong> Seed, Pulse, and Clear still work; Resume to watch the result.`;
-    return;
-  }
-
-  const cells = selectedCells();
-  const ready = cells.reduce(
-    (total, cell) => total + cell.things.filter(({ phase }) => phase === "ready").length,
-    0,
-  );
-  if (ready > 0) {
-    actionPrompt.innerHTML = `<strong>${plural(ready, "form")} ready.</strong> The next tick picks ${ready === 1 ? "it" : "them"}; Pulse reaches neighbors.`;
-  } else if (cells.some(({ things }) => things.length > 0)) {
-    actionPrompt.innerHTML = `<strong>Selection armed.</strong> Pulse adds energy nearby; red forms are picked on the next tick.`;
-  } else if (cells.length > 0) {
-    actionPrompt.innerHTML = `<strong>${plural(cells.length, "cell")} selected.</strong> Seed a form or Pulse to brighten the area.`;
-  } else {
-    actionPrompt.innerHTML = coarsePointerQuery.matches
-      ? `<strong>Tap any hex</strong> to select, then Seed or Pulse. Drag to pan.`
-      : `<strong>Click any hex</strong> to select, then Seed or Pulse. Drag across several.`;
-  }
 }
 
 function syncCamera(): void {
@@ -249,20 +226,15 @@ function syncInterface(): void {
   sourceCount.textContent = String(simulation.generatorCount);
   energyValue.textContent = `${Math.round(simulation.averageEnergy * 100)}%`;
   tickCount.textContent = String(simulation.ticks).padStart(5, "0");
-  clockIndicator.className = `clock-indicator${simulation.paused ? " paused" : ""}`;
-  clockLabel.textContent = simulation.paused ? "PAUSED" : `LIVE · ${1000 / TICK_MS} HZ`;
-  pauseButton.innerHTML = simulation.paused
-    ? `Resume <span aria-hidden="true">▶</span>`
-    : `Pause <span aria-hidden="true">Ⅱ</span>`;
+  clockIndicator.classList.toggle("paused", simulation.paused);
+  clockLabel.textContent = simulation.paused ? "Resume" : "Pause";
+  pauseButton.title = simulation.paused ? "Resume the world clock" : "Pause the world clock";
   pauseButton.setAttribute("aria-pressed", String(simulation.paused));
-  renderSelection();
-  updateActionPrompt();
-  activityLog.innerHTML = simulation.activity
-    .map(
-      (message, index) =>
-        `<li class="${index === 0 ? "latest" : ""}"><i></i><span>${message}</span></li>`,
-    )
-    .join("");
+  const count = simulation.selectedKeys.size;
+  selectionStatus.textContent =
+    count === 0 ? "No cells selected" : `${plural(count, "cell")} selected`;
+  selectionStatus.classList.toggle("armed", count > 0);
+  if (inspector.open) renderSelection();
   updateCanvasDescription();
   syncCamera();
 }
@@ -299,7 +271,11 @@ function moveKeyboardCursor(key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "Arrow
     });
   }
 
-  if (destination) hoveredKey = destination.key;
+  if (destination) {
+    hoveredKey = destination.key;
+    renderer.keepCellInView(destination);
+    syncCamera();
+  }
   updateCanvasDescription();
   announceCursor();
 }
@@ -346,23 +322,46 @@ function togglePause(): void {
   showToast(simulation.paused ? "WORLD CLOCK PAUSED" : "WORLD CLOCK LIVE");
 }
 
-function resetWorld(): void {
-  simulation = new Simulation();
+function startWorld(saved?: SavedGame): void {
+  simulation = saved ? Simulation.restore(saved.simulation) : new Simulation();
   hoveredKey = null;
-  cellHint.classList.remove("visible");
   keyboardMode = false;
-  pointerInteraction = null;
+  multiSelectMode = false;
+  inspector.open = false;
+  selectionModeButton.setAttribute("aria-pressed", "false");
+  statusToast.classList.remove("visible");
+  cellHint.classList.remove("visible");
+  game.hidden = false;
+  renderer.resize(simulation);
+  if (saved) renderer.restorePosition(saved.camera);
+  else renderer.resetCamera(simulation);
+  syncInterface();
+  drawWorld(performance.now());
+}
+
+function resetInput(): void {
+  spacePressed = false;
+  if (pointerInteraction) releasePointer(pointerInteraction.pointerId);
+  for (const pointerId of touchContacts.keys()) releasePointer(pointerId);
   touchContacts.clear();
   pinchGesture = null;
-  multiSelectMode = false;
-  selectionModeButton.setAttribute("aria-pressed", "false");
-  selectionModeButton.classList.remove("active");
-  selectionModeButton.querySelector("span")!.textContent = "Multi";
-  renderer.resetCamera(simulation);
+  pointerInteraction = null;
+  canvas.classList.remove("pan-ready", "panning");
+}
+
+function pauseGame(): void {
+  window.cancelAnimationFrame(frameId);
+  frameId = 0;
+  resetInput();
+  drawWorld(performance.now(), false);
+}
+
+function resumeGame(): void {
   previousFrame = performance.now();
-  syncInterface();
-  showToast(`NEW WORLD · ${simulation.seedLabel}`);
+  fpsStart = previousFrame;
+  framesSinceSample = 0;
   canvas.focus();
+  frameId = window.requestAnimationFrame(frame);
 }
 
 function updateHover(point: Point): void {
@@ -638,42 +637,36 @@ canvas.addEventListener("keydown", (event) => {
     announceCursor();
     return;
   }
-  if (event.key.toLowerCase() === "a") {
-    event.preventDefault();
-    runSeedAction();
-    return;
-  }
-  if (event.key.toLowerCase() === "s") {
-    event.preventDefault();
-    runPulseAction();
-    return;
-  }
-  if (event.key.toLowerCase() === "d") {
-    event.preventDefault();
-    runClearAction();
-    return;
-  }
-  if (event.key.toLowerCase() === "p") {
-    event.preventDefault();
-    togglePause();
-    return;
-  }
-  if (event.key === "0") {
-    event.preventDefault();
-    renderer.resetCamera(simulation);
-    syncCamera();
-    return;
-  }
-  if (event.key === "Escape") {
-    simulation.clearSelection();
-    syncInterface();
-    return;
-  }
   if (event.key === " ") {
     event.preventDefault();
     spacePressed = true;
     canvas.classList.add("pan-ready");
   }
+});
+
+window.addEventListener("keydown", (event) => {
+  if (frameId === 0 || event.ctrlKey || event.metaKey || event.altKey) return;
+  switch (event.key.toLowerCase()) {
+    case "a":
+      runSeedAction();
+      break;
+    case "s":
+      runPulseAction();
+      break;
+    case "d":
+      runClearAction();
+      break;
+    case "p":
+      if (!event.repeat) togglePause();
+      break;
+    case "0":
+      renderer.resetCamera(simulation);
+      syncCamera();
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
 });
 
 window.addEventListener("keyup", (event) => {
@@ -682,12 +675,9 @@ window.addEventListener("keyup", (event) => {
   canvas.classList.remove("pan-ready");
 });
 
-window.addEventListener("blur", () => {
-  spacePressed = false;
-  touchContacts.clear();
-  pinchGesture = null;
-  pointerInteraction = null;
-  canvas.classList.remove("pan-ready", "panning");
+window.addEventListener("blur", resetInput);
+inspector.addEventListener("toggle", () => {
+  if (inspector.open) renderSelection();
 });
 
 canvas.addEventListener("focus", () => {
@@ -701,7 +691,6 @@ seedButton.addEventListener("click", runSeedAction);
 pulseButton.addEventListener("click", runPulseAction);
 clearButton.addEventListener("click", runClearAction);
 pauseButton.addEventListener("click", togglePause);
-resetButton.addEventListener("click", resetWorld);
 
 function zoomFromCenter(factor: number): void {
   renderer.zoomAt(factor, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 });
@@ -718,7 +707,6 @@ cameraResetButton.addEventListener("click", () => {
 selectionModeButton.addEventListener("click", () => {
   multiSelectMode = !multiSelectMode;
   selectionModeButton.setAttribute("aria-pressed", String(multiSelectMode));
-  selectionModeButton.classList.toggle("active", multiSelectMode);
   showToast(multiSelectMode ? "MULTI-SELECT ON" : "MULTI-SELECT OFF");
 });
 
@@ -753,16 +741,25 @@ overviewCanvas.addEventListener("keydown", (event) => {
 });
 
 const resizeObserver = new ResizeObserver(() => {
+  if (game.hidden) return;
   renderer.resize(simulation);
   syncCamera();
+  drawWorld(performance.now(), false);
 });
 resizeObserver.observe(canvasWrap);
+
+function drawWorld(
+  time: number,
+  animate = !reducedMotionQuery.matches && !simulation.paused,
+): void {
+  renderer.draw(simulation, hoveredKey, time, animate);
+}
 
 function frame(time: number): void {
   const elapsed = Math.min(1000, Math.max(0, time - previousFrame));
   previousFrame = time;
   const processedTicks = simulation.advance(elapsed);
-  renderer.draw(simulation, hoveredKey, time, !reducedMotionQuery.matches && !simulation.paused);
+  drawWorld(time);
 
   if (processedTicks > 0) syncInterface();
   framesSinceSample += 1;
@@ -772,9 +769,15 @@ function frame(time: number): void {
     framesSinceSample = 0;
     fpsStart = time;
   }
-  window.requestAnimationFrame(frame);
+  frameId = window.requestAnimationFrame(frame);
 }
 
-renderer.resize(simulation);
-syncInterface();
-window.requestAnimationFrame(frame);
+setupMenus({
+  start: startWorld,
+  pause: pauseGame,
+  resume: resumeGame,
+  leave: () => {
+    game.hidden = true;
+  },
+  snapshot: () => ({ simulation: simulation.snapshot(), camera: renderer.position }),
+});
