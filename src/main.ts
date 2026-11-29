@@ -141,7 +141,7 @@ function describeCell(cell: SimulationCell): string {
       ? "empty"
       : `${plural(waiting, "waiting form")}, ${plural(growing, "growing form")}, ${plural(ready, "ready form")}`;
   const source = cell.generator ? " Energy source." : "";
-  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${contents}, ${plural(cell.imprints.length, "imprint")}.${source}`;
+  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}.${source}`;
 }
 
 function cursorStartingKey(): string {
@@ -176,9 +176,15 @@ function secondsForTicks(ticks: number): number {
 }
 
 function formMarkup(form: Thing): string {
-  const { phase, genome, generation, lineageNumber, storedEnergy } = form;
+  const { phase, genome, generation, lineageNumber, storedEnergy, storedHydration } = form;
   const phaseLabel = phase === "ready" ? "Ready" : phase === "growing" ? "Growing" : "Waiting";
   const pulseTicks = maturePulseRemaining(form, simulation.ticks);
+  const reserves = [
+    storedEnergy ? `${Math.round(storedEnergy * 100)}% energy` : "",
+    storedHydration ? `${Math.round(storedHydration * 100)}% water` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const progress =
     phase === "waiting"
       ? `Growth starts in ${secondsForTicks(form.waitTicks - form.waitedTicks)}s`
@@ -193,14 +199,15 @@ function formMarkup(form: Thing): string {
     <li class="selection-form" data-phase="${phase}">
       <div class="form-heading"><strong>${phaseLabel}</strong><span>Gen ${generation}</span></div>
       <p>${formBehaviorLabel(genome)} · ${progress}</p>
-      <p>Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}${storedEnergy ? ` · Stored ${Math.round(storedEnergy * 100)}%` : ""}</p>
+      <p>Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}</p>
+      ${reserves ? `<p>Stored ${reserves}</p>` : ""}
     </li>`;
 }
 
 function selectionMarkup(): string {
   const cells = selectedCells();
   if (cells.length === 0) {
-    return `<p>Select a hex to see its energy and forms. Red forms are ready to collect.</p>`;
+    return `<p>Select a hex to see its energy, hydration, and forms. Red forms are ready to collect.</p>`;
   }
 
   const things = cells.reduce((total, cell) => total + cell.things.length, 0);
@@ -210,16 +217,29 @@ function selectionMarkup(): string {
   );
   const imprints = cells.reduce((total, cell) => total + cell.imprints.length, 0);
   const singleCell = cells.length === 1 ? cells[0] : undefined;
+  const buildableCells = cells.filter(({ buildable }) => buildable);
+  const habitatCount = Math.max(1, buildableCells.length);
   const energy = Math.round(
-    (cells.reduce((total, cell) => total + cell.energy, 0) * 100) / cells.length,
+    (buildableCells.reduce((total, cell) => total + cell.energy, 0) * 100) / habitatCount,
+  );
+  const hydration = Math.round(
+    (buildableCells.reduce((total, cell) => total + cell.hydration, 0) * 100) / habitatCount,
   );
   const title = singleCell
     ? `Cell ${singleCell.column + 1}.${singleCell.row + 1}`
     : `${cells.length} cells`;
-  const energyMarkup = `<div class="selection-energy">
-    <div><span>${singleCell ? "Energy" : "Average energy"}</span><strong>${energy}%</strong></div>
-    <div class="energy-track" aria-hidden="true"><span style="width:${energy}%"></span></div>
-  </div>`;
+  const resourceMarkup = buildableCells.length
+    ? `<div class="selection-resources">
+      <div class="resource-meter">
+        <div><span>${singleCell ? "Energy" : "Avg. energy"}</span><strong>${energy}%</strong></div>
+        <div class="resource-track" aria-hidden="true"><span style="width:${energy}%"></span></div>
+      </div>
+      <div class="resource-meter hydration">
+        <div><span>${singleCell ? "Hydration" : "Avg. hydration"}</span><strong>${hydration}%</strong></div>
+        <div class="resource-track" aria-hidden="true"><span style="width:${hydration}%"></span></div>
+      </div>
+    </div>`
+    : "";
   const collectionNote =
     ready === 0
       ? ""
@@ -227,14 +247,14 @@ function selectionMarkup(): string {
         ? "Resume the clock to collect one ready form per selected cell."
         : "Collecting one ready form per selected cell on the next tick.";
   if (!singleCell) {
-    const voidCells = cells.filter(({ buildable }) => !buildable).length;
+    const voidCells = cells.length - buildableCells.length;
     const generation = cells.reduce(
       (highest, cell) => Math.max(highest, ...cell.things.map((form) => form.generation)),
       0,
     );
     return `
       <div class="selection-profile"><h2>${title}</h2></div>
-      ${energyMarkup}
+      ${resourceMarkup}
       <dl class="selection-stats">
         <div><dt>Forms</dt><dd>${things}</dd></div>
         <div><dt>Ready</dt><dd>${ready}</dd></div>
@@ -265,7 +285,7 @@ function selectionMarkup(): string {
       <h2>${title}</h2>
       <span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>
     </div>
-    ${singleCell.buildable ? energyMarkup : ""}
+    ${resourceMarkup}
     ${things ? `<ul class="selection-forms" aria-label="Forms">${singleCell.things.map(formMarkup).join("")}</ul>` : ""}
     ${hint ? `<p>${hint}</p>` : ""}
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}

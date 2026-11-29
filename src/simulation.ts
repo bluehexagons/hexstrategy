@@ -62,6 +62,7 @@ export interface Thing {
   maturePulseAt?: number;
   nextBehaviorTick?: number;
   storedEnergy?: number;
+  storedHydration?: number;
 }
 
 function temperament(genome: Genome): number {
@@ -169,6 +170,7 @@ export interface SimulationCell extends HexCoordinate {
   readonly things: Thing[];
   readonly imprints: Imprint[];
   energy: number;
+  hydration: number;
   resonance: number;
   generator: Generator | null;
 }
@@ -181,7 +183,7 @@ interface EnergyLink {
 type CellSnapshot = Pick<
   SimulationCell,
   "energy" | "resonance" | "generator" | "things" | "imprints"
->;
+> & { hydration?: number };
 
 export interface SimulationSnapshot {
   readonly seed: number;
@@ -207,6 +209,12 @@ const ANIMATIONS: readonly ThingAnimation[] = [
   "spin-and-shrink-clockwise",
   "spin-and-shrink-counterclockwise",
 ];
+
+const TERRAIN_HYDRATION = { basin: 0.75, field: 0.48, ridge: 0.24, void: 0 } as const;
+
+function terrainHydration(terrain: Terrain, moisture: number): number {
+  return terrain === "void" ? 0 : TERRAIN_HYDRATION[terrain] + (moisture - 0.5) * 0.14;
+}
 
 const INITIAL_OFFSETS: readonly HexCoordinate[] = [
   { column: -8, row: -6 },
@@ -365,6 +373,7 @@ export class Simulation {
   private readonly hasCustomRandom: boolean;
   private randomState: number;
   private readonly nextEnergy = new Float32Array(MAP_COLUMNS * MAP_ROWS);
+  private readonly nextHydration = new Float32Array(MAP_COLUMNS * MAP_ROWS);
   private accumulatorMs = 0;
   private nextThingId = 1;
   private nextMoteId = 1;
@@ -407,13 +416,16 @@ export class Simulation {
       accumulatorMs: this.accumulatorMs,
       nextThingId: this.nextThingId,
       nextMoteId: this.nextMoteId,
-      cells: [...this.cells.values()].map(({ energy, resonance, generator, things, imprints }) => ({
-        energy,
-        resonance,
-        generator,
-        things,
-        imprints,
-      })),
+      cells: [...this.cells.values()].map(
+        ({ energy, hydration, resonance, generator, things, imprints }) => ({
+          energy,
+          hydration,
+          resonance,
+          generator,
+          things,
+          imprints,
+        }),
+      ),
       motes: this.motes,
       selectedKeys: [...this.selectedKeys],
       activity: this.activity,
@@ -441,6 +453,9 @@ export class Simulation {
     for (const cell of simulation.cells.values()) {
       const saved = state.cells[cell.index]!;
       cell.energy = saved.energy;
+      if (cell.buildable && saved.hydration !== undefined && Number.isFinite(saved.hydration)) {
+        cell.hydration = clamp(saved.hydration);
+      }
       cell.resonance = saved.resonance;
       cell.generator = saved.generator;
       cell.things.push(...saved.things);
@@ -659,6 +674,7 @@ export class Simulation {
         maturePulseAt: undefined,
         nextBehaviorTick: undefined,
         storedEnergy: undefined,
+        storedHydration: undefined,
       });
       seeded += 1;
     }
@@ -757,6 +773,7 @@ export class Simulation {
           elevation,
           moisture,
           energy: buildable ? clamp(moisture * 0.12 + (terrain === "basin" ? 0.06 : 0)) : 0,
+          hydration: terrainHydration(terrain, moisture),
           resonance: 0,
           generator: null,
           things: [],
@@ -842,7 +859,7 @@ export class Simulation {
     for (const cell of this.cells.values()) {
       if (cell.resonance > 0) cell.resonance = cell.resonance < 0.02 ? 0 : cell.resonance * 0.78;
     }
-    this.diffuseEnergy();
+    this.balanceResources();
     this.tickGenerators();
     this.distributeMatureEnergy();
     const matureActions = this.tickThings();
@@ -856,19 +873,22 @@ export class Simulation {
     this.runMatureActions(matureActions);
   }
 
-  private diffuseEnergy(): void {
+  private balanceResources(): void {
     const sourceOutput = this.energyPhase === "surge" ? 1.45 : 0.46;
     for (const cell of this.cells.values()) {
       if (!cell.buildable) {
         this.nextEnergy[cell.index] = 0;
+        this.nextHydration[cell.index] = 0;
         continue;
       }
       let adjacentEnergy = 0;
+      let adjacentHydration = 0;
       let adjacentCount = 0;
       for (const key of NEIGHBOR_KEYS[cell.index]!) {
         const neighbor = this.cells.get(key);
         if (!neighbor?.buildable) continue;
         adjacentEnergy += neighbor.energy;
+        adjacentHydration += neighbor.hydration;
         adjacentCount += 1;
       }
       const neighboringEnergy = adjacentCount > 0 ? adjacentEnergy / adjacentCount : cell.energy;
@@ -879,9 +899,16 @@ export class Simulation {
       this.nextEnergy[cell.index] = clamp(
         cell.energy * retention + neighboringEnergy * diffusion + ambient + generated,
       );
+      const terrainTarget = terrainHydration(cell.terrain, cell.moisture);
+      const seepage = (adjacentHydration - cell.hydration * adjacentCount) * 0.003;
+      this.nextHydration[cell.index] =
+        cell.hydration + (terrainTarget - cell.hydration) * 0.018 + seepage;
     }
 
-    for (const cell of this.cells.values()) cell.energy = this.nextEnergy[cell.index] ?? 0;
+    for (const cell of this.cells.values()) {
+      cell.energy = this.nextEnergy[cell.index]!;
+      cell.hydration = this.nextHydration[cell.index]!;
+    }
   }
 
   private tickGenerators(): void {
@@ -920,6 +947,7 @@ export class Simulation {
       const energy = cell.energy;
       const demand = growthDemand(cell);
       const coverage = growthCoverage(energy, demand);
+      let waterUsed = 0;
       for (const thing of cell.things) {
         if (thing.phase === "ready") {
           if (thing.readySinceTick === undefined) this.beginMaturity(thing);
@@ -939,7 +967,11 @@ export class Simulation {
         const exposure = cell.terrain === "ridge" ? 1 : cell.terrain === "basin" ? 0.25 : 0.5;
         const scarcity = exposure * clamp((0.23 - energy) / 0.23);
         const activeGrowth = (1 - dormancy * 0.27) * (1 - scarcity * (0.83 - dormancy * 0.78));
-        thing.progressTicks += thing.genome.growthRate * availableEnergy * activeGrowth;
+        const dryStress =
+          (1 - clamp(cell.hydration / (0.45 - dormancy * 0.22))) * (0.52 - dormancy * 0.36);
+        waterUsed += thing.genome.metabolism * 0.0025 * (1 - dormancy * 0.6);
+        thing.progressTicks +=
+          thing.genome.growthRate * availableEnergy * activeGrowth * (1 - dryStress);
         if (thing.progressTicks >= thing.growthTicks) {
           thing.progressTicks = thing.growthTicks;
           thing.phase = "ready";
@@ -947,6 +979,7 @@ export class Simulation {
         }
       }
       cell.energy = clamp(energy - demand * coverage);
+      cell.hydration = Math.max(0, cell.hydration - waterUsed);
     }
     return matureActions;
   }
@@ -999,36 +1032,53 @@ export class Simulation {
     );
     switch (formBehavior(thing.genome)) {
       case "rooted": {
-        const source = adjacent.reduce(
+        const energySource = adjacent.reduce(
           (best, candidate) => (candidate.energy > best.energy ? candidate : best),
           cell,
         );
         const uptake = Math.min(
-          (source.energy - cell.energy) * 0.4,
+          (energySource.energy - cell.energy) * 0.4,
           (cell.terrain === "basin" ? 0.09 : 0.055) * thing.genome.metabolism,
         );
-        if (uptake < 0.01) return;
-        source.energy -= uptake;
-        cell.energy += uptake;
-        cell.resonance = Math.max(cell.resonance, 0.45);
+        if (uptake >= 0.01) {
+          energySource.energy -= uptake;
+          cell.energy += uptake;
+        }
+        const waterSource = adjacent.reduce(
+          (best, candidate) => (candidate.hydration > best.hydration ? candidate : best),
+          cell,
+        );
+        const waterUptake = Math.min(
+          (waterSource.hydration - cell.hydration) * 0.3,
+          0.035 * thing.genome.metabolism,
+        );
+        waterSource.hydration -= waterUptake;
+        cell.hydration += waterUptake;
+        if (uptake >= 0.01 || waterUptake >= 0.01) cell.resonance = Math.max(cell.resonance, 0.45);
         return;
       }
       case "roaming":
         this.forage(cell, thing, adjacent);
         return;
       case "flux":
-        this.cycleStoredEnergy(cell, thing, adjacent);
+        this.cycleStoredResources(cell, thing, adjacent);
     }
   }
 
   private forage(cell: SimulationCell, thing: Thing, adjacent: readonly SimulationCell[]): void {
     let target: SimulationCell | undefined;
     let best = 0.045;
+    const waterPreference = 0.45 - dormancyLevel(thing) * 0.22;
     for (const neighbor of adjacent) {
       if (neighbor.things.length >= MAX_THINGS_PER_CELL) continue;
       const shelter =
         neighbor.terrain === "basin" ? 0.018 : neighbor.terrain === "ridge" ? -0.018 : 0;
-      const score = neighbor.energy - cell.energy + shelter - neighbor.things.length * 0.025;
+      const score =
+        neighbor.energy -
+        cell.energy +
+        (neighbor.hydration - cell.hydration) * waterPreference +
+        shelter -
+        neighbor.things.length * 0.025;
       if (score <= best) continue;
       best = score;
       target = neighbor;
@@ -1036,32 +1086,43 @@ export class Simulation {
     if (!target) return;
     const eaten = Math.min(target.energy, 0.08 * thing.genome.metabolism);
     target.energy -= eaten;
+    const drinking = 0.026 * thing.genome.metabolism * (1 - dormancyLevel(thing) * 0.4);
+    target.hydration = Math.max(0, target.hydration - drinking);
     cell.energy = clamp(cell.energy + eaten * thing.genome.spread);
     cell.resonance = Math.max(cell.resonance, 0.55);
     cell.things.splice(cell.things.indexOf(thing), 1);
     target.things.push(thing);
   }
 
-  private cycleStoredEnergy(
+  private cycleStoredResources(
     cell: SimulationCell,
     thing: Thing,
     adjacent: readonly SimulationCell[],
   ): void {
     const stored = thing.storedEnergy ?? 0;
+    const waterStored = thing.storedHydration ?? 0;
     if (this.energyPhase === fluxChargePhase(thing.genome)) {
       const capacity = 0.16 + thing.genome.spread * 0.28;
       const reserve = cell.terrain === "basin" ? 0.06 : cell.terrain === "ridge" ? 0.14 : 0.1;
       const intake = Math.max(0, Math.min(cell.energy - reserve, capacity - stored, 0.08));
       cell.energy -= intake;
       thing.storedEnergy = stored + intake;
+      const waterCapacity = 0.09 + thing.genome.spread * 0.13;
+      const waterIntake = Math.max(
+        0,
+        Math.min(cell.hydration - 0.22, waterCapacity - waterStored, 0.032),
+      );
+      cell.hydration -= waterIntake;
+      thing.storedHydration = waterStored + waterIntake;
       return;
     }
-    if (stored <= 0) return;
+    if (stored <= 0 && waterStored <= 0) return;
     const targetScore = (target: SimulationCell): number => {
       const matchingGrower = target.things.some(
         (form) => form.phase === "growing" && affinity(thing.genome.hue, form.genome.hue) > 0.4,
       );
-      return (1 - target.energy) * (matchingGrower ? 2 : 1);
+      const room = stored * (1 - target.energy) + waterStored * (1 - target.hydration);
+      return room * (matchingGrower ? 2 : 1);
     };
     let target = cell;
     let best = targetScore(cell);
@@ -1072,9 +1133,14 @@ export class Simulation {
       best = score;
     }
     const released = Math.min(stored, 1 - target.energy);
+    const waterReleased = Math.min(waterStored, 1 - target.hydration);
     target.energy += released;
+    target.hydration += waterReleased;
     thing.storedEnergy = stored - released;
-    if (released > 0) target.resonance = Math.max(target.resonance, clamp(released * 4));
+    thing.storedHydration = waterStored - waterReleased;
+    if (released + waterReleased > 0) {
+      target.resonance = Math.max(target.resonance, clamp((released + waterReleased) * 4));
+    }
   }
 
   private tickMotes(): void {
@@ -1189,6 +1255,7 @@ export class Simulation {
     const parent = { ...thing, lineageNumber: thing.lineageNumber ?? this.samples };
     cell.things[thingIndex] = this.createThing(cell.terrain, thing.generation + 1, parent);
     cell.energy = clamp(cell.energy + 0.16 + (thing.storedEnergy ?? 0));
+    cell.hydration = clamp(cell.hydration + (thing.storedHydration ?? 0));
     this.addMote(cell, thing.genome.hue, thing.genome.dormancy);
     this.specimens.unshift({
       number: this.samples,

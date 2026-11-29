@@ -13,17 +13,18 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Choose **Compare** beside a specimen to see its living lineage by habitat, including form count, highest generation, and mean dormancy. **Locate** centers the camera on a relative in that habitat.
 - Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
 - Open the selection inspector and choose **Deselect cells** to leave selected cells as they are.
-- Open the inspector to see a cell’s energy and each form’s stage, behavior, and pulse timer. Use **Find ready** beside the world stats to visit ready forms and choose which to collect.
+- Open the inspector to see a cell’s energy and hydration, plus each form’s stage, behavior, and pulse timer. Use **Find ready** beside the world stats to visit ready forms and choose which to collect.
 - The overview map jumps directly to distant parts of the world. On compact screens, open it with **Map** beside the zoom controls.
 
 ### Ecology
 
 - Basins retain energy. Ridges lose it faster. Forms with low dormancy grow faster when energy is plentiful, while forms with high dormancy use less energy and grow better under scarcity. Descendants tend toward higher dormancy on ridges and lower dormancy in basins.
+- Water seeps between neighboring hexes as each hex gradually returns toward its terrain’s natural hydration. Basins tend to be wettest, fields sit in the middle, and ridges tend to be driest. Growing forms use water, and forms with higher dormancy need less of it and grow better in dry hexes.
 - Sources alternate between 16-second surges and lulls. They supply more energy and release motes more frequently during a surge. The HUD shows the current phase and the time until the next one.
 - Mature forms produce energy and send some to neighboring hexes with growing forms of a similar hue. Forms with higher spread share more of their output. Blue arrows show the flow. Plant the same specimen in adjacent hexes to see the effect as one form matures.
 - A form left in red releases one energy pulse after about 5–18 seconds and may seed an empty neighboring hex. Faster growth and higher spread shorten the wait, while higher dormancy lengthens it. Each form has some random variation, and its spread trait sets the chance of a seed.
-- Rooted forms pull energy from richer neighbors into their own hex. Basins support stronger uptake. Roaming forms move toward richer hexes with room, feed there, and leave part of the energy behind in the hex they left.
-- Most forms are flux forms. They store energy during a surge or a lull depending on inherited temperament, then release it during the opposite phase. Releases favor nearby growers of a similar hue. Collecting a flux form leaves its remaining stored energy in the hex. The cell inspector shows behavior and stored energy, and the specimen list shows each collected form’s behavior.
+- Rooted forms pull energy from richer neighbors into their own hex and draw water from the wettest neighbor. Basins support stronger energy uptake. Roaming forms seek out energy and water, feed and drink when they move, and leave part of the energy behind.
+- Most forms are flux forms. They store energy and water during a surge or a lull depending on inherited temperament, then release both during the opposite phase. Releases favor nearby growers of a similar hue. Collecting a flux form leaves its reserves in the hex. The cell inspector shows those reserves and the specimen list shows each collected form’s behavior.
 - Growing forms in the same hex draw from a shared energy budget. High metabolism increases demand, so crowded hexes with little energy grow more slowly. The cell inspector shows active energy links and competition.
 - Motes favor similar hues when choosing where to move and give closer matches a larger growth boost. A visiting mote picks up dormancy from the closest hue match if it does not already carry the trait. A pale tail marks a mote that can pass dormancy to a new colony.
 

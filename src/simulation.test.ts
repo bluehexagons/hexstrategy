@@ -42,6 +42,7 @@ function growthWithPeer(peerMetabolism: number, reverse = false) {
   return {
     focalProgress: focal.progressTicks,
     energy: cell.energy,
+    hydration: cell.hydration,
     contested: world.inspectInteractions(cell).contested,
   };
 }
@@ -109,6 +110,33 @@ describe("Simulation", () => {
     expect([...first.cells.values()].map(({ terrain }) => terrain)).toEqual(
       [...second.cells.values()].map(({ terrain }) => terrain),
     );
+  });
+
+  it("slowly balances hydration toward terrain and exchanges it with neighboring hexes", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cells = [...world.cells.values()];
+    const basin = cells.find(({ terrain }) => terrain === "basin")!;
+    const field = cells.find(({ terrain }) => terrain === "field")!;
+    const ridge = cells.find(({ terrain }) => terrain === "ridge")!;
+    const wet = world.cellAt("21,20")!;
+    const dry = world.cellAt("20,20")!;
+    const voidCell = world.cellAt("2,2")!;
+    for (const cell of cells) cell.hydration = cell.buildable ? 0.5 : 0;
+    wet.hydration = 1;
+    dry.hydration = 0;
+    const withoutWetNeighbor = Simulation.restore(world.snapshot());
+    withoutWetNeighbor.cellAt(wet.key)!.hydration = 0.5;
+
+    world.advance(TICK_MS);
+    withoutWetNeighbor.advance(TICK_MS);
+    expect(wet.hydration).toBeLessThan(1);
+    expect(wet.hydration).toBeGreaterThan(0.95);
+    expect(dry.hydration).toBeGreaterThan(withoutWetNeighbor.cellAt(dry.key)!.hydration);
+
+    world.advance(120 * TICK_MS);
+    expect(basin.hydration).toBeGreaterThan(field.hydration);
+    expect(field.hydration).toBeGreaterThan(ridge.hydration);
+    expect(voidCell.hydration).toBe(0);
   });
 
   it("installs timed generators and an initial procedural ecology", () => {
@@ -296,6 +324,18 @@ describe("Simulation", () => {
 });
 
 describe("saved worlds", () => {
+  it("restores saved hydration and initializes older saves from their terrain", () => {
+    const original = new Simulation(undefined, false, 91_117);
+    const cell = original.cellAt("20,20")!;
+    const terrainHydration = cell.hydration;
+    cell.hydration = 0.17;
+    const snapshot = original.snapshot();
+    expect(Simulation.restore(snapshot).cellAt(cell.key)!.hydration).toBe(0.17);
+
+    for (const saved of snapshot.cells) delete saved.hydration;
+    expect(Simulation.restore(snapshot).cellAt(cell.key)!.hydration).toBe(terrainHydration);
+  });
+
   it("restores a detached snapshot and continues the same procedural timeline", () => {
     const original = new Simulation(undefined, true, 91_117);
     const source = [...original.cells.values()].find(({ generator }) => generator !== null)!;
@@ -390,11 +430,14 @@ describe("evolving ecology", () => {
     const form = readyForm(world, cell, { temperament: 0.35 });
     form.maturePulseAt = 1;
     form.storedEnergy = 0.25;
+    form.storedHydration = 0.2;
+    const hydration = cell.hydration;
     world.selectCell(cell.key);
     world.advance(TICK_MS);
     expect(world.samples).toBe(1);
     expect(cell.resonance).toBe(0);
     expect(cell.energy).toBeGreaterThan(0.4);
+    expect(cell.hydration - hydration).toBeCloseTo(0.2);
     expect(world.thingCount).toBe(1);
     expect(world.seedCells([target.key], 1)).toBe(1);
     expect(target.things[0]).toMatchObject({
@@ -402,6 +445,7 @@ describe("evolving ecology", () => {
       maturePulseAt: undefined,
       nextBehaviorTick: undefined,
       storedEnergy: undefined,
+      storedHydration: undefined,
     });
   });
 
@@ -441,12 +485,17 @@ describe("evolving ecology", () => {
     expect(maturePulseRemaining(newForm, untracked.ticks)).toBeGreaterThan(0);
   });
 
-  it("draws energy into the rooted form's hex without moving the form", () => {
+  it("draws energy and water from their richest neighbors without moving the rooted form", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
     const source = world.cellAt("21,20")!;
+    const wet = neighbors(cell)
+      .map((coordinate) => world.cellAt(coordinate)!)
+      .find((candidate) => candidate.buildable && candidate !== source)!;
     cell.energy = 0.1;
     source.energy = 0.8;
+    cell.hydration = 0.15;
+    wet.hydration = 0.9;
     const form = readyForm(world, cell, { temperament: 0.1, metabolism: 1 });
     const baseline = Simulation.restore(world.snapshot());
     baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = 2;
@@ -458,6 +507,10 @@ describe("evolving ecology", () => {
     expect(cell.things[0]).toBe(form);
     expect(uptake).toBeGreaterThan(0);
     expect(baseline.cellAt(source.key)!.energy - source.energy).toBeCloseTo(uptake);
+    const waterUptake = cell.hydration - baseline.cellAt(cell.key)!.hydration;
+    expect(waterUptake).toBeGreaterThan(0);
+    expect(baseline.cellAt(wet.key)!.hydration - wet.hydration).toBeCloseTo(waterUptake);
+    expect(source.hydration).toBeCloseTo(baseline.cellAt(source.key)!.hydration);
   });
 
   it("forages in a richer hex with room and leaves a share in the previous hex", () => {
@@ -486,6 +539,26 @@ describe("evolving ecology", () => {
     expect(cell.energy - baseline.cellAt(cell.key)!.energy).toBeCloseTo(eaten * form.genome.spread);
   });
 
+  it("lets a roaming form seek water and drink even without an energy gradient", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    const target = world.cellAt("21,20")!;
+    for (const hex of world.cells.values()) {
+      if (hex.buildable) hex.hydration = 0.2;
+      hex.energy = 0;
+    }
+    target.hydration = 0.85;
+    const form = readyForm(world, cell, { temperament: 0.9, metabolism: 1, dormancy: 0.5 });
+    const baseline = Simulation.restore(world.snapshot());
+    baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = 2;
+
+    world.advance(TICK_MS);
+    baseline.advance(TICK_MS);
+
+    expect(target.things[0]).toBe(form);
+    expect(target.hydration).toBeLessThan(baseline.cellAt(target.key)!.hydration);
+  });
+
   it.each([
     { temperament: 0.35, chargeAt: 0, releaseAt: ENERGY_PHASE_TICKS, label: "Surge flux" },
     {
@@ -504,7 +577,9 @@ describe("evolving ecology", () => {
         .map((coordinate) => world.cellAt(coordinate)!)
         .find((candidate) => candidate.buildable && candidate !== target)!;
       cell.energy = 0.8;
+      cell.hydration = 0.8;
       target.energy = 0.25;
+      target.hydration = 0.22;
       other.energy = 0.05;
       world.ticks = chargeAt;
       const form = readyForm(world, cell, { temperament, hue: 350 });
@@ -519,6 +594,7 @@ describe("evolving ecology", () => {
       world.advance(TICK_MS);
       expect(formBehaviorLabel(form.genome)).toBe(label);
       expect(cell.things[0]!.storedEnergy).toBeCloseTo(0.08);
+      expect(cell.things[0]!.storedHydration).toBeCloseTo(0.032);
 
       world.ticks = releaseAt - 1;
       form.nextBehaviorTick = releaseAt;
@@ -529,6 +605,10 @@ describe("evolving ecology", () => {
       baseline.advance(TICK_MS);
 
       expect(loaded.cellAt(cell.key)!.things[0]!.storedEnergy).toBe(0);
+      expect(loaded.cellAt(cell.key)!.things[0]!.storedHydration).toBe(0);
+      expect(
+        loaded.cellAt(target.key)!.hydration - baseline.cellAt(target.key)!.hydration,
+      ).toBeCloseTo(0.032);
       expect(loaded.cellAt(target.key)!.energy - baseline.cellAt(target.key)!.energy).toBeCloseTo(
         0.08,
       );
@@ -616,6 +696,35 @@ describe("evolving ecology", () => {
 
     expect(basin.things[0]!.progressTicks).toBeGreaterThan(basin.things[1]!.progressTicks);
     expect(ridge.things[1]!.progressTicks).toBeGreaterThan(ridge.things[0]!.progressTicks);
+  });
+
+  it("uses water during growth and gives higher dormancy more drought tolerance", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    cell.energy = 0.8;
+    world.seedCells([cell.key]);
+    world.seedCells([cell.key]);
+    cell.things.forEach((form, index) => {
+      cell.things[index] = {
+        ...form,
+        genome: { ...form.genome, dormancy: index === 0 ? 0.5 : 1.7 },
+        phase: "growing",
+      };
+    });
+    const wet = Simulation.restore(world.snapshot());
+    const wetCell = wet.cellAt(cell.key)!;
+    wetCell.hydration = 0.8;
+    cell.hydration = 0.075;
+    const withoutGrowers = Simulation.restore(world.snapshot());
+    withoutGrowers.clearCells([cell.key]);
+
+    for (const simulation of [world, wet, withoutGrowers]) simulation.advance(TICK_MS);
+
+    const activeRelativeGrowth = cell.things[0]!.progressTicks / wetCell.things[0]!.progressTicks;
+    const dormantRelativeGrowth = cell.things[1]!.progressTicks / wetCell.things[1]!.progressTicks;
+    expect(activeRelativeGrowth).toBeLessThan(0.8);
+    expect(dormantRelativeGrowth).toBeGreaterThan(activeRelativeGrowth);
+    expect(cell.hydration).toBeLessThan(withoutGrowers.cellAt(cell.key)!.hydration);
   });
 
   it("archives the harvested form, replants it in both habitats, and adapts descendants", () => {

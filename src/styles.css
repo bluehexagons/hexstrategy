@@ -881,11 +881,14 @@ button.primary:not(:disabled) {
   margin: 6px 0 0;
 }
 
-.selection-energy {
+.selection-resources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   margin-top: 10px;
 }
 
-.selection-energy > div:first-child,
+.resource-meter > div:first-child,
 .form-heading {
   display: flex;
   justify-content: space-between;
@@ -893,18 +896,18 @@ button.primary:not(:disabled) {
   gap: 8px;
 }
 
-.selection-energy span,
+.resource-meter span,
 .form-heading span {
   color: var(--muted);
   font-size: 12px;
 }
 
-.selection-energy strong,
+.resource-meter strong,
 .form-heading span {
   font-family: var(--mono);
 }
 
-.energy-track {
+.resource-track {
   height: 5px;
   margin-top: 5px;
   overflow: hidden;
@@ -912,10 +915,14 @@ button.primary:not(:disabled) {
   background: #293733;
 }
 
-.energy-track span {
+.resource-track span {
   display: block;
   height: 100%;
   background: var(--cyan);
+}
+
+.resource-meter.hydration .resource-track span {
+  background: #82b9ef;
 }
 
 .selection-forms {
