@@ -1,0 +1,89 @@
+import type { CameraPosition } from "./renderer";
+import type { SimulationSnapshot } from "./simulation";
+
+export const SAVE_SLOTS = [1, 2, 3] as const;
+export type Slot = (typeof SAVE_SLOTS)[number];
+
+export interface SavedGame {
+  readonly simulation: SimulationSnapshot;
+  readonly camera: CameraPosition;
+}
+
+interface SaveRecord extends SavedGame {
+  readonly version: 1;
+  readonly slot: Slot;
+  readonly savedAt: number;
+}
+
+export interface SaveSummary {
+  readonly slot: Slot;
+  readonly savedAt: number;
+  readonly seed: number;
+  readonly ticks: number;
+  readonly samples: number;
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("hexstrategy", 1);
+    request.addEventListener("upgradeneeded", () => {
+      request.result.createObjectStore("worlds", { keyPath: "slot" });
+    });
+    request.addEventListener("success", () => resolve(request.result));
+    request.addEventListener("error", () => reject(request.error));
+  });
+}
+
+async function accessSaves<T>(
+  mode: IDBTransactionMode,
+  operation: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const database = await openDatabase();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = database.transaction("worlds", mode);
+      const request = operation(transaction.objectStore("worlds"));
+      transaction.addEventListener("complete", () => resolve(request.result));
+      transaction.addEventListener("abort", () =>
+        reject(transaction.error ?? new Error("Save transaction aborted")),
+      );
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export async function listSaves(): Promise<SaveSummary[]> {
+  const records: SaveRecord[] = await accessSaves("readonly", (store) => store.getAll());
+  return records.map(({ slot, savedAt, simulation }) => ({
+    slot,
+    savedAt,
+    seed: simulation.seed,
+    ticks: simulation.ticks,
+    samples: simulation.samples,
+  }));
+}
+
+export async function loadSave(slot: Slot): Promise<SavedGame> {
+  const record: SaveRecord | undefined = await accessSaves("readonly", (store) => store.get(slot));
+  if (record?.version !== 1) throw new Error("Save is missing or uses an unsupported format");
+  const { camera, simulation } = record;
+  if (
+    !Number.isFinite(camera.center.x) ||
+    !Number.isFinite(camera.center.y) ||
+    !Number.isFinite(camera.zoom) ||
+    camera.zoom <= 0
+  ) {
+    throw new Error("Saved camera position is invalid");
+  }
+  return { camera, simulation };
+}
+
+export async function writeSave(slot: Slot, game: SavedGame): Promise<void> {
+  const record: SaveRecord = { ...game, version: 1, slot, savedAt: Date.now() };
+  await accessSaves("readwrite", (store) => store.put(record));
+}
+
+export async function deleteSave(slot: Slot): Promise<void> {
+  await accessSaves("readwrite", (store) => store.delete(slot));
+}

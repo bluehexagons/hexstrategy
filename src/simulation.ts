@@ -91,6 +91,26 @@ export interface SimulationCell extends HexCoordinate {
   generator: Generator | null;
 }
 
+type CellSnapshot = Pick<
+  SimulationCell,
+  "energy" | "resonance" | "generator" | "things" | "imprints"
+>;
+
+export interface SimulationSnapshot {
+  readonly seed: number;
+  readonly randomState: number;
+  readonly ticks: number;
+  readonly samples: number;
+  readonly paused: boolean;
+  readonly accumulatorMs: number;
+  readonly nextThingId: number;
+  readonly nextMoteId: number;
+  readonly cells: CellSnapshot[];
+  readonly motes: Mote[];
+  readonly selectedKeys: string[];
+  readonly activity: string[];
+}
+
 const ANIMATIONS: readonly ThingAnimation[] = [
   "shrink",
   "shrink-alt",
@@ -153,17 +173,6 @@ function fractalNoise(column: number, row: number, seed: number): number {
   );
 }
 
-function seededRandom(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state += 0x6d2b79f5;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
 function mutateValue(
   random: () => number,
   value: number,
@@ -219,16 +228,27 @@ export class Simulation {
   ticks = 0;
   paused = false;
   private readonly random: () => number;
+  private readonly hasCustomRandom: boolean;
+  private randomState: number;
   private readonly nextEnergy = new Float32Array(MAP_COLUMNS * MAP_ROWS);
   private accumulatorMs = 0;
   private nextThingId = 1;
   private nextMoteId = 1;
-  private nextGeneratorId = 1;
 
   constructor(random?: () => number, populate = true, seed?: number) {
     const seedSource = random ?? Math.random;
     this.seed = (seed ?? Math.floor(seedSource() * 4_294_967_295)) >>> 0;
-    this.random = random ?? seededRandom(this.seed);
+    this.randomState = this.seed;
+    this.hasCustomRandom = random !== undefined;
+    this.random =
+      random ??
+      (() => {
+        this.randomState = (this.randomState + 0x6d2b79f5) >>> 0;
+        let value = this.randomState;
+        value = Math.imul(value ^ (value >>> 15), value | 1);
+        value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+        return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+      });
     this.activity = [
       `Procedural lattice ${this.seedLabel} online: ${MAP_COLUMNS} × ${MAP_ROWS} cells.`,
       "Sources diffuse energy and release autonomous motes.",
@@ -240,6 +260,57 @@ export class Simulation {
       this.installGenerators();
       this.seedInitialEcology();
     }
+  }
+
+  snapshot(): SimulationSnapshot {
+    if (this.hasCustomRandom) throw new Error("Custom random sources cannot be saved");
+    return structuredClone({
+      seed: this.seed,
+      randomState: this.randomState,
+      ticks: this.ticks,
+      samples: this.samples,
+      paused: this.paused,
+      accumulatorMs: this.accumulatorMs,
+      nextThingId: this.nextThingId,
+      nextMoteId: this.nextMoteId,
+      cells: [...this.cells.values()].map(({ energy, resonance, generator, things, imprints }) => ({
+        energy,
+        resonance,
+        generator,
+        things,
+        imprints,
+      })),
+      motes: this.motes,
+      selectedKeys: [...this.selectedKeys],
+      activity: this.activity,
+    });
+  }
+
+  static restore(snapshot: SimulationSnapshot): Simulation {
+    if (snapshot.cells.length !== MAP_COLUMNS * MAP_ROWS) {
+      throw new Error("Saved world has an invalid map size");
+    }
+    const state = structuredClone(snapshot);
+    const simulation = new Simulation(undefined, false, state.seed);
+    simulation.randomState = state.randomState;
+    simulation.ticks = state.ticks;
+    simulation.samples = state.samples;
+    simulation.paused = state.paused;
+    simulation.accumulatorMs = state.accumulatorMs;
+    simulation.nextThingId = state.nextThingId;
+    simulation.nextMoteId = state.nextMoteId;
+    simulation.motes.push(...state.motes);
+    simulation.activity = state.activity;
+    for (const key of state.selectedKeys) simulation.selectCell(key, "add");
+    for (const cell of simulation.cells.values()) {
+      const saved = state.cells[cell.index]!;
+      cell.energy = saved.energy;
+      cell.resonance = saved.resonance;
+      cell.generator = saved.generator;
+      cell.things.push(...saved.things);
+      cell.imprints.push(...saved.imprints);
+    }
+    return simulation;
   }
 
   get seedLabel(): string {
@@ -415,6 +486,7 @@ export class Simulation {
   }
 
   private installGenerators(): void {
+    let nextGeneratorId = 1;
     for (let row = 7; row < this.rows; row += 14) {
       for (let column = 9; column < this.columns; column += 18) {
         const jittered = {
@@ -425,7 +497,7 @@ export class Simulation {
         if (!cell || cell.generator) continue;
         const variation = hashNoise(cell.column, cell.row, this.seed + 2_003);
         cell.generator = {
-          id: `source-${this.nextGeneratorId++}`,
+          id: `source-${nextGeneratorId++}`,
           hue: Math.floor(150 + variation * 90),
           cycleTicks: 14 + Math.floor(variation * 18),
           output: 0.022 + variation * 0.026,

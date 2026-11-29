@@ -23,6 +23,11 @@ export interface CameraState {
   readonly hexSize: number;
 }
 
+export interface CameraPosition {
+  readonly center: Point;
+  readonly zoom: number;
+}
+
 export interface ViewBounds {
   readonly minimumColumn: number;
   readonly maximumColumn: number;
@@ -93,14 +98,26 @@ export class BoardRenderer {
     };
   }
 
+  get position(): CameraPosition {
+    return {
+      center: {
+        x: (this.width / 2 - this.origin.x) / this.hexSize,
+        y: (this.height / 2 - this.origin.y) / this.hexSize,
+      },
+      zoom: this.hexSize / this.fitSize,
+    };
+  }
+
+  restorePosition({ center, zoom }: CameraPosition): void {
+    this.hexSize = this.clampHexSize(this.fitSize * zoom);
+    this.origin = {
+      x: this.width / 2 - center.x * this.hexSize,
+      y: this.height / 2 - center.y * this.hexSize,
+    };
+  }
+
   resize(simulation: Simulation): void {
-    const previousZoom = this.initialized ? this.hexSize / this.fitSize : STARTING_ZOOM;
-    const previousCenter = this.initialized
-      ? {
-          x: (this.width / 2 - this.origin.x) / this.hexSize,
-          y: (this.height / 2 - this.origin.y) / this.hexSize,
-        }
-      : null;
+    const previousPosition = this.initialized ? this.position : null;
     const bounds = this.canvas.getBoundingClientRect();
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     this.width = Math.max(bounds.width, 1);
@@ -111,15 +128,8 @@ export class BoardRenderer {
 
     const board = this.boardBounds(simulation);
     this.fitSize = calculateHexSize(this.width, this.height, board.width, board.height);
-    if (!previousCenter) {
-      this.resetCamera(simulation);
-    } else {
-      this.hexSize = this.clampHexSize(this.fitSize * previousZoom);
-      this.origin = {
-        x: this.width / 2 - previousCenter.x * this.hexSize,
-        y: this.height / 2 - previousCenter.y * this.hexSize,
-      };
-    }
+    if (previousPosition) this.restorePosition(previousPosition);
+    else this.resetCamera(simulation);
     this.initialized = true;
   }
 

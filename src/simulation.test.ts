@@ -216,3 +216,39 @@ describe("Simulation", () => {
     expect(simulation.motes.map(({ key }) => key)).toEqual(initialMotes);
   });
 });
+
+describe("saved worlds", () => {
+  it("restores a detached snapshot and continues the same procedural timeline", () => {
+    const original = new Simulation(undefined, true, 91_117);
+    const source = [...original.cells.values()].find(({ generator }) => generator !== null)!;
+    original.selectCell(source.key);
+    original.pulseCells([source.key]);
+    original.seedCells([source.key]);
+    original.advance(37 * TICK_MS + 100);
+
+    const snapshot = original.snapshot();
+    const loaded = Simulation.restore(snapshot);
+
+    expect(loaded.snapshot()).toEqual(snapshot);
+    expect(loaded.advance(150)).toBe(1);
+    original.advance(150);
+    expect(loaded.ticks).not.toBe(snapshot.ticks);
+
+    for (const world of [original, loaded]) {
+      world.advance(61 * TICK_MS);
+      world.seedCells([source.key]);
+      world.pulseCells([source.key]);
+    }
+    expect(loaded.snapshot()).toEqual(original.snapshot());
+  });
+
+  it("keeps a saved paused clock paused", () => {
+    const original = new Simulation(undefined, true, 55);
+    original.setPaused(true);
+
+    const loaded = Simulation.restore(original.snapshot());
+
+    expect(loaded.paused).toBe(true);
+    expect(loaded.advance(TICK_MS * 8)).toBe(0);
+  });
+});
