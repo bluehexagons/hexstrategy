@@ -1,7 +1,13 @@
 import "./styles.css";
 import { hexKey } from "./hex";
 import { BoardRenderer, type Point } from "./renderer";
-import { Simulation, type SelectionMode, type SimulationCell } from "./simulation";
+import {
+  MATURE_PULSE_TICKS,
+  Simulation,
+  TICK_MS,
+  type SelectionMode,
+  type SimulationCell,
+} from "./simulation";
 import { setupMenus } from "./menus";
 import type { SavedGame } from "./saves";
 
@@ -181,6 +187,10 @@ function renderSelection(): void {
   );
   const imprints = cells.reduce((total, cell) => total + cell.imprints.length, 0);
   const singleCell = cells.length === 1 ? cells[0] : undefined;
+  const firstReady = singleCell?.things.find(({ phase }) => phase === "ready");
+  const pulseTicks = firstReady
+    ? MATURE_PULSE_TICKS - (simulation.ticks - (firstReady.readySinceTick ?? simulation.ticks))
+    : undefined;
   const generation = cells.reduce(
     (highest, cell) => Math.max(highest, ...cell.things.map((thing) => thing.generation), 0),
     0,
@@ -220,6 +230,7 @@ function renderSelection(): void {
       ${singleCell ? `<span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>` : ""}
     </div>
     ${state ? `<p>${state}</p>` : ""}
+    ${pulseTicks !== undefined ? `<p>${pulseTicks > 0 ? `Pulses in ${Math.ceil((pulseTicks * TICK_MS) / 1000)}s if left in place.` : "Already pulsed."}</p>` : ""}
     <dl class="selection-stats">
       <div><dt>Forms</dt><dd>${things}</dd></div>
       <div><dt>Ready</dt><dd>${ready}</dd></div>

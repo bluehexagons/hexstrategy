@@ -19,6 +19,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Basins retain energy. Ridges lose it faster. Forms with low dormancy grow faster when energy is plentiful, while forms with high dormancy use less energy and grow better under scarcity. Descendants tend toward higher dormancy on ridges and lower dormancy in basins.
 - Sources alternate between 16-second surges and lulls. They supply more energy and release motes more frequently during a surge. The HUD shows the current phase and the time until the next one.
 - Mature forms produce energy and send some to neighboring hexes with growing forms of a similar hue. Forms with higher spread share more of their output. Blue arrows show the flow. Plant the same specimen in adjacent hexes to see the effect as one form matures.
+- After twelve seconds in red, a form releases one energy pulse and gets a chance to seed an empty neighboring hex. Its spread trait sets the chance. Offspring inherit small mutations, and the parent stays available to collect.
 - Growing forms in the same hex draw from a shared energy budget. High metabolism increases demand, so crowded hexes with little energy grow more slowly. The cell inspector shows active energy links and competition.
 - Motes favor similar hues when choosing where to move and give closer matches a larger growth boost. A visiting mote picks up dormancy from the closest hue match if it does not already carry the trait. A pale tail marks a mote that can pass dormancy to a new colony.
 

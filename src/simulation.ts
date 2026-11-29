@@ -7,6 +7,7 @@ export const MAX_THINGS_PER_CELL = 3;
 export const MAX_MOTES = 360;
 export const SPECIMEN_LIMIT = 12;
 export const ENERGY_PHASE_TICKS = 64;
+export const MATURE_PULSE_TICKS = 48;
 const MAX_IMPRINTS_PER_CELL = 6;
 const MAX_WORLD_THINGS = 720;
 const MATURE_OUTPUT = 0.01;
@@ -55,6 +56,7 @@ export interface Thing {
   phase: ThingPhase;
   waitedTicks: number;
   progressTicks: number;
+  readySinceTick?: number;
 }
 
 export interface Imprint {
@@ -599,6 +601,7 @@ export class Simulation {
         phase: "waiting",
         waitedTicks: 0,
         progressTicks: 0,
+        readySinceTick: undefined,
       });
       seeded += 1;
     }
@@ -785,7 +788,7 @@ export class Simulation {
     this.diffuseEnergy();
     this.tickGenerators();
     this.distributeMatureEnergy();
-    this.tickThings();
+    const duePulses = this.tickThings();
     this.tickMotes();
 
     for (const key of this.selectedKeys) {
@@ -793,6 +796,7 @@ export class Simulation {
       const readyThing = cell?.things.find(({ phase }) => phase === "ready");
       if (cell && readyThing) this.pickThing(cell, readyThing);
     }
+    if (duePulses.length > 0) this.pulseMatureForms(duePulses);
   }
 
   private diffuseEnergy(): void {
@@ -852,14 +856,21 @@ export class Simulation {
     }
   }
 
-  private tickThings(): void {
+  private tickThings(): { cell: SimulationCell; thing: Thing }[] {
+    const duePulses: { cell: SimulationCell; thing: Thing }[] = [];
     for (const cell of this.cells.values()) {
       if (cell.things.length === 0) continue;
       const energy = cell.energy;
       const demand = growthDemand(cell);
       const coverage = growthCoverage(energy, demand);
       for (const thing of cell.things) {
-        if (thing.phase === "ready") continue;
+        if (thing.phase === "ready") {
+          thing.readySinceTick ??= this.ticks;
+          if (this.ticks - thing.readySinceTick === MATURE_PULSE_TICKS) {
+            duePulses.push({ cell, thing });
+          }
+          continue;
+        }
         if (thing.phase === "waiting") {
           thing.waitedTicks += 1;
           if (thing.waitedTicks >= thing.waitTicks) thing.phase = "growing";
@@ -874,9 +885,29 @@ export class Simulation {
         if (thing.progressTicks >= thing.growthTicks) {
           thing.progressTicks = thing.growthTicks;
           thing.phase = "ready";
+          thing.readySinceTick = this.ticks;
         }
       }
       cell.energy = clamp(energy - demand * coverage);
+    }
+    return duePulses;
+  }
+
+  private pulseMatureForms(forms: readonly { cell: SimulationCell; thing: Thing }[]): void {
+    let totalThings = this.thingCount;
+    for (const { cell, thing } of forms) {
+      // A form collected on the same tick has already been replaced.
+      if (!cell.things.includes(thing)) continue;
+      cell.energy = clamp(cell.energy + 0.12);
+      cell.resonance = 1;
+      if (totalThings >= MAX_WORLD_THINGS || this.random() >= thing.genome.spread) continue;
+      const target = this.spreadToNeighbor(cell, thing);
+      if (!target) continue;
+      target.resonance = Math.max(target.resonance, 0.65);
+      totalThings += 1;
+      this.log(
+        `Generation ${thing.generation + 1} sprouted at ${target.column + 1}.${target.row + 1}.`,
+      );
     }
   }
 
@@ -1004,17 +1035,23 @@ export class Simulation {
     this.log(`Picked generation ${thing.generation + 1} at ${cell.column + 1}.${cell.row + 1}.`);
 
     if (shouldSpread) {
-      const openNeighbors = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
-        (candidate): candidate is SimulationCell =>
-          Boolean(candidate?.buildable && candidate.things.length === 0),
-      );
-      const target = openNeighbors[Math.floor(this.random() * openNeighbors.length)];
-      if (target && this.addThing(target, thing.generation + 1, parent)) {
+      const target = this.spreadToNeighbor(cell, parent);
+      if (target) {
         this.log(
           `Generation ${thing.generation + 1} echoed into ${target.column + 1}.${target.row + 1}.`,
         );
       }
     }
+  }
+
+  private spreadToNeighbor(cell: SimulationCell, parent: Thing): SimulationCell | undefined {
+    const openNeighbors = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
+      (candidate): candidate is SimulationCell =>
+        Boolean(candidate?.buildable && candidate.things.length === 0),
+    );
+    const target = openNeighbors[Math.floor(this.random() * openNeighbors.length)];
+    if (target && this.addThing(target, parent.generation + 1, parent)) return target;
+    return undefined;
   }
 
   private addThing(
