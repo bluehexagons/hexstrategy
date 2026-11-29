@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hexDistance, neighbors } from "./hex";
-import { WEATHER_PATCH_SIZE, weatherLabel } from "./weather";
+import { WEATHER_PATCH_SIZE, sunlightPercent, weatherLabel } from "./weather";
 import {
   MAP_COLUMNS,
   MAP_ROWS,
@@ -376,6 +376,26 @@ describe("saved worlds", () => {
     expect(loaded.advance(TICK_MS)).toBe(1);
   });
 
+  it("recovers damaged cloud fields without resetting the rest of the weather", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    world.advance(35 * TICK_MS);
+    const snapshot = world.snapshot();
+    const startingWeather = Simulation.restore({ ...snapshot, weather: undefined }).weather;
+    const broken = snapshot.weather![0]!;
+    broken.vapor = Number.NaN;
+    broken.charge = 2;
+    broken.rain = -0.02;
+    broken.collected = Number.POSITIVE_INFINITY;
+
+    const loaded = Simulation.restore(snapshot);
+    expect(loaded.weather.patches[0]).toEqual(startingWeather.patches[0]);
+    expect(loaded.weather.patches[1]).toEqual(world.weather.patches[1]);
+    loaded.advance(TICK_MS);
+    expect([...loaded.cells.values()].every(({ hydration }) => Number.isFinite(hydration))).toBe(
+      true,
+    );
+  });
+
   it("keeps a saved paused clock paused", () => {
     const original = new Simulation(undefined, true, 55);
     original.setPaused(true);
@@ -388,6 +408,12 @@ describe("saved worlds", () => {
 });
 
 describe("weather", () => {
+  it("uses a zero-percent sunlight reading only for complete shade", () => {
+    expect(sunlightPercent(0)).toBe(0);
+    expect(sunlightPercent(0.0001)).toBe(1);
+    expect(sunlightPercent(0.49)).toBe(49);
+  });
+
   it("moves regional cloud cover and produces heat, full shade, and rain together", () => {
     const world = new Simulation(undefined, false, 91_117);
     const starting = world.weather.patches.map(({ cover }) => cover);
@@ -468,6 +494,20 @@ describe("weather", () => {
 });
 
 describe("evolving ecology", () => {
+  it("returns stored water to the ground when a form is cleared", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    cell.hydration = 0.7;
+    const form = readyForm(world, cell, { temperament: 0.35 });
+    form.storedHydration = 0.15;
+
+    expect(world.clearCells([cell.key])).toBe(1);
+    expect(cell.hydration).toBeCloseTo(0.85);
+    expect(cell.things).toHaveLength(0);
+    expect(world.clearCells([cell.key])).toBe(0);
+    expect(cell.hydration).toBeCloseTo(0.85);
+  });
+
   it("varies the pulse and first action timers with inherited traits and random rolls", () => {
     const fast = { dormancy: 0.75, growthRate: 1.3, spread: 0.4 };
     const slow = { dormancy: 1.35, growthRate: 0.7, spread: 0.16 };

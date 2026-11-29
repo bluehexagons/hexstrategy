@@ -12,7 +12,7 @@ import {
 } from "./simulation";
 import { setupMenus } from "./menus";
 import type { SavedGame } from "./saves";
-import { weatherLabel } from "./weather";
+import { sunlightPercent, weatherLabel } from "./weather";
 
 function element<T extends HTMLElement>(id: string, type: { new (): T }): T {
   const found = document.getElementById(id);
@@ -143,7 +143,7 @@ function describeCell(cell: SimulationCell): string {
       : `${plural(waiting, "waiting form")}, ${plural(growing, "growing form")}, ${plural(ready, "ready form")}`;
   const source = cell.generator ? " Energy source." : "";
   const weather = simulation.weather.at(cell);
-  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius.${source}`;
+  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${source}`;
 }
 
 function cursorStartingKey(): string {
@@ -289,7 +289,7 @@ function selectionMarkup(): string {
       <span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>
     </div>
     ${resourceMarkup}
-    <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${Math.round(weather.sunlight * 100)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water</p>
+    <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${sunlightPercent(weather.sunlight)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water</p>
     ${things ? `<ul class="selection-forms" aria-label="Forms">${singleCell.things.map(formMarkup).join("")}</ul>` : ""}
     ${hint ? `<p>${hint}</p>` : ""}
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}

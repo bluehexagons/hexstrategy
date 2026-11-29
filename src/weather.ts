@@ -4,6 +4,7 @@ import { clamp, valueNoise } from "./noise";
 export const WEATHER_PATCH_SIZE = 4;
 const WIND_SPEED = 0.04; // Fraction of a patch carried east each tick.
 const RAIN_THRESHOLD = 0.00045;
+const MAX_RAIN = 0.021;
 
 export interface CloudState {
   vapor: number;
@@ -24,6 +25,14 @@ function cloudCover(front: number, vapor: number): number {
 
 function skylight(cover: number): number {
   return clamp((0.87 - cover) / 0.55);
+}
+
+function isInRange(value: unknown, maximum = 1): value is number {
+  return typeof value === "number" && value >= 0 && value <= maximum;
+}
+
+export function sunlightPercent(sunlight: number): number {
+  return sunlight === 0 ? 0 : Math.max(1, Math.round(sunlight * 100));
 }
 
 export function weatherLabel({ rain, sunlight, temperature }: WeatherPatch): string {
@@ -99,10 +108,12 @@ export class Weather {
       const column = index % this.columns;
       const row = Math.floor(index / this.columns);
       const front = this.front(column, row, tick);
-      patch.vapor = saved?.vapor ?? this.incomingVapor(front);
-      patch.charge = saved?.charge ?? this.incomingCharge(column, row, tick);
-      patch.rain = saved?.rain ?? 0;
-      patch.collected = saved?.collected ?? 0;
+      patch.vapor = isInRange(saved?.vapor) ? saved.vapor : this.incomingVapor(front);
+      patch.charge = isInRange(saved?.charge)
+        ? saved.charge
+        : this.incomingCharge(column, row, tick);
+      patch.rain = isInRange(saved?.rain, MAX_RAIN) ? saved.rain : 0;
+      patch.collected = isInRange(saved?.collected) ? saved.collected : 0;
       this.updateLight(patch, front);
     }
   }
@@ -129,7 +140,7 @@ export class Weather {
         const energyTarget = 0.24 + warmth * 0.31 + front * 0.43 + Math.min(vapor, 1) * 0.13;
         const charge = carriedCharge + (energyTarget - carriedCharge) * 0.05;
         const rainfall =
-          0.021 *
+          MAX_RAIN *
           clamp((vapor - 0.49) / 0.32) *
           clamp((charge - 0.48) / 0.17) *
           clamp((cover - 0.55) / 0.28);

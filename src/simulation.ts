@@ -670,6 +670,11 @@ export class Simulation {
     for (const key of new Set(keys)) {
       const cell = this.cellAt(key);
       if (!cell || (cell.things.length === 0 && cell.imprints.length === 0)) continue;
+      const releasedWater = cell.things.reduce(
+        (total, thing) => total + (thing.storedHydration ?? 0),
+        0,
+      );
+      cell.hydration = clamp(cell.hydration + releasedWater);
       cell.things.length = 0;
       cell.imprints.length = 0;
       this.selectedKeys.delete(key);

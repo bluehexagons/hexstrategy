@@ -612,9 +612,11 @@ export class BoardRenderer {
     for (const [index, { sunlight, rain }] of patches.entries()) {
       const offset = index * 4;
       const sunny = sunlight > 0.62;
-      pixels.data[offset] = sunny ? 244 : rain ? 44 : 8;
-      pixels.data[offset + 1] = sunny ? 158 : rain ? 99 : 15;
-      pixels.data[offset + 2] = sunny ? 74 : rain ? 141 : 37;
+      // Heavily shaded rain remains darker than rain under thinner clouds.
+      const rainLight = rain > 0 ? Math.min(1, sunlight / 0.38) : 0;
+      pixels.data[offset] = sunny ? 244 : 8 + rainLight * 36;
+      pixels.data[offset + 1] = sunny ? 158 : 15 + (rain > 0 ? 10 + rainLight * 74 : 0);
+      pixels.data[offset + 2] = sunny ? 74 : 37 + (rain > 0 ? 16 + rainLight * 88 : 0);
       pixels.data[offset + 3] = sunny
         ? ((sunlight - 0.62) / 0.38) * 102
         : Math.max(rain ? 106 : 0, ((0.62 - sunlight) / 0.62) * 176);
