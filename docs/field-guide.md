@@ -7,11 +7,13 @@
 **Seed** adds a form. **Pulse** adds energy to the selected cell and its neighbors. Pulsing a source
 also releases a mote. **Clear** removes forms, eggs, and imprints from the selected cell.
 
-The game collects up to one red form per selected hex on each world tick. Its successor inherits
-a mutated genome and shape. **Menu → Specimens** keeps the latest 12 collected forms. Choose one,
-select some cells, and use **Plant** to grow copies. **Compare** shows that specimen’s living lineage
-by habitat, with form count, highest generation, and mean dormancy. **Locate** centers the view on
-a relative.
+When a selected hex contains a red form, the next world tick collects one form and deselects the
+hex. Collection leaves an imprint and a successor with a mutated genome and shape.
+
+**Menu → Specimens** keeps the latest 12 collected forms. Choose a specimen, select the cells where
+you want copies, and use **Plant**. To cancel before planting, use the **×** beside the specimen
+number. **Compare** shows that specimen’s living lineage by habitat, with form count, highest
+generation, and mean dormancy. **Locate** centers the view on a relative.
 
 The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Use
 **Deselect cells** to leave selected cells alone. Void cells cannot support forms.
@@ -34,7 +36,8 @@ the arrow keys pan and Enter recenters. On compact screens, **Map** opens the ov
 Use **Hydration** (H) to see soil moisture from dry brown to wet blue, or **Weather** (W) to see
 current conditions. The finder can locate objects, pools, rain, dense cloud, and extreme heat.
 A result opens the inspector without selecting the hex. Use **Next match** to keep looking or
-**Select hex** to use cell actions there. **Find ready** jumps to a ready form.
+**Select hex** to use cell actions there. **Stop viewing** returns the inspector to your selection.
+**Find ready** jumps to a ready form. Select its hex when you’re ready to collect it.
 
 ## Habitats and forms
 
@@ -92,3 +95,5 @@ The game autosaves every 30 seconds during play and when you choose **Save and r
 It also tries to autosave when you switch tabs or put the browser in the background. The world clock
 stops while the tab is hidden. If another tab updated the autosave, save to a manual slot to keep
 your current world. Saves belong to the browser profile and site address where you created them.
+Open the same profile and address to find your saves. Clearing that site’s browser data removes
+them.

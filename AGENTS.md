@@ -6,8 +6,9 @@ commands, CI, and the Basaltwater LAN preview procedure.
 
 ## Project constraints
 
-- Keep simulation rules independent of browser APIs and rendering. Use seeded fixtures and
-  controlled weather for behavior checks. Read the [tick and save contracts](docs/architecture.md)
+- Keep simulation rules independent of browser APIs and rendering. Use seeded fixtures for
+  simulation checks and fix the weather when isolating its effects. Read the
+  [tick and save contracts](docs/architecture.md)
   before changing update order, random draws, resource accounting, or persisted state.
 - Keep the board fullscreen with camera-based navigation. Preserve mouse, keyboard, and touch
   access when changing controls. Use the [verification scenarios](docs/development.md#verification)

@@ -49,7 +49,12 @@ Use the repo commands for type checking, lint, formatting, tests, and build.
 | `npm test -- src/simulation.test.ts -t "salt crust"` | Run a focused simulation check             |
 | `npm run test:watch`                                 | Rerun tests as files change                |
 | `npm run build`                                      | Type-check and build the site into `dist/` |
-| `npm run format`                                     | Apply the project’s format                 |
+| `npm run format -- path/to/file`                     | Format the files you changed               |
+
+Vitest runs in Node. The [simulation suite](../src/simulation.test.ts) covers ecology and snapshot
+round trips, the [renderer suite](../src/renderer.test.ts) covers camera and picking math, and the
+[hex suite](../src/hex.test.ts) covers coordinates. Check DOM, input, and IndexedDB changes in the
+browser as well.
 
 Choose browser and regression checks by what changed.
 
@@ -62,16 +67,17 @@ Choose browser and regression checks by what changed.
 - **Saves and menus.** Use an isolated browser profile. Check New game, the affected save or load
   flow, and Continue. Use a legacy fixture for a format change and separate tabs for changes to
   save conflict handling.
-- **Performance.** Record the scene or save, browser profile, and workload before measuring. Use
-  the same conditions for before and after runs, check output quality, and report the actual
-  benchmark conditions.
+- **Performance.** Record the starting save, viewport and device pixel ratio, zoom, map layer, and
+  reduced-motion setting before measuring. Replay the same actions over comparable tick ranges.
+  The HUD’s FPS counts board redraws, so use a browser trace to measure frame and tick costs.
 
 ## Build and release
 
 The [GitHub Pages workflow](../.github/workflows/pages.yml) runs tests, lint, formatting checks, and
 the production build on pushes to `main` and when manually run on `main`. It publishes `dist/`
-after the build job passes. Vite uses relative asset URLs so the built site also works under a
-hosting subpath.
+after the build job passes. Run `npm run check`, `npm test`, and `npm run build` before pushing a
+branch or opening a pull request. Vite uses relative asset URLs so the built site also works under
+a hosting subpath.
 
 `dist/`, `node_modules/`, and Vite caches are generated and ignored. The Pages release and the
 Basaltwater LAN preview are different routes with separate browser storage.

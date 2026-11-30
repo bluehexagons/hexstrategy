@@ -20,7 +20,8 @@
 
 The board is a fixed 96 × 64 hex grid. The map seed determines terrain, landmarks, and initial
 conditions. Cell 3.3 in player coordinates is an authored void kept from the original prototype.
-The simulation uses zero-based coordinates and stable cell indices for resource buffers.
+The inspector uses one-based `column.row` labels. Internally that same void has the zero-based key
+`"2,2"`, and resource buffers use stable numeric cell indices.
 
 `Simulation.advance` accumulates time in 250 ms ticks. The browser render loop draws between
 ticks and interpolates some animations. Opening the game menu suspends the loop. The world-clock
@@ -43,7 +44,8 @@ Incoming runoff can soak in or move again on the following tick. Pod drift choos
 per destination before moving pods.
 
 The simulation holds its own seeded random state. Tests can inject a custom random source, and
-such worlds cannot be saved. Changing random draws or tick order can change a seeded replay, so
+such worlds cannot be saved. To replay an existing run, restore its starting snapshot and repeat
+the same actions at the same ticks. Changing random draws or tick order can change the replay, so
 check the affected interactions when changing either.
 
 ## Rendering and input

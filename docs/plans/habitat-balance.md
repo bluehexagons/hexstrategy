@@ -17,18 +17,36 @@ separate design work.
 
 ## Passes
 
-1. Pick reproducible seeded sites or controlled fixtures for a shallow pool, a deep pool, an
-   outcrop, and a salt crust. Use comparable forms or eggs to make the effects easy to isolate.
-2. Follow the sites through a surge and a lull and, where applicable, through rain and drainage.
-   Check whether conditions change the outcome and whether the inspector tells the player why.
-3. Tune one rule or improve one explanation where the playtest finds a concrete gap. Add a focused
-   regression check for rule changes. Repeat the affected comparison and update the field guide
+1. In an isolated browser profile, pause the world and use the overview finder to locate sites
+   with pools, an outcrop, and a salt crust. Record each hex label and pick a nearby comparison
+   hex with similar terrain, resources, and weather. When comparing growth, use **Multi** to plant
+   copies of one specimen at both sites before resuming the clock.
+2. With the clock paused, keep the starting world in a manual slot. Reload that slot between runs.
+   Record the world seed and tick to identify that starting point in the source and weather cycles.
+   **New game** generates a fresh seed. Use controlled test fixtures for conditions you need to set
+   directly, such as pool depth or a rain event at a particular tick.
+3. Observe the sites through a surge and a lull and, where applicable, through rain and drainage.
+   Inspect one hex at a time to see its weather, pool, and forms. Note the tick range, the outcome,
+   and which inspector text helped explain it.
+4. Tune one rule or improve one explanation where the playtest finds a concrete gap. Repeat the
+   affected comparison, add a focused regression check for rule changes, and update the field guide
    if a visible rule changes.
+
+## Automated baseline
+
+The existing [simulation suite](../../src/simulation.test.ts) covers shallow and deep pools,
+rooted water transfer, outcrop shelter, salt stress and dissolution, egg incubation, source phases,
+and replay from a snapshot. The following filter passed nine tests on `d2e9f21`.
+
+```sh
+npm test -- src/simulation.test.ts -t 'shallow pool|neighboring pool|outcrop|salt crust|cycle boundary|same procedural timeline'
+```
 
 ## Verification
 
-- Record the fixture or seed, the control conditions, and the observed outcome for each comparison.
-- Verify at least one player-facing case using the existing Basaltwater LAN preview. Use the finder
-  and inspector where they expose the behavior.
+- For each comparison, record the starting save or fixture, hex labels, tick range, and observed
+  outcome. Keep the actual browser saves outside Git.
+- Verify at least one player-facing case in the existing Basaltwater LAN preview. A player should
+  be able to find both sites and use the inspector to identify the relevant environmental difference.
 - Leave a concise summary of any changes, checks, and remaining tradeoffs here. Follow the
   [development guide](../development.md#verification) for the project checks.
