@@ -771,14 +771,19 @@ export class Simulation {
     let cleared = 0;
     for (const key of new Set(keys)) {
       const cell = this.cellAt(key);
-      if (!cell || (cell.things.length === 0 && cell.imprints.length === 0)) continue;
-      const releasedWater = cell.things.reduce(
-        (total, thing) => total + (thing.storedHydration ?? 0),
-        0,
-      );
-      cell.hydration = clamp(cell.hydration + releasedWater);
+      if (!cell || (!cell.things.length && !cell.imprints.length && !cell.items?.egg)) continue;
+      for (const thing of cell.things) {
+        cell.energy += thing.storedEnergy ?? 0;
+        cell.hydration += thing.storedHydration ?? 0;
+      }
+      cell.energy = clamp(cell.energy);
+      cell.hydration = clamp(cell.hydration);
       cell.things.length = 0;
       cell.imprints.length = 0;
+      if (cell.items?.egg) {
+        delete cell.items.egg;
+        if (Object.keys(cell.items).length === 0) cell.items = undefined;
+      }
       this.selectedKeys.delete(key);
       cleared += 1;
     }
@@ -949,15 +954,16 @@ export class Simulation {
     this.tickGenerators();
     this.distributeMatureEnergy();
     const matureActions = this.tickThings();
-    this.tickWorldItems();
-    this.tickMotes();
+    let totalThings = this.tickWorldItems(this.thingCount);
+    totalThings = this.tickMotes(totalThings);
 
     for (const key of this.selectedKeys) {
       const cell = this.cellAt(key);
       const readyThing = cell?.things.find(({ phase }) => phase === "ready");
-      if (cell && readyThing) this.pickThing(cell, readyThing);
+      if (cell && readyThing)
+        totalThings += this.pickThing(cell, readyThing, totalThings < MAX_WORLD_THINGS);
     }
-    this.runMatureActions(matureActions);
+    this.runMatureActions(matureActions, totalThings);
   }
 
   private balanceResources(): void {
@@ -1033,8 +1039,7 @@ export class Simulation {
     }
   }
 
-  private tickWorldItems(): void {
-    let totalThings: number | undefined;
+  private tickWorldItems(totalThings: number): number {
     for (const cell of this.itemCells) {
       const items = cell.items!;
       const { fruit, egg, pod, husk, saltCrust } = items;
@@ -1059,7 +1064,6 @@ export class Simulation {
         } else if (!eggNeeds(cell, egg)) {
           if (egg.remaining > 0) egg.remaining -= 1;
           if (egg.remaining === 0) {
-            totalThings ??= this.thingCount;
             if (totalThings < MAX_WORLD_THINGS) {
               totalThings += 1;
               cell.energy -= EGG_GROUND_ENERGY;
@@ -1075,6 +1079,7 @@ export class Simulation {
         cell.items = undefined;
       }
     }
+    return totalThings;
   }
 
   private advancePod(cell: SimulationCell, pod: FloatingPod): boolean {
@@ -1196,13 +1201,11 @@ export class Simulation {
     return Math.round(clamp(delay, 12, 38));
   }
 
-  private runMatureActions(actions: readonly MatureAction[]): void {
-    let totalThings: number | undefined;
+  private runMatureActions(actions: readonly MatureAction[], totalThings: number): void {
     for (const { cell, thing, pulse, act } of actions) {
       // A form collected on the same tick has already been replaced.
       if (!cell.things.includes(thing)) continue;
       if (pulse) {
-        totalThings ??= this.thingCount;
         totalThings += this.pulseMatureForm(cell, thing, totalThings < MAX_WORLD_THINGS);
       }
       if (act) {
@@ -1479,8 +1482,7 @@ export class Simulation {
     }
   }
 
-  private tickMotes(): void {
-    let totalThings = this.thingCount;
+  private tickMotes(totalThings: number): number {
     for (let index = this.motes.length - 1; index >= 0; index -= 1) {
       const mote = this.motes[index];
       if (!mote) continue;
@@ -1540,6 +1542,7 @@ export class Simulation {
         }
       }
     }
+    return totalThings;
   }
 
   private chooseMoteDestination(
@@ -1573,9 +1576,9 @@ export class Simulation {
     return best;
   }
 
-  private pickThing(cell: SimulationCell, thing: Thing): void {
+  private pickThing(cell: SimulationCell, thing: Thing, canSpread: boolean): number {
     const thingIndex = cell.things.indexOf(thing);
-    if (thingIndex < 0) return;
+    if (thingIndex < 0) return 0;
 
     cell.imprints.push({
       shape: thing.shape,
@@ -1603,14 +1606,16 @@ export class Simulation {
     this.selectedKeys.delete(cell.key);
     this.log(`Picked generation ${thing.generation + 1} at ${cell.column + 1}.${cell.row + 1}.`);
 
-    if (shouldSpread) {
+    if (canSpread && shouldSpread) {
       const target = this.spreadToNeighbor(cell, parent);
       if (target) {
         this.log(
           `Generation ${thing.generation + 1} echoed into ${target.column + 1}.${target.row + 1}.`,
         );
+        return 1;
       }
     }
+    return 0;
   }
 
   private spreadToNeighbor(cell: SimulationCell, parent: Thing): SimulationCell | undefined {

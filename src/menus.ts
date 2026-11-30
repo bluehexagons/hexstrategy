@@ -1,14 +1,6 @@
 import { BoardRenderer } from "./renderer";
 import type { HexCoordinate } from "./hex";
-import {
-  AUTOSAVE_SLOT,
-  deleteSave,
-  listSaves,
-  loadSave,
-  SAVE_SLOTS,
-  writeAutosave,
-  writeSave,
-} from "./saves";
+import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
 import {
   flightRange,
@@ -100,10 +92,11 @@ export function setupMenus(actions: GameActions): void {
   let comparisonSource: HTMLButtonElement | undefined;
   const autosaveConflictMessage =
     "Autosave changed in another tab. Save to a slot to keep this world.";
+  const slotConflictMessage = "This save slot changed. Review the latest save and try again.";
 
   async function autosave(): Promise<boolean> {
     if (autosaveConflict) return false;
-    const pending = writeAutosave(actions.snapshot(), autosaveSavedAt);
+    const pending = writeSave(AUTOSAVE_SLOT, actions.snapshot(), autosaveSavedAt);
     autosaveWork = pending.then(
       () => undefined,
       () => undefined,
@@ -155,11 +148,11 @@ export function setupMenus(actions: GameActions): void {
     return slotMode === "save" ? "Save game" : "Load game";
   }
 
-  function newestSlot(): Slot | undefined {
+  function newestSave(): SaveSummary | undefined {
     return slots.reduce<SaveSummary | undefined>(
       (newest, slot) => (!newest || slot.savedAt > newest.savedAt ? slot : newest),
       undefined,
-    )?.slot;
+    );
   }
 
   async function updateSaves(): Promise<void> {
@@ -179,25 +172,37 @@ export function setupMenus(actions: GameActions): void {
   }
 
   async function enter(
-    slot?: Slot,
+    target?: SaveSummary,
     expectedAutosave = slots.find((entry) => entry.slot === AUTOSAVE_SLOT)?.savedAt ?? null,
   ): Promise<void> {
     if (busy) return;
     const returnPage = page === "confirm" ? confirmationBack : page;
     busy = true;
-    show("loading", slot === undefined ? "Creating world…" : "Loading world…");
+    show("loading", target ? "Loading world…" : "Creating world…");
     try {
       await nextPaint();
-      const saved = slot === undefined ? undefined : await loadSave(slot);
+      const saved = target ? await loadSave(target.slot, target.savedAt) : undefined;
+      if (target && !saved) {
+        const message = await updateSaves().then(
+          () => slotConflictMessage,
+          () => `${slotConflictMessage} Could not refresh the save list.`,
+        );
+        if (returnPage === "slots") {
+          renderSlots();
+          show("slots", slotTitle(), message);
+        } else home(message);
+        return;
+      }
       actions.start(saved);
-      autosaveSavedAt = slot === AUTOSAVE_SLOT && saved ? saved.savedAt : expectedAutosave;
+      autosaveSavedAt = target?.slot === AUTOSAVE_SLOT && saved ? saved.savedAt : expectedAutosave;
       autosaveConflict = false;
       resume();
     } catch {
-      const message =
-        slot === undefined ? "Could not create a world." : "Could not load this save.";
-      if (returnPage === "slots") show("slots", slotTitle(), message);
-      else home(message);
+      const message = target ? "Could not load this save." : "Could not create a world.";
+      if (returnPage === "slots") {
+        await updateSaves().then(renderSlots, () => undefined);
+        show("slots", slotTitle(), message);
+      } else home(message);
     } finally {
       busy = false;
     }
@@ -205,63 +210,68 @@ export function setupMenus(actions: GameActions): void {
 
   async function changeSlot(
     slot: Slot,
-    operation: "create" | "overwrite" | "delete",
+    operation:
+      | { type: "save"; expectedSavedAt: number | null }
+      | { type: "delete"; expectedSavedAt: number },
   ): Promise<void> {
     if (busy) return;
     busy = true;
-    const remove = operation === "delete";
+    const remove = operation.type === "delete";
     slotsElement.inert = true;
     show("slots", slotTitle(), remove ? "Deleting save…" : "Saving world…");
+    let message: string;
     try {
-      if (remove) {
-        await deleteSave(slot);
-        if (slot === AUTOSAVE_SLOT && root === "pause") {
-          autosaveSavedAt = null;
-          autosaveConflict = false;
-        }
-      } else await writeSave(slot, actions.snapshot(), operation === "overwrite");
-      await updateSaves();
-      renderSlots();
-      status.textContent = remove
-        ? `${slot === AUTOSAVE_SLOT ? "Autosave" : `Save ${slot}`} deleted.`
-        : `Saved to slot ${slot}.`;
+      const changed = remove
+        ? await deleteSave(slot, operation.expectedSavedAt)
+        : (await writeSave(slot, actions.snapshot(), operation.expectedSavedAt)) !== undefined;
+      if (changed && remove && slot === AUTOSAVE_SLOT && root === "pause") {
+        autosaveSavedAt = null;
+        autosaveConflict = false;
+      }
+      message = !changed
+        ? slotConflictMessage
+        : remove
+          ? `${slot === AUTOSAVE_SLOT ? "Autosave" : `Save ${slot}`} deleted.`
+          : `Saved to slot ${slot}.`;
     } catch {
-      const message = remove ? "Could not delete this save." : "Could not save this world.";
-      await updateSaves().then(renderSlots, () => undefined);
-      status.textContent = message;
-    } finally {
-      slotsElement.inert = false;
-      busy = false;
-      slotsElement.querySelector<HTMLButtonElement>(`[data-slot="${slot}"]:enabled`)?.focus();
+      message = remove ? "Could not delete this save." : "Could not save this world.";
     }
+    await updateSaves().then(renderSlots, () => {
+      message += " Could not refresh the save list.";
+    });
+    status.textContent = message;
+    slotsElement.inert = false;
+    busy = false;
+    slotsElement.querySelector<HTMLButtonElement>(`[data-slot="${slot}"]:enabled`)?.focus();
   }
 
-  function chooseSlot(slot: Slot, occupied: boolean): void {
+  function chooseSlot(slot: Slot, saved: SaveSummary | undefined): void {
     if (busy) return;
     if (slotMode === "save") {
-      if (occupied) {
+      if (saved) {
         confirm(
           `Overwrite slot ${slot}?`,
           `This replaces the saved world in this slot.`,
           "Overwrite",
           () => {
-            void changeSlot(slot, "overwrite");
+            void changeSlot(slot, { type: "save", expectedSavedAt: saved.savedAt });
           },
         );
-      } else void changeSlot(slot, "create");
+      } else void changeSlot(slot, { type: "save", expectedSavedAt: null });
       return;
     }
 
+    if (!saved) return;
     if (root === "pause") {
       confirm(
         "Load this save?",
         "Unsaved changes to the current world will be lost.",
         "Load game",
         () => {
-          void enter(slot);
+          void enter(saved);
         },
       );
-    } else void enter(slot);
+    } else void enter(saved);
   }
 
   function renderSlots(): void {
@@ -290,7 +300,7 @@ export function setupMenus(actions: GameActions): void {
         date.textContent = savedDate.format(saved.savedAt);
         select.append(date);
       }
-      select.addEventListener("click", () => chooseSlot(slot, Boolean(saved)));
+      select.addEventListener("click", () => chooseSlot(slot, saved));
       row.append(select);
       if (saved && slotMode === "load") {
         const remove = document.createElement("button");
@@ -303,7 +313,7 @@ export function setupMenus(actions: GameActions): void {
         );
         remove.addEventListener("click", () => {
           confirm("Delete save?", `${slotLabel} will be permanently deleted.`, "Delete", () => {
-            void changeSlot(slot, "delete");
+            void changeSlot(slot, { type: "delete", expectedSavedAt: saved.savedAt });
           });
         });
         row.append(remove);
@@ -489,8 +499,8 @@ export function setupMenus(actions: GameActions): void {
     }
     if (page !== "title") return;
     if (mode === "continue") {
-      const slot = newestSlot();
-      if (slot !== undefined) void enter(slot);
+      const save = newestSave();
+      if (save) void enter(save);
       else status.textContent = "No saves are available.";
       return;
     }

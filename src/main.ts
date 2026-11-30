@@ -448,6 +448,7 @@ function syncInterface(): void {
     armSpecimen();
   }
   syncSelection();
+  if (cellHint.classList.contains("visible")) refreshCellHint();
   overviewDirty = true;
 }
 
@@ -535,7 +536,9 @@ function runClearAction(): void {
   const cleared = simulation.clearCells(keys);
   if (cleared > 0) renderer.invalidateWorld();
   syncInterface();
-  showToast(cleared > 0 ? `Cleared ${plural(cleared, "cell")}.` : "No forms or imprints to clear.");
+  showToast(
+    cleared > 0 ? `Cleared ${plural(cleared, "cell")}.` : "No forms, eggs, or imprints to clear.",
+  );
 }
 
 function runPulseAction(): void {
@@ -626,7 +629,13 @@ function updateHover(point: Point): void {
   boardDirty ||= hoveredKey !== nextKey;
   hoveredKey = nextKey;
   canvas.classList.toggle("interactive", hoveredKey !== null && !spacePressed);
+  refreshCellHint();
+  if (boardDirty) queueFrame();
+}
+
+function refreshCellHint(): void {
   const cell = hoveredKey ? simulation.cellAt(hoveredKey) : undefined;
+  let text = "";
   if (cell) {
     const details = [`Cell ${cell.column + 1}.${cell.row + 1}`, cell.terrain];
     if (cell.things.some(({ phase }) => phase === "ready")) details.push("ready");
@@ -636,12 +645,10 @@ function updateHover(point: Point): void {
     if (cell.cachedEnergy > 0) details.push("Energy cache");
     details.push(...itemNames(cell));
     if (cell.buildable && details.length === 2) details.push("empty");
-    cellHint.textContent = details.join(" · ");
-  } else {
-    cellHint.textContent = "";
+    text = details.join(" · ");
   }
+  if (cellHint.textContent !== text) cellHint.textContent = text;
   cellHint.classList.toggle("visible", Boolean(cell));
-  if (boardDirty) queueFrame();
 }
 
 function capturePointer(pointerId: number): void {

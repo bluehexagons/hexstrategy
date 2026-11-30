@@ -65,9 +65,13 @@ export async function listSaves(): Promise<SaveSummary[]> {
   }));
 }
 
-export async function loadSave(slot: Slot): Promise<SavedGame & Pick<SaveSummary, "savedAt">> {
+export async function loadSave(
+  slot: Slot,
+  expectedSavedAt: number,
+): Promise<(SavedGame & Pick<SaveSummary, "savedAt">) | undefined> {
   const record: SaveRecord | undefined = await accessSaves("readonly", (store) => store.get(slot));
-  if (record?.version !== 1) throw new Error("Save is missing or uses an unsupported format");
+  if (!record || record.savedAt !== expectedSavedAt) return undefined;
+  if (record.version !== 1) throw new Error("Save uses an unsupported format");
   const { camera, simulation } = record;
   if (
     !Number.isFinite(camera.center.x) ||
@@ -80,33 +84,44 @@ export async function loadSave(slot: Slot): Promise<SavedGame & Pick<SaveSummary
   return { camera, simulation, savedAt: record.savedAt };
 }
 
-export async function writeSave(slot: Slot, game: SavedGame, overwrite: boolean): Promise<void> {
-  const record: SaveRecord = { ...game, version: 1, slot, savedAt: Date.now() };
-  await accessSaves("readwrite", (store) => (overwrite ? store.put(record) : store.add(record)));
-}
-
-export async function writeAutosave(
-  game: SavedGame,
+function changeSave<T>(
+  slot: Slot,
   expectedSavedAt: number | null,
-): Promise<number | undefined> {
+  change: (store: IDBObjectStore) => T,
+): Promise<T | undefined> {
   return accessSaves("readwrite", (store) => {
-    // Check and replace the autosave within the same transaction.
-    const read: IDBRequest<SaveRecord | undefined> = store.get(AUTOSAVE_SLOT);
-    let savedAt: number | undefined;
+    // Keep the version check in the transaction that writes or deletes the slot.
+    const read: IDBRequest<SaveRecord | undefined> = store.get(slot);
+    let result: T | undefined;
     read.addEventListener("success", () => {
       if ((read.result?.savedAt ?? null) !== expectedSavedAt) return;
-      savedAt = Math.max(Date.now(), (expectedSavedAt ?? 0) + 1);
-      const record: SaveRecord = { ...game, version: 1, slot: AUTOSAVE_SLOT, savedAt };
-      store.put(record);
+      result = change(store);
     });
     return {
       get result() {
-        return savedAt;
+        return result;
       },
     };
   });
 }
 
-export async function deleteSave(slot: Slot): Promise<void> {
-  await accessSaves("readwrite", (store) => store.delete(slot));
+export function writeSave(
+  slot: Slot,
+  game: SavedGame,
+  expectedSavedAt: number | null,
+): Promise<number | undefined> {
+  return changeSave(slot, expectedSavedAt, (store) => {
+    const savedAt = Math.max(Date.now(), (expectedSavedAt ?? 0) + 1);
+    const record: SaveRecord = { ...game, version: 1, slot, savedAt };
+    store.put(record);
+    return savedAt;
+  });
+}
+
+export async function deleteSave(slot: Slot, expectedSavedAt: number): Promise<boolean> {
+  const deleted = await changeSave(slot, expectedSavedAt, (store) => {
+    store.delete(slot);
+    return true;
+  });
+  return deleted === true;
 }

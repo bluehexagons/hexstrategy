@@ -11,7 +11,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - The game updates the autosave every 30 seconds during play and when you choose **Save and return to title**. It also tries to save when you switch tabs or put the browser in the background. The world clock stops while the tab is hidden. If another tab has updated the autosave, use **Save game** to keep the current world in a slot.
 - When an armed shape turns red, it is collected on the next tick. Its successor inherits a mutated genome and shape. The **Specimens** menu keeps the latest 12 collected forms. Choose one, select cells, and use **Plant** to grow copies of the same form in different habitats.
 - Choose **Compare** beside a specimen to see its living lineage by habitat, including form count, highest generation, and mean dormancy. **Locate** centers the camera on a relative in that habitat.
-- Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms and imprints. Pulsing a source also releases a mote.
+- Select any hex, including an empty cell or a source. Use **Seed** to add a form, **Pulse** to add energy to that cell and its neighbors, and **Clear** to remove forms, eggs, and imprints. Pulsing a source also releases a mote.
 - Open the selection inspector and choose **Deselect cells** to leave selected cells as they are.
 - Open the inspector to see a cell’s energy and hydration, plus each form’s stage, behavior, and pulse timer. Use **Find ready** beside the world stats to visit ready forms and choose which to collect.
 - The overview map jumps directly to distant parts of the world. On compact screens, open it with **Map** beside the zoom controls.

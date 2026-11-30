@@ -323,6 +323,25 @@ describe("Simulation", () => {
     expect(simulation.motes.length).toBe(1);
   });
 
+  it("collects every selected ready form and stops echoing at the population limit", () => {
+    const world = new Simulation(() => 0, false, 91_117);
+    const first = world.cellAt("20,20")!;
+    const second = world.cellAt("21,20")!;
+    const filler = buildableCells(world, 717);
+    world.seedCells(filler.map(({ key }) => key));
+    for (const cell of [first, second]) {
+      readyForm(world, cell, { spread: 0.58 });
+      world.selectCell(cell.key, "add");
+    }
+    expect(world.thingCount).toBe(719);
+
+    world.advance(TICK_MS);
+    expect(world.samples).toBe(2);
+    expect(world.thingCount).toBe(720);
+    expect(first.things[0]!.generation).toBe(2);
+    expect(second.things[0]!.generation).toBe(2);
+  });
+
   it("supports additive and toggle selection plus batch clearing", () => {
     const simulation = new Simulation(() => 0.5, false, 101);
     const [first, second] = buildableCells(simulation, 2);
@@ -530,6 +549,27 @@ describe("saved worlds", () => {
 });
 
 describe("world items", () => {
+  it("clears an egg-only hex and preserves unrelated items when clearing", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    world.seedCells([cell.key]);
+    const offspring = cell.things.pop()!;
+    const egg = { offspring, incubationTicks: 20, remaining: 1, expiresAt: 50 };
+    cell.items = { egg };
+    world.selectCell(cell.key);
+    expect(world.clearCells([cell.key])).toBe(1);
+    expect(cell.items).toBeUndefined();
+    expect(world.selectedKeys.size).toBe(0);
+    expect(world.clearCells([cell.key])).toBe(0);
+
+    const fruit = { energy: 0.08, hydration: 0.04, expiresAt: 32 };
+    cell.items = { egg, fruit };
+    expect(world.clearCells([cell.key])).toBe(1);
+    expect(cell.items).toEqual({ fruit });
+    world.advance(TICK_MS);
+    expect(cell.things).toHaveLength(0);
+  });
+
   it("spends soil resources to grow fruit and returns some when it decays", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
@@ -829,15 +869,18 @@ describe("weather", () => {
 });
 
 describe("evolving ecology", () => {
-  it("returns stored water to the ground when a form is cleared", () => {
+  it("returns stored energy and water to the ground when a form is cleared", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
     cell.hydration = 0.7;
+    cell.energy = 0.6;
     const form = readyForm(world, cell, { temperament: 0.35 });
     form.storedHydration = 0.15;
+    form.storedEnergy = 0.3;
 
     expect(world.clearCells([cell.key])).toBe(1);
     expect(cell.hydration).toBeCloseTo(0.85);
+    expect(cell.energy).toBeCloseTo(0.9);
     expect(cell.things).toHaveLength(0);
     expect(world.clearCells([cell.key])).toBe(0);
     expect(cell.hydration).toBeCloseTo(0.85);
