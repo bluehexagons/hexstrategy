@@ -947,6 +947,62 @@ describe("world items", () => {
     },
   );
 
+  it.each([false, true])(
+    "resolves competing pod drifts by flow regardless of map order (reversed %s)",
+    (reverse) => {
+      const world = new Simulation(undefined, false, 91_117);
+      const upstream = { ...world.cellAt("20,20")!, terrain: "ridge" as const, elevation: 0.78 };
+      const slope = { ...world.cellAt("21,20")!, terrain: "field" as const, elevation: 0.65 };
+      const basin = { ...world.cellAt("22,20")!, terrain: "basin" as const, elevation: 0.54 };
+      const tributary = { ...world.cellAt("20,19")!, terrain: "ridge" as const, elevation: 0.78 };
+      const cells = [upstream, slope, basin, tributary];
+      world.cells.clear();
+      for (const cell of reverse ? cells.toReversed() : cells) {
+        expect(cell.buildable).toBe(true);
+        world.cells.set(cell.key, cell);
+        cell.hydration = 0.6;
+      }
+      fixWeather(world, { sunlight: 0, vapor: 1 });
+      const pod = { dormancy: 1, expiresAt: 50, nextDriftTick: 1 };
+      upstream.surfaceWater = 0.07;
+      slope.surfaceWater = 0.14;
+      tributary.surfaceWater = 0.22;
+      upstream.items = { pod: { ...pod, hue: 170 } };
+      slope.items = { pod: { ...pod, hue: 180 } };
+      tributary.items = { pod: { ...pod, hue: 190 } };
+
+      world.advance(TICK_MS);
+
+      expect(upstream.items.pod?.hue).toBe(170);
+      expect(tributary.items.pod?.hue).toBe(190);
+      expect(slope.items).toBeUndefined();
+      expect(basin.items?.pod?.hue).toBe(180);
+
+      world.advance(TICK_MS);
+
+      expect(upstream.items.pod?.hue).toBe(170);
+      expect(tributary.items).toBeUndefined();
+      expect(slope.items.pod?.hue).toBe(190);
+      expect(basin.items?.pod?.hue).toBe(180);
+    },
+  );
+
+  it("lets a pod release water into a pool when it opens in a saturated basin", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const basin = { ...world.cellAt("22,20")!, terrain: "basin" as const, hydration: 1 };
+    world.cells.clear();
+    world.cells.set(basin.key, basin);
+    fixWeather(world, { sunlight: 0, vapor: 1 });
+    basin.items = { pod: { hue: 180, dormancy: 1, expiresAt: 50, nextDriftTick: 1 } };
+
+    world.advance(TICK_MS);
+
+    expect(basin.items).toBeUndefined();
+    expect(world.motes).toHaveLength(1);
+    expect(basin.hydration).toBe(1);
+    expect(basin.surfaceWater).toBeGreaterThan(0);
+  });
+
   it("preserves soil water under a pulse husk and converts the husk to litter at expiry", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
@@ -1358,6 +1414,26 @@ describe("evolving ecology", () => {
     expect(cell.hydration).toBeCloseTo(0.85);
   });
 
+  it("adds water from cleared forms to a pool up to its capacity", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    const other = world.cellAt("21,20")!;
+    for (const [site, pool] of [
+      [cell, 0.03],
+      [other, 0.23],
+    ] as const) {
+      site.hydration = 0.98;
+      site.surfaceWater = pool;
+      readyForm(world, site, { temperament: 0.35 }).storedHydration = 0.1;
+    }
+
+    expect(world.clearCells([cell.key, other.key])).toBe(2);
+    expect(cell.hydration).toBe(1);
+    expect(cell.surfaceWater).toBeCloseTo(0.11);
+    expect(other.hydration).toBe(1);
+    expect(other.surfaceWater).toBe(MAX_SURFACE_WATER);
+  });
+
   it("varies the pulse, first action, and lifespan with inherited traits and random rolls", () => {
     const fast = { dormancy: 0.75, growthRate: 1.3, spread: 0.4 };
     const slow = { dormancy: 1.35, growthRate: 0.7, spread: 0.16 };
@@ -1461,6 +1537,28 @@ describe("evolving ecology", () => {
       storedEnergy: undefined,
       storedHydration: undefined,
     });
+  });
+
+  it("deposits the full water reserve of a collected form when soil alone cannot hold it", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    cell.hydration = 1;
+    const form = readyForm(world, cell, { temperament: 0.35, spread: 0 });
+    form.storedHydration = 0.13;
+    form.nextBehaviorTick = 2;
+    const control = Simulation.restore(world.snapshot());
+    for (const map of [world, control]) fixWeather(map, { sunlight: 0, vapor: 1 });
+    world.selectCell(cell.key);
+
+    world.advance(TICK_MS);
+    control.advance(TICK_MS);
+
+    const untouched = control.cellAt(cell.key)!;
+    expect(world.samples).toBe(1);
+    expect(cell.hydration).toBe(1);
+    expect(cell.hydration + cell.surfaceWater).toBeCloseTo(
+      untouched.hydration + untouched.surfaceWater + form.storedHydration,
+    );
   });
 
   it("resumes a saved maturity countdown and starts a fresh countdown for older saves", () => {

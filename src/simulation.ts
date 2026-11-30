@@ -410,6 +410,12 @@ function addLitter(cell: SimulationCell, energy: number, water: number): void {
   litter.water += water;
 }
 
+function returnGroundWater(cell: SimulationCell, amount: number): void {
+  const soilWater = Math.min(amount, 1 - cell.hydration);
+  cell.hydration += soilWater;
+  cell.surfaceWater = Math.min(MAX_SURFACE_WATER, cell.surfaceWater + (amount - soilWater));
+}
+
 function drawWater(cell: SimulationCell, amount: number): void {
   const surface = Math.min(cell.surfaceWater, amount);
   cell.surfaceWater -= surface;
@@ -509,6 +515,10 @@ export class Simulation {
   private readonly runoffTarget = new Int16Array(MAP_COLUMNS * MAP_ROWS);
   private readonly litterTransfers: { target: SimulationCell; energy: number; water: number }[] =
     [];
+  private readonly podDrifts = new Map<
+    SimulationCell,
+    { origin: SimulationCell; pod: FloatingPod }
+  >();
   private readonly itemCells: SimulationCell[] = [];
   private readonly resourceCells: (SimulationCell | undefined)[] = Array.from(
     { length: MAP_COLUMNS * MAP_ROWS },
@@ -957,10 +967,9 @@ export class Simulation {
       if (!cell || (!cell.things.length && !cell.imprints.length && !cell.items?.egg)) continue;
       for (const thing of cell.things) {
         cell.energy += thing.storedEnergy ?? 0;
-        cell.hydration += thing.storedHydration ?? 0;
+        if (thing.storedHydration) returnGroundWater(cell, thing.storedHydration);
       }
       cell.energy = clamp(cell.energy);
-      cell.hydration = clamp(cell.hydration);
       cell.things.length = 0;
       cell.imprints.length = 0;
       if (cell.items?.egg) {
@@ -1256,6 +1265,7 @@ export class Simulation {
 
   private tickWorldItems(totalThings: number): number {
     this.litterTransfers.length = 0;
+    this.podDrifts.clear();
     for (const cell of this.itemCells) {
       const items = cell.items!;
       const { fruit, egg, pod, husk, saltCrust, litter } = items;
@@ -1313,6 +1323,7 @@ export class Simulation {
         cell.items = undefined;
       }
     }
+    this.finishPodDrifts();
     // Transport follows this tick's runoff. Incoming litter starts decaying on the next tick.
     for (const { target, energy, water } of this.litterTransfers) addLitter(target, energy, water);
     return totalThings;
@@ -1342,12 +1353,10 @@ export class Simulation {
       Math.max(litter.water, 0.014) * rate,
       soilRoom + (MAX_SURFACE_WATER - cell.surfaceWater),
     );
-    const soilWater = Math.min(water, soilRoom);
     litter.energy -= energy;
     litter.water -= water;
     cell.energy += energy;
-    cell.hydration += soilWater;
-    cell.surfaceWater += water - soilWater;
+    if (water > 0) returnGroundWater(cell, water);
     return litter.energy === 0 && litter.water === 0;
   }
 
@@ -1376,7 +1385,7 @@ export class Simulation {
     const canOpen = cell.terrain === "basin" && cell.hydration >= 0.49;
     if (canOpen && this.addMote(cell, pod.hue, pod.dormancy)) {
       cell.energy = clamp(cell.energy + POD_ENERGY);
-      cell.hydration = clamp(cell.hydration + POD_WATER);
+      returnGroundWater(cell, POD_WATER);
       return true;
     }
     if (
@@ -1386,10 +1395,28 @@ export class Simulation {
       return false;
     }
     const downhill = this.resourceCells[this.runoffTarget[cell.index]!];
-    if (!downhill || downhill.items?.pod) return false;
-    pod.nextDriftTick = this.ticks + 4;
-    (downhill.items ??= {}).pod = pod;
-    return true;
+    if (!downhill) return false;
+    const rival = this.podDrifts.get(downhill);
+    const flow = this.runoff[cell.index]!;
+    const rivalFlow = rival ? this.runoff[rival.origin.index]! : 0;
+    if (!rival || flow > rivalFlow || (flow === rivalFlow && cell.index < rival.origin.index)) {
+      this.podDrifts.set(downhill, { origin: cell, pod });
+    }
+    return false;
+  }
+
+  private finishPodDrifts(): void {
+    // Opened or expired pods free a slot. A drifting pod frees its slot on the next tick.
+    for (const target of this.podDrifts.keys()) {
+      if (target.items?.pod) this.podDrifts.delete(target);
+    }
+    for (const [target, { origin, pod }] of this.podDrifts) {
+      const items = origin.items!;
+      delete items.pod;
+      if (!WORLD_ITEM_KINDS.some((kind) => items[kind])) origin.items = undefined;
+      pod.nextDriftTick = this.ticks + 4;
+      (target.items ??= {}).pod = pod;
+    }
   }
 
   private tickGenerators(): void {
@@ -1915,7 +1942,7 @@ export class Simulation {
     const parent = { ...thing, lineageNumber: thing.lineageNumber ?? this.samples };
     cell.things[thingIndex] = this.createThing(cell.terrain, thing.generation + 1, parent);
     cell.energy = clamp(cell.energy + 0.16 + (thing.storedEnergy ?? 0));
-    cell.hydration = clamp(cell.hydration + (thing.storedHydration ?? 0));
+    if (thing.storedHydration) returnGroundWater(cell, thing.storedHydration);
     this.addMote(cell, thing.genome.hue, thing.genome.dormancy);
     this.specimens.unshift({
       number: this.samples,
