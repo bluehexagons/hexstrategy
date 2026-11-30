@@ -880,28 +880,16 @@ export class BoardRenderer {
 
     // Inset the tint by half a stroke at the hex edge to leave the grid lines clear.
     const radius = terrain.hexSize * 0.98 - terrainLineWidth(terrain.hexSize) / SQRT_THREE;
-    if (this.mapLayer === "hydration") {
-      const bands = HYDRATION_COLORS.map(() => new Path2D());
+    if (this.mapLayer === "hydration" || this.mapLayer === "weather") {
+      // A single hex is cheap to fill. Large compound paths stall canvas rasterization.
+      const hydration = this.mapLayer === "hydration";
       for (const { cell, center } of terrain.tiles) {
         if (!cell.buildable) continue;
-        this.traceHex(bands[hydrationBand(cell.hydration)]!, center, radius);
-      }
-      fillHydration(context, bands);
-    } else if (this.mapLayer === "weather") {
-      const bands = new Map<WeatherCondition, Path2D>();
-      for (const { cell, center } of terrain.tiles) {
-        if (!cell.buildable) continue;
-        const condition = weatherCondition(terrain.world.weather.at(cell));
-        let band = bands.get(condition);
-        if (!band) {
-          band = new Path2D();
-          bands.set(condition, band);
-        }
-        this.traceHex(band, center, radius);
-      }
-      for (const [condition, band] of bands) {
-        context.fillStyle = WEATHER_SWATCHES[condition].color;
-        context.fill(band);
+        this.hexPath(context, center, radius);
+        context.fillStyle = hydration
+          ? HYDRATION_COLORS[hydrationBand(cell.hydration)]!
+          : WEATHER_SWATCHES[weatherCondition(terrain.world.weather.at(cell))].color;
+        context.fill();
       }
     } else {
       for (const { cell, center } of energized) {
@@ -1314,18 +1302,14 @@ export class BoardRenderer {
 
   private hexPath(context: CanvasRenderingContext2D, center: Point, radius: number): void {
     context.beginPath();
-    this.traceHex(context, center, radius);
-  }
-
-  private traceHex(path: CanvasPath, center: Point, radius: number): void {
     for (let index = 0; index < 6; index += 1) {
       const corner = HEX_CORNERS[index]!;
       const x = center.x + radius * corner.x;
       const y = center.y + radius * corner.y;
-      if (index === 0) path.moveTo(x, y);
-      else path.lineTo(x, y);
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
     }
-    path.closePath();
+    context.closePath();
   }
 }
 
