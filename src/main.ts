@@ -15,6 +15,7 @@ import {
 import { setupMenus } from "./menus";
 import type { SavedGame } from "./saves";
 import { sunlightPercent, weatherLabel } from "./weather";
+import { WORLD_ITEM_KINDS, WORLD_ITEM_NAMES } from "./world-items";
 
 function element<T extends HTMLElement>(id: string, type: { new (): T }): T {
   const found = document.getElementById(id);
@@ -149,8 +150,18 @@ function describeCell(cell: SimulationCell): string {
   const source = cell.generator ? " Energy source." : "";
   const landmark = cell.landmark ? ` ${LANDMARK_NAMES[cell.landmark]}.` : "";
   const cache = cell.cachedEnergy > 0 ? " Energy cache." : "";
+  const items = itemNames(cell)
+    .map((name) => ` ${name}.`)
+    .join("");
   const weather = simulation.weather.at(cell);
-  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${source}${landmark}${cache}`;
+  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${source}${landmark}${cache}${items}`;
+}
+
+function itemNames(cell: SimulationCell): string[] {
+  const { items } = cell;
+  return items
+    ? WORLD_ITEM_KINDS.filter((kind) => items[kind]).map((kind) => WORLD_ITEM_NAMES[kind])
+    : [];
 }
 
 function cursorStartingKey(): string {
@@ -182,6 +193,44 @@ function updateCanvasDescription(): void {
 
 function secondsForTicks(ticks: number): number {
   return Math.ceil((ticks * TICK_MS) / 1000);
+}
+
+function objectsMarkup(cell: SimulationCell): string {
+  const { landmark, cachedEnergy, items } = cell;
+  const rows: { name: string; description: string }[] = [];
+  if (landmark) {
+    rows.push({
+      name: LANDMARK_NAMES[landmark],
+      description:
+        landmark === "outcrop"
+          ? "Shields forms from heat and slows evaporation."
+          : "Keeps the ground wetter.",
+    });
+  }
+  if (cachedEnergy > 0) {
+    const percent = Math.round(cachedEnergy * 100);
+    rows.push({
+      name: "Energy cache",
+      description: `${percent ? `${percent}%` : "&lt;1%"} energy left to release into this hex.`,
+    });
+  }
+  if (items) {
+    const notes = {
+      fruit: items.fruit
+        ? `Feeds roaming forms. Decays in ${secondsForTicks(items.fruit.expiresAt - simulation.ticks)}s.`
+        : "",
+      egg: items.egg ? `Gen ${items.egg.offspring.generation} · ${simulation.eggStatus(cell)}` : "",
+      pod: "Drifts downhill in heavy rain. Opens in a wet basin.",
+      husk: "Slows evaporation. Returns energy as it breaks down.",
+      saltCrust: "Slows growth in forms with low dormancy. Dissolves in rain.",
+    };
+    for (const kind of WORLD_ITEM_KINDS) {
+      if (items[kind]) rows.push({ name: WORLD_ITEM_NAMES[kind], description: notes[kind] });
+    }
+  }
+  return rows.length
+    ? `<ul class="selection-objects" aria-label="World objects">${rows.map(({ name, description }) => `<li><p><strong>${name}</strong> · ${description}</p></li>`).join("")}</ul>`
+    : "";
 }
 
 function formMarkup(form: Thing): string {
@@ -281,8 +330,6 @@ function selectionMarkup(): string {
 
   const ecology = `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`;
   const weather = simulation.weather.at(singleCell);
-  const { landmark, cachedEnergy } = singleCell;
-  const cachePercent = Math.round(cachedEnergy * 100);
   const { sending, receiving, contested } = simulation.inspectInteractions(singleCell);
   const links = [
     sending ? `Sending energy to ${plural(sending, "hex", "hexes")}` : "",
@@ -304,8 +351,7 @@ function selectionMarkup(): string {
     </div>
     ${resourceMarkup}
     <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${sunlightPercent(weather.sunlight)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water</p>
-    ${landmark ? `<p><strong>${LANDMARK_NAMES[landmark]}</strong> · ${landmark === "outcrop" ? "Shields forms from heat and slows evaporation." : "Keeps the ground wetter."}</p>` : ""}
-    ${cachedEnergy > 0 ? `<p><strong>Energy cache</strong> · ${cachePercent ? `${cachePercent}%` : "&lt;1%"} energy left to release into this hex.</p>` : ""}
+    ${objectsMarkup(singleCell)}
     ${things ? `<ul class="selection-forms" aria-label="Forms">${singleCell.things.map(formMarkup).join("")}</ul>` : ""}
     ${hint ? `<p>${hint}</p>` : ""}
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}
@@ -588,6 +634,7 @@ function updateHover(point: Point): void {
     else if (cell.things.length) details.push("form");
     if (cell.landmark) details.push(LANDMARK_NAMES[cell.landmark]);
     if (cell.cachedEnergy > 0) details.push("Energy cache");
+    details.push(...itemNames(cell));
     if (cell.buildable && details.length === 2) details.push("empty");
     cellHint.textContent = details.join(" · ");
   } else {

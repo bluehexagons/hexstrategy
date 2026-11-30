@@ -35,7 +35,12 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Stone outcrops reduce evaporation and shelter growing forms from extreme heat. Look for gray rocks on ridges and in some fields.
 - Seep stones keep their hex wetter. Look for teal diamonds in basins and in some fields.
 - Flyers can leave gold energy caches at takeoff. Forms with higher spread leave more energy after feeding. A cache gradually releases its energy into the hex, where it can feed growing forms.
-- Select an object’s hex to inspect it. Landmarks follow the map seed, and saves keep any energy left in caches.
+- Rooted forms with enough energy and water can grow orange fruit. Forms with higher spread fruit more often. Roamers seek ripe fruit and can feed in place when their hex has fruit or plenty of energy. Uneaten fruit returns some of its energy and water to the hex as it breaks down.
+- After a large meal, some roamers leave lilac eggs. Each egg carries a mutated descendant. Incubation pauses when the hex is dry, short on energy, or crowded. Eggs with higher dormancy can wait longer and hatch in drier soil.
+- Flux forms with high spread can use some of their stored water and energy to make blue floating pods. Heavy rain carries a pod downhill. It opens in a wet basin and releases a mote carrying its parent’s dormancy.
+- High-dormancy forms can leave brown husks when they pulse. A husk holds back evaporation and returns some of the pulse’s energy when it breaks down.
+- Hot, drying basins can form pale salt crusts. Their salt slows growth, especially for forms with low dormancy. Rain dissolves the crusts.
+- Select an object’s hex to inspect it. Landmarks follow the map seed, and saves keep items and their timers in place.
 
 ### Weather
 

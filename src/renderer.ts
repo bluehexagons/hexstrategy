@@ -14,6 +14,7 @@ import {
 import { hexKey, type HexCoordinate } from "./hex";
 import { hashNoise } from "./noise";
 import { WEATHER_PATCH_SIZE } from "./weather";
+import { WORLD_ITEM_KINDS } from "./world-items";
 
 export interface Point {
   readonly x: number;
@@ -62,8 +63,145 @@ const TERRAIN_COLORS: Readonly<
 const SELECTION_COLOR = "#c1e68a";
 export const HYDRATION_COLORS = ["#4a3024", "#574638", "#435963", "#386e87", "#549ab0"] as const;
 
+type ObjectMarker =
+  | NonNullable<SimulationCell["landmark"]>
+  | (typeof WORLD_ITEM_KINDS)[number]
+  | "cache";
+const OBJECT_MARKERS: Record<
+  ObjectMarker,
+  {
+    color: string;
+    offset: readonly [number, number];
+    outline: readonly (readonly [number, number])[];
+  }
+> = {
+  outcrop: {
+    color: "#b0a69c",
+    offset: [-0.43, 0.3],
+    outline: [
+      [-1, 0.65],
+      [-0.55, -0.35],
+      [0.25, -1],
+      [1, 0.15],
+      [0.65, 0.65],
+    ],
+  },
+  "seep-stone": {
+    color: "#83d6c9",
+    offset: [-0.43, 0.3],
+    outline: [
+      [0, -1],
+      [0.8, 0],
+      [0, 1],
+      [-0.8, 0],
+    ],
+  },
+  cache: {
+    color: "#f3cd70",
+    offset: [0.43, 0.3],
+    outline: [
+      [-1, 0],
+      [-0.5, -0.62],
+      [0.5, -0.62],
+      [1, 0],
+      [0.5, 0.62],
+      [-0.5, 0.62],
+    ],
+  },
+  fruit: {
+    color: "#f39c72",
+    offset: [-0.41, -0.37],
+    outline: [
+      [-1, -0.2],
+      [-0.48, -0.76],
+      [-0.05, -0.6],
+      [0.34, -1],
+      [0.38, -0.52],
+      [0.94, -0.35],
+      [0.85, 0.42],
+      [0.38, 0.85],
+      [-0.41, 0.82],
+      [-0.91, 0.36],
+    ],
+  },
+  egg: {
+    color: "#e9caf7",
+    offset: [0.41, -0.37],
+    outline: [
+      [0, -1],
+      [0.47, -0.65],
+      [0.82, 0.23],
+      [0.62, 0.77],
+      [0, 1],
+      [-0.62, 0.77],
+      [-0.82, 0.23],
+      [-0.47, -0.65],
+    ],
+  },
+  pod: {
+    color: "#9aceff",
+    offset: [0, -0.71],
+    outline: [
+      [-1, -0.08],
+      [-0.45, -0.56],
+      [0.6, -0.54],
+      [1, -0.32],
+      [0.63, 0.54],
+      [-0.5, 0.65],
+    ],
+  },
+  husk: {
+    color: "#c7a069",
+    offset: [-0.61, -0.02],
+    outline: [
+      [-1, -0.64],
+      [0, -0.35],
+      [1, -0.64],
+      [0.7, 0.65],
+      [0, 1],
+      [-0.7, 0.65],
+    ],
+  },
+  saltCrust: {
+    color: "#eef2d0",
+    offset: [0.61, -0.02],
+    outline: [
+      [-1, 0.7],
+      [-0.5, -0.6],
+      [0.01, -0.18],
+      [0.59, -1],
+      [1, 0.34],
+      [0.45, 0.75],
+    ],
+  },
+};
+
 function hydrationBand(hydration: number): number {
   return Math.min(HYDRATION_COLORS.length - 1, Math.floor(hydration * HYDRATION_COLORS.length));
+}
+
+function traceObject(
+  paths: Map<ObjectMarker, Path2D>,
+  kind: ObjectMarker,
+  center: Point,
+  hexSize: number,
+): void {
+  const { offset, outline } = OBJECT_MARKERS[kind];
+  let path = paths.get(kind);
+  if (!path) {
+    path = new Path2D();
+    paths.set(kind, path);
+  }
+  const x = center.x + offset[0] * hexSize;
+  const y = center.y + offset[1] * hexSize;
+  const size = hexSize * 0.2;
+  const [firstX, firstY] = outline[0]!;
+  path.moveTo(x + firstX * size, y + firstY * size);
+  for (let index = 1; index < outline.length; index += 1) {
+    const [dx, dy] = outline[index]!;
+    path.lineTo(x + dx * size, y + dy * size);
+  }
+  path.closePath();
 }
 
 function fillHydration(context: CanvasRenderingContext2D, bands: Path2D[]): void {
@@ -93,6 +231,7 @@ interface RenderScene {
   readonly terrain: TerrainView;
   readonly tick: number;
   readonly ground: HTMLCanvasElement;
+  readonly objectPaths: ReadonlyMap<ObjectMarker, Path2D>;
   readonly features: readonly SimulationCell[];
   readonly links: readonly { source: SimulationCell; target: SimulationCell; amount: number }[];
 }
@@ -342,6 +481,7 @@ export class BoardRenderer {
       }
     }
     this.drawMotes(simulation);
+    if (scene.objectPaths.size > 0) this.drawObjectMarkers(scene, scale);
   }
 
   drawOverview(overview: HTMLCanvasElement, simulation: Simulation): void {
@@ -602,13 +742,19 @@ export class BoardRenderer {
     if (previous?.terrain === terrain && previous.tick === world.ticks) return previous;
 
     const energized: TerrainView["tiles"][number][] = [];
-    const objects: TerrainView["tiles"][number][] = [];
+    const objectPaths = new Map<ObjectMarker, Path2D>();
     const features: SimulationCell[] = [];
     const links: RenderScene["links"][number][] = [];
     for (const tile of terrain.tiles) {
-      const { cell } = tile;
+      const { cell, center } = tile;
       if (!this.hydrationView && cell.buildable && cell.energy > 0.08) energized.push(tile);
-      if (cell.landmark || cell.cachedEnergy > 0) objects.push(tile);
+      if (cell.landmark) traceObject(objectPaths, cell.landmark, center, terrain.hexSize);
+      if (cell.cachedEnergy > 0) traceObject(objectPaths, "cache", center, terrain.hexSize);
+      if (cell.items) {
+        for (const kind of WORLD_ITEM_KINDS) {
+          if (cell.items[kind]) traceObject(objectPaths, kind, center, terrain.hexSize);
+        }
+      }
       if (cell.generator || cell.resonance > 0.02 || cell.things.length || cell.imprints.length) {
         features.push(cell);
       }
@@ -619,18 +765,15 @@ export class BoardRenderer {
     this.scene = {
       terrain,
       tick: world.ticks,
-      ground: this.paintGround(terrain, energized, objects),
+      ground: this.paintGround(terrain, energized),
+      objectPaths,
       features,
       links,
     };
     return this.scene;
   }
 
-  private paintGround(
-    terrain: TerrainView,
-    energized: TerrainView["tiles"],
-    objects: TerrainView["tiles"],
-  ): HTMLCanvasElement {
+  private paintGround(terrain: TerrainView, energized: TerrainView["tiles"]): HTMLCanvasElement {
     const context = this.prepareGround(this.groundLayer, terrain.surface);
     context.save();
     context.resetTransform();
@@ -654,58 +797,25 @@ export class BoardRenderer {
       }
       this.paintWeather(context, terrain);
     }
-    if (objects.length) this.paintObjects(context, objects, terrain.hexSize);
     return this.groundLayer;
   }
 
-  private paintObjects(
-    context: CanvasRenderingContext2D,
-    objects: TerrainView["tiles"],
-    hexSize: number,
-  ): void {
-    const outcrops = new Path2D();
-    const seepStones = new Path2D();
-    const caches = new Path2D();
-    const size = hexSize * 0.2;
-    for (const { cell, center } of objects) {
-      const x = center.x - hexSize * 0.43;
-      const y = center.y + hexSize * 0.3;
-      if (cell.landmark === "outcrop") {
-        outcrops.moveTo(x - size, y + size * 0.65);
-        outcrops.lineTo(x - size * 0.55, y - size * 0.35);
-        outcrops.lineTo(x + size * 0.25, y - size);
-        outcrops.lineTo(x + size, y + size * 0.15);
-        outcrops.lineTo(x + size * 0.65, y + size * 0.65);
-        outcrops.closePath();
-      } else if (cell.landmark === "seep-stone") {
-        seepStones.moveTo(x, y - size);
-        seepStones.lineTo(x + size * 0.8, y);
-        seepStones.lineTo(x, y + size);
-        seepStones.lineTo(x - size * 0.8, y);
-        seepStones.closePath();
-      }
-      if (cell.cachedEnergy > 0) {
-        const cacheX = center.x + hexSize * 0.43;
-        caches.moveTo(cacheX - size, y);
-        caches.lineTo(cacheX - size * 0.5, y - size * 0.62);
-        caches.lineTo(cacheX + size * 0.5, y - size * 0.62);
-        caches.lineTo(cacheX + size, y);
-        caches.lineTo(cacheX + size * 0.5, y + size * 0.62);
-        caches.lineTo(cacheX - size * 0.5, y + size * 0.62);
-        caches.closePath();
-      }
-    }
-    context.lineWidth = Math.max(0.7, hexSize * 0.042);
+  private drawObjectMarkers({ terrain, objectPaths }: RenderScene, scale: number): void {
+    const context = this.context;
+    context.save();
+    context.translate(
+      this.origin.x - terrain.origin.x * scale,
+      this.origin.y - terrain.origin.y * scale,
+    );
+    context.scale(scale, scale);
+    context.lineWidth = Math.max(0.7, this.hexSize * 0.042) / scale;
     context.strokeStyle = "#18201f";
-    for (const [color, path] of [
-      ["#b0a69c", outcrops],
-      ["#83d6c9", seepStones],
-      ["#f3cd70", caches],
-    ] as const) {
-      context.fillStyle = color;
+    for (const [kind, path] of objectPaths) {
+      context.fillStyle = OBJECT_MARKERS[kind].color;
       context.stroke(path);
       context.fill(path, "nonzero");
     }
+    context.restore();
   }
 
   private weatherTint(world: Simulation): HTMLCanvasElement {
