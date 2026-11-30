@@ -371,14 +371,32 @@ export class BoardRenderer {
     this.centerAt(center);
   }
 
-  resize(simulation: Simulation): void {
+  resize(simulation: Simulation): boolean {
+    const bounds = this.canvas.getBoundingClientRect();
+    const width = Math.max(bounds.width, 1);
+    const height = Math.max(bounds.height, 1);
+    const ratioBudget = Math.sqrt(MAX_HIGH_DPI_PIXELS / (width * height));
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.max(1, ratioBudget));
+    const board = this.boardBounds(simulation);
+    const mapWidth = board.width - SQRT_THREE;
+    const mapHeight = board.height - 2;
+    // Showing the game can notify the observer after startWorld has already sized the canvas.
+    if (
+      this.initialized &&
+      width === this.width &&
+      height === this.height &&
+      ratio === this.ratio &&
+      mapWidth === this.mapWidth &&
+      mapHeight === this.mapHeight
+    ) {
+      return false;
+    }
+
     const previousPosition = this.initialized ? this.position : null;
     this.finishZoom();
-    const bounds = this.canvas.getBoundingClientRect();
-    this.width = Math.max(bounds.width, 1);
-    this.height = Math.max(bounds.height, 1);
-    const ratioBudget = Math.sqrt(MAX_HIGH_DPI_PIXELS / (this.width * this.height));
-    this.ratio = Math.min(window.devicePixelRatio || 1, 2, Math.max(1, ratioBudget));
+    this.width = width;
+    this.height = height;
+    this.ratio = ratio;
     this.terrainMargin = Math.min(
       MAX_TERRAIN_MARGIN,
       Math.ceil(Math.min(this.width, this.height) * 0.2),
@@ -389,13 +407,13 @@ export class BoardRenderer {
     this.terrainView = null;
     this.scene = null;
 
-    const board = this.boardBounds(simulation);
     this.fitSize = calculateHexSize(this.width, this.height, board.width, board.height);
-    this.mapWidth = board.width - SQRT_THREE;
-    this.mapHeight = board.height - 2;
+    this.mapWidth = mapWidth;
+    this.mapHeight = mapHeight;
     if (previousPosition) this.centerAt(previousPosition.center);
     else this.resetCamera();
     this.initialized = true;
+    return true;
   }
 
   invalidateWorld(): void {

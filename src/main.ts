@@ -1285,9 +1285,8 @@ overviewCanvas.addEventListener("keydown", (event) => {
 });
 
 const resizeObserver = new ResizeObserver(() => {
-  if (game.hidden) return;
+  if (game.hidden || !renderer.resize(simulation)) return;
   resetInput();
-  renderer.resize(simulation);
   queueCameraRedraw();
   drawWorld(performance.now(), false);
 });

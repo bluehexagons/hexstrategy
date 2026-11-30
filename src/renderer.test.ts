@@ -4,16 +4,18 @@ import { Simulation } from "./simulation";
 
 function cameraFixture() {
   const bounds = { width: 320, height: 640 };
+  const setTransform = vi.fn();
   const canvas = {
     getBoundingClientRect: () => bounds,
-    getContext: () => ({ setTransform: vi.fn() }),
+    getContext: () => ({ setTransform }),
   };
+  const display = { devicePixelRatio: 3, matchMedia: () => ({ matches: true }) };
   vi.stubGlobal("document", { createElement: () => ({ ...canvas }) });
-  vi.stubGlobal("window", { devicePixelRatio: 3, matchMedia: () => ({ matches: true }) });
+  vi.stubGlobal("window", display);
   const world = new Simulation(undefined, false, 118);
   const renderer = new BoardRenderer(document.createElement("canvas"));
   renderer.resize(world);
-  return { bounds, renderer, world };
+  return { bounds, display, renderer, setTransform, world };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -45,6 +47,17 @@ describe("calculateHexSize", () => {
 });
 
 describe("camera", () => {
+  it("keeps the canvas at the same size until the viewport or pixel ratio changes", () => {
+    const { display, renderer, setTransform, world } = cameraFixture();
+
+    expect(renderer.resize(world)).toBe(false);
+    expect(setTransform).toHaveBeenCalledTimes(1);
+
+    display.devicePixelRatio = 1;
+    expect(renderer.resize(world)).toBe(true);
+    expect(setTransform).toHaveBeenLastCalledWith(1, 0, 0, 1, 0, 0);
+  });
+
   it("keeps the camera center and touch target size when the viewport rotates", () => {
     const { bounds, renderer, world } = cameraFixture();
     renderer.panBy(82, -91);
