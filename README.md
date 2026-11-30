@@ -44,7 +44,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Flux forms with high spread can use some of their stored water and energy to make blue floating pods. Heavy rain and runoff can carry a pod downhill. It opens in a wet basin and releases a mote carrying its parent’s dormancy.
 - High-dormancy forms can leave brown husks when they pulse. Husks slow evaporation from the ground, soak up pooled rain and runoff, and release stored water as the soil dries. As they break down, they return the remaining water and some of the pulse’s energy.
 - Dead forms, spoiled fruit, failed eggs, unopened pods, and old husks leave **Organic litter**. Litter gradually releases energy and water into the hex, with excess water collecting on the surface. Warm, damp soil speeds decay. Cold, drought, and flooding slow it. Runoff carries some litter downstream, where it feeds the soil as it breaks down. Use the overview finder and inspector to see what remains.
-- Hot, drying basins can form pale salt crusts. Their salt slows growth, especially for forms with low dormancy. Rain and surface pools dissolve the crusts.
+- Hot, drying basins can form pale salt crusts. Thicker crusts slow growth and make it harder for offspring to settle or for eggs to get enough water. Higher dormancy helps. Rain and surface pools dissolve the crusts, weakening their effects as they thin.
 - Landmarks follow the map seed, and saves keep items and their timers in place.
 
 ### Weather

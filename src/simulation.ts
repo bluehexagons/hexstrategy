@@ -44,6 +44,7 @@ const EGG_GROUND_WATER = 0.012;
 const DEEP_POOL_WATER = 0.024;
 const EGG_COLD_TEMPERATURE = 18;
 const SALT_DRYNESS = 0.6;
+const FRESH_SALT_CRUST = 0.04;
 const NEIGHBOR_KEYS: string[][] = [];
 const NEIGHBOR_INDICES: number[][] = [];
 for (let row = 0; row < MAP_ROWS; row += 1) {
@@ -364,24 +365,29 @@ function dormancyLevel(dormancy: number): number {
   return clamp((dormancy - 0.4) / 1.4);
 }
 
+function saltStrength(cell: SimulationCell): number {
+  return clamp((cell.items?.saltCrust ?? 0) / FRESH_SALT_CRUST);
+}
+
 function seedbedQuality(cell: SimulationCell, dormancy: number): number {
   const tolerance = dormancyLevel(dormancy);
   const waterNeed = 0.45 - tolerance * 0.22;
   const water = cell.hydration + Math.min(cell.surfaceWater, DEEP_POOL_WATER);
   const dry = 1 - clamp(water / waterNeed);
   const flooded = clamp((cell.surfaceWater - DEEP_POOL_WATER) / 0.085);
-  const salt = cell.items?.saltCrust ? 0.28 * (1 - tolerance) : 0;
+  const salt = saltStrength(cell) * 0.28 * (1 - tolerance);
   return (1 - dry * 0.65) * (1 - flooded * 0.65) * (1 - salt);
 }
 
 function eggNeeds(cell: SimulationCell, egg: Egg): string | undefined {
   if (cell.things.length >= MAX_THINGS_PER_CELL) return "Waiting for room";
   if (cell.surfaceWater >= DEEP_POOL_WATER) return "Waiting for pool to drain";
-  if (
-    cell.hydration + cell.surfaceWater <
-    0.39 - dormancyLevel(egg.offspring.genome.dormancy) * 0.19
-  ) {
-    return "Waiting for water";
+  const tolerance = dormancyLevel(egg.offspring.genome.dormancy);
+  const water = cell.hydration + cell.surfaceWater;
+  const waterNeed = 0.39 - tolerance * 0.19;
+  if (water < waterNeed) return "Waiting for water";
+  if (water < waterNeed + saltStrength(cell) * 0.08 * (1 - tolerance)) {
+    return "Needs more water in salty soil";
   }
   if (cell.energy < 0.11) return "Waiting for energy";
   return undefined;
@@ -1278,7 +1284,7 @@ export class Simulation {
         cell.surfaceWater < VISIBLE_SURFACE_WATER
       ) {
         const { rain, temperature } = this.weather.at(cell);
-        if (rain === 0 && temperature >= 46) (cell.items ??= {}).saltCrust = 0.04;
+        if (rain === 0 && temperature >= 46) (cell.items ??= {}).saltCrust = FRESH_SALT_CRUST;
       }
       cell.hydration = hydration;
       if (cell.items) this.itemCells.push(cell);
@@ -1488,6 +1494,7 @@ export class Simulation {
       const floodStress =
         clamp((cell.surfaceWater - DEEP_POOL_WATER) / 0.09) *
         (cell.terrain === "basin" ? 0.25 : 0.45);
+      const salty = saltStrength(cell);
       let waterUsed = 0;
       for (const thing of cell.things) {
         if (thing.phase === "ready") {
@@ -1513,7 +1520,7 @@ export class Simulation {
         const dryStress =
           (1 - clamp(availableWater / (0.45 - dormancy * 0.22))) * (0.52 - dormancy * 0.36);
         waterUsed += thing.genome.metabolism * 0.0025 * (1 - dormancy * 0.6);
-        const saltStress = cell.items?.saltCrust ? 0.32 * (1 - dormancy) : 0;
+        const saltStress = salty * 0.32 * (1 - dormancy);
         thing.progressTicks +=
           thing.genome.growthRate *
           availableEnergy *

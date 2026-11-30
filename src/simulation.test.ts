@@ -1171,6 +1171,48 @@ describe("world items", () => {
     world.advance(TICK_MS);
     expect(basin.items?.saltCrust).toBeUndefined();
   });
+
+  it("reduces the growth penalty as a salt crust thins", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const site = world.cellAt("20,20")!;
+    readyForm(world, site, { dormancy: 0.4 }).phase = "growing";
+    site.energy = 0.65;
+    const snapshot = world.snapshot();
+
+    const [fresh, thin, bare] = [0.04, 0.01, 0].map((saltCrust) => {
+      const trial = Simulation.restore(snapshot);
+      const cell = trial.cellAt(site.key)!;
+      if (saltCrust > 0) cell.items = { saltCrust };
+      fixWeather(trial, { temperature: 26, sunlight: 0.5, vapor: 1 });
+      trial.advance(TICK_MS);
+      return cell.things[0]!.progressTicks;
+    });
+    expect(thin).toBeGreaterThan(fresh!);
+    expect(bare).toBeGreaterThan(thin!);
+  });
+
+  it("lets rain thin a salt crust enough for an egg to hatch", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const site = world.cellAt("20,20")!;
+    world.seedCells([site.key]);
+    const form = site.things.pop()!;
+    const offspring = { ...form, genome: { ...form.genome, dormancy: 0.4 } };
+    const egg = { offspring, incubationTicks: 2, remaining: 1, expiresAt: 50 };
+    site.energy = 0.65;
+    site.hydration = 0.42;
+    site.items = { egg, saltCrust: 0.04 };
+    fixWeather(world, { temperature: 26, sunlight: 0.5, vapor: 1 });
+
+    world.advance(TICK_MS);
+    expect(egg.remaining).toBe(1);
+    expect(world.eggStatus(site)).toBe("Needs more water in salty soil");
+
+    for (const patch of world.weather.patches) patch.rain = 0.008;
+    world.advance(3 * TICK_MS);
+    expect(site.things).toContain(offspring);
+    expect(site.items?.saltCrust).toBeGreaterThan(0);
+    expect(site.items?.saltCrust).toBeLessThan(0.04);
+  });
 });
 
 describe("decomposition", () => {

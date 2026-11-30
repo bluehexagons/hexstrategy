@@ -269,7 +269,8 @@ function objectsMarkup(cell: SimulationCell): string {
       litter: items.litter
         ? `${simulation.decompositionStatus(cell)} · ${resourcePercent(items.litter.energy)} energy and ${resourcePercent(items.litter.water)} water left`
         : "",
-      saltCrust: "Slows growth in forms with low dormancy. Dissolves in rain or pools.",
+      saltCrust:
+        "Thicker crusts slow growth and raise the water needs of eggs. Rain and pools dissolve the salt.",
     };
     for (const kind of WORLD_ITEM_KINDS) {
       if (items[kind]) rows.push({ name: WORLD_ITEM_NAMES[kind], description: notes[kind] });
