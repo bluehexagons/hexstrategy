@@ -19,7 +19,7 @@ import {
 import { setupMenus } from "./menus";
 import type { SavedGame } from "./saves";
 import { sunlightPercent, weatherLabel } from "./weather";
-import { WORLD_ITEM_KINDS, WORLD_ITEM_NAMES } from "./world-items";
+import { HUSK_WATER_CAPACITY, WORLD_ITEM_KINDS, WORLD_ITEM_NAMES } from "./world-items";
 
 function element<T extends HTMLElement>(id: string, type: { new (): T }): T {
   const found = document.getElementById(id);
@@ -219,6 +219,11 @@ function secondsForTicks(ticks: number): number {
   return Math.ceil((ticks * TICK_MS) / 1000);
 }
 
+function resourcePercent(amount: number): string {
+  const percent = Math.round(amount * 100);
+  return amount > 0 && percent === 0 ? "&lt;1%" : `${percent}%`;
+}
+
 function objectsMarkup(cell: SimulationCell): string {
   const { landmark, cachedEnergy, items } = cell;
   const rows: { name: string; description: string }[] = [];
@@ -232,20 +237,21 @@ function objectsMarkup(cell: SimulationCell): string {
     });
   }
   if (cachedEnergy > 0) {
-    const percent = Math.round(cachedEnergy * 100);
     rows.push({
       name: WORLD_OBJECT_NAMES.cache,
-      description: `${percent ? `${percent}%` : "&lt;1%"} energy left to release into this hex.`,
+      description: `${resourcePercent(cachedEnergy)} energy left to release into this hex.`,
     });
   }
   if (items) {
     const notes = {
       fruit: items.fruit
-        ? `Feeds roaming forms. Decays in ${secondsForTicks(items.fruit.expiresAt - simulation.ticks)}s.`
+        ? `${resourcePercent(items.fruit.hydration)} water · Dries in sunlight · Decays in ${secondsForTicks(items.fruit.expiresAt - simulation.ticks)}s`
         : "",
       egg: items.egg ? `Gen ${items.egg.offspring.generation} · ${simulation.eggStatus(cell)}` : "",
       pod: "Drifts downhill in heavy rain or runoff. Opens in a wet basin.",
-      husk: "Slows evaporation. Returns energy as it breaks down.",
+      husk: items.husk
+        ? `${resourcePercent((items.husk.water ?? 0) / HUSK_WATER_CAPACITY)} full · Holds water and moistens dry soil`
+        : "",
       saltCrust: "Slows growth in forms with low dormancy. Dissolves in rain or pools.",
     };
     for (const kind of WORLD_ITEM_KINDS) {

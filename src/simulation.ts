@@ -2,10 +2,12 @@ import { hexDistance, hexKey, neighbors, type HexCoordinate } from "./hex";
 import { clamp, hashNoise, valueNoise } from "./noise";
 import { HEAVY_RAIN, Weather, type CloudState } from "./weather";
 import {
+  HUSK_WATER_CAPACITY,
   WORLD_ITEM_KINDS,
   WORLD_ITEM_NAMES,
   type Egg,
   type FloatingPod,
+  type Husk,
   type WorldItems,
 } from "./world-items";
 
@@ -30,6 +32,8 @@ const POD_WATER = 0.012;
 const EGG_MEAL_ENERGY = 0.025;
 const EGG_GROUND_ENERGY = 0.035;
 const EGG_GROUND_WATER = 0.012;
+const EGG_FLOOD_DEPTH = 0.024;
+const EGG_SLOW_TEMPERATURE = 18;
 const SALT_DRYNESS = 0.6;
 const NEIGHBOR_KEYS: string[][] = [];
 const NEIGHBOR_INDICES: number[][] = [];
@@ -286,6 +290,7 @@ const TERRAIN_HYDRATION = { basin: 0.75, field: 0.48, ridge: 0.24, void: 0 } as 
 const TERRAIN_EVAPORATION = { basin: 0.006, field: 0.009, ridge: 0.014, void: 0 } as const;
 const TERRAIN_INFILTRATION = { basin: 0.014, field: 0.014, ridge: 0.0055, void: 0 } as const;
 const TERRAIN_POOL_DEPTH = { basin: 0.036, field: 0.009, ridge: 0.002, void: 0 } as const;
+const OUTCROP_EXPOSURE = 0.65;
 
 function terrainHydration(terrain: Terrain, moisture: number, landmark: Landmark | null): number {
   if (terrain === "void") return 0;
@@ -351,9 +356,18 @@ function dormancyLevel(thing: Thing): number {
 
 function eggNeeds(cell: SimulationCell, egg: Egg): string | undefined {
   if (cell.things.length >= MAX_THINGS_PER_CELL) return "Waiting for room";
-  if (cell.hydration < 0.39 - dormancyLevel(egg.offspring) * 0.19) return "Waiting for water";
+  if (cell.surfaceWater >= EGG_FLOOD_DEPTH) return "Waiting for pool to drain";
+  if (cell.hydration + cell.surfaceWater < 0.39 - dormancyLevel(egg.offspring) * 0.19) {
+    return "Waiting for water";
+  }
   if (cell.energy < 0.11) return "Waiting for energy";
   return undefined;
+}
+
+function drawWater(cell: SimulationCell, amount: number): void {
+  const surface = Math.min(cell.surfaceWater, amount);
+  cell.surfaceWater -= surface;
+  cell.hydration -= amount - surface;
 }
 
 function growthDemand(cell: SimulationCell): number {
@@ -564,7 +578,13 @@ export class Simulation {
       }
       cell.resonance = saved.resonance;
       cell.generator = saved.generator;
-      if (cell.buildable) cell.items = saved.items;
+      if (cell.buildable) {
+        cell.items = saved.items;
+        const husk = cell.items?.husk;
+        if (husk?.water !== undefined) {
+          husk.water = Number.isFinite(husk.water) ? clamp(husk.water, 0, HUSK_WATER_CAPACITY) : 0;
+        }
+      }
       cell.things.push(...saved.things);
       cell.imprints.push(...saved.imprints);
     }
@@ -585,7 +605,9 @@ export class Simulation {
         ? "Waiting for room in the world"
         : "Ready to hatch";
     }
-    return `Hatching · ${Math.floor((1 - egg.remaining / egg.incubationTicks) * 100)}%`;
+    const progress = Math.floor((1 - egg.remaining / egg.incubationTicks) * 100);
+    const cold = this.weather.at(cell).temperature < EGG_SLOW_TEMPERATURE;
+    return `Hatching · ${progress}%${cold ? " · Slower in the cold" : ""}`;
   }
 
   get thingCount(): number {
@@ -1098,7 +1120,8 @@ export class Simulation {
       const terrainTarget = terrainHydration(cell.terrain, cell.moisture, cell.landmark);
       const seepage = (adjacentHydration - cell.hydration * adjacentCount) * 0.003;
       const soil = cell.hydration + (terrainTarget - cell.hydration) * 0.018 + seepage;
-      const shelter = (cell.landmark === "outcrop" ? 0.65 : 1) * (cell.items?.husk ? 0.72 : 1);
+      const shelter =
+        (cell.landmark === "outcrop" ? OUTCROP_EXPOSURE : 1) * (cell.items?.husk ? 0.72 : 1);
       const hydration = this.weather.evaporate(
         cell,
         soil,
@@ -1146,14 +1169,15 @@ export class Simulation {
     for (const cell of this.itemCells) {
       const items = cell.items!;
       const { fruit, egg, pod, husk, saltCrust } = items;
-      if (fruit && this.ticks >= fruit.expiresAt) {
-        cell.energy = clamp(cell.energy + fruit.energy * 0.6);
-        cell.hydration = clamp(cell.hydration + fruit.hydration * 0.8);
-        delete items.fruit;
-      }
-      if (husk && this.ticks >= husk.expiresAt) {
-        cell.energy = clamp(cell.energy + husk.energy);
-        delete items.husk;
+      if (fruit) {
+        if (this.ticks >= fruit.expiresAt) {
+          cell.energy = clamp(cell.energy + fruit.energy * 0.6);
+          cell.hydration = clamp(cell.hydration + fruit.hydration * 0.8);
+          delete items.fruit;
+        } else {
+          const exposure = cell.landmark === "outcrop" ? OUTCROP_EXPOSURE : 1;
+          fruit.hydration = this.weather.evaporate(cell, fruit.hydration, 0.035 * exposure);
+        }
       }
       if (saltCrust) {
         const rain = this.weather.at(cell).rain;
@@ -1167,12 +1191,15 @@ export class Simulation {
         if (this.ticks >= egg.expiresAt) {
           delete items.egg;
         } else if (!eggNeeds(cell, egg)) {
-          if (egg.remaining > 0) egg.remaining -= 1;
+          if (egg.remaining > 0) {
+            const cold = this.weather.at(cell).temperature < EGG_SLOW_TEMPERATURE;
+            egg.remaining = Math.max(0, egg.remaining - (cold ? 0.5 : 1));
+          }
           if (egg.remaining === 0) {
             if (totalThings < MAX_WORLD_THINGS) {
               totalThings += 1;
               cell.energy -= EGG_GROUND_ENERGY;
-              cell.hydration -= EGG_GROUND_WATER;
+              drawWater(cell, EGG_GROUND_WATER);
               cell.things.push(egg.offspring);
               cell.resonance = Math.max(cell.resonance, 0.52);
               delete items.egg;
@@ -1180,11 +1207,31 @@ export class Simulation {
           }
         }
       }
+      if (husk && this.advanceHusk(cell, husk)) delete items.husk;
       if (!items.fruit && !items.egg && !items.pod && !items.husk && !items.saltCrust) {
         cell.items = undefined;
       }
     }
     return totalThings;
+  }
+
+  private advanceHusk(cell: SimulationCell, husk: Husk): boolean {
+    const stored = husk.water ?? 0;
+    if (this.ticks >= husk.expiresAt) {
+      const released = Math.min(stored, 1 - cell.hydration);
+      cell.energy = clamp(cell.energy + husk.energy);
+      cell.hydration += released;
+      cell.surfaceWater = Math.min(cell.surfaceWater + stored - released, MAX_SURFACE_WATER);
+      return true;
+    }
+
+    const absorbed = Math.min(cell.surfaceWater, HUSK_WATER_CAPACITY - stored, 0.005);
+    const wicked = Math.min(stored, Math.max(0, 0.48 - cell.hydration) * 0.012, 0.002);
+    cell.surfaceWater -= absorbed;
+    cell.hydration += wicked;
+    const retained = stored - wicked + absorbed;
+    husk.water = retained > 0 ? this.weather.evaporate(cell, retained, 0.018) : undefined;
+    return false;
   }
 
   private advancePod(cell: SimulationCell, pod: FloatingPod): boolean {
@@ -1527,9 +1574,7 @@ export class Simulation {
       delete items.fruit;
     } else {
       cell.energy -= eaten;
-      const surfaceDrink = Math.min(cell.surfaceWater, drinking);
-      cell.surfaceWater -= surfaceDrink;
-      cell.hydration -= drinking - surfaceDrink;
+      drawWater(cell, drinking);
     }
     const eggCost = this.layEgg(cell, thing, eaten, drinking, Boolean(fruit));
     return (eaten - eggCost) * spread;

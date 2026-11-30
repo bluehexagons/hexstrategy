@@ -2,8 +2,8 @@ import type { Thing } from "./simulation";
 
 export interface Fruit {
   readonly energy: number;
-  readonly hydration: number;
   readonly expiresAt: number;
+  hydration: number;
 }
 
 export interface Egg {
@@ -20,11 +20,19 @@ export interface FloatingPod {
   nextDriftTick: number;
 }
 
+export interface Husk {
+  readonly energy: number;
+  readonly expiresAt: number;
+  water?: number;
+}
+
+export const HUSK_WATER_CAPACITY = 0.04;
+
 export interface WorldItems {
   fruit?: Fruit;
   egg?: Egg;
   pod?: FloatingPod;
-  husk?: { readonly energy: number; readonly expiresAt: number };
+  husk?: Husk;
   saltCrust?: number;
 }
 

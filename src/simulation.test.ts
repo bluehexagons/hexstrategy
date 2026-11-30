@@ -7,6 +7,7 @@ import {
   weatherLabel,
   type WeatherPatch,
 } from "./weather";
+import { HUSK_WATER_CAPACITY } from "./world-items";
 import {
   MAP_COLUMNS,
   MAP_ROWS,
@@ -478,7 +479,7 @@ describe("saved worlds", () => {
       fruit: { energy: 0.08, hydration: 0.04, expiresAt: 32 },
       egg: { offspring, incubationTicks: 20, remaining: 8, expiresAt: 150 },
       pod: { hue: 90, dormancy: 1.1, nextDriftTick: 9, expiresAt: 90 },
-      husk: { energy: 0.03, expiresAt: 72 },
+      husk: { energy: 0.03, expiresAt: 72, water: 0.02 },
       saltCrust: 0.02,
     };
     const snapshot = original.snapshot();
@@ -489,6 +490,13 @@ describe("saved worlds", () => {
     loaded.advance(36 * TICK_MS);
     expect(loaded.snapshot()).toEqual(original.snapshot());
 
+    const savedHusk = snapshot.cells[cell.index]!.items!.husk!;
+    savedHusk.water = 1;
+    expect(Simulation.restore(snapshot).cellAt(cell.key)!.items!.husk!.water).toBe(
+      HUSK_WATER_CAPACITY,
+    );
+    delete savedHusk.water;
+    expect(Simulation.restore(snapshot).cellAt(cell.key)!.items!.husk!.water).toBeUndefined();
     delete snapshot.cells[cell.index]!.items;
     expect(Simulation.restore(snapshot).cellAt(cell.key)!.items).toBeUndefined();
   });
@@ -689,6 +697,26 @@ describe("world items", () => {
     );
   });
 
+  it("dries fruit faster in the sun and returns its lost water to the cloud above", () => {
+    const sun = new Simulation(undefined, false, 91_117);
+    const cell = sun.cellAt("20,20")!;
+    const fruit = { energy: 0.08, hydration: 0.05, expiresAt: 80 };
+    cell.items = { fruit };
+    const shade = Simulation.restore(sun.snapshot());
+    const empty = Simulation.restore(sun.snapshot());
+    empty.cellAt(cell.key)!.items = undefined;
+    fixWeather(sun, { sunlight: 1 });
+    fixWeather(shade, { sunlight: 0 });
+    fixWeather(empty, { sunlight: 1 });
+
+    for (const world of [sun, shade, empty]) world.advance(TICK_MS);
+
+    expect(fruit.hydration).toBeLessThan(shade.cellAt(cell.key)!.items!.fruit!.hydration);
+    expect(fruit.energy).toBe(0.08);
+    const fruitVapor = sun.weather.at(cell).collected - empty.weather.at(cell).collected;
+    expect(fruitVapor * WEATHER_PATCH_SIZE ** 2).toBeCloseTo(0.05 - fruit.hydration, 8);
+  });
+
   it("lets ripe fruit attract a roamer to a hex with less energy", () => {
     const { world, start, step, form } = movementWorld(0, 0.33);
     step.energy = 0.23;
@@ -713,6 +741,7 @@ describe("world items", () => {
 
   it("lets a roamer eat in place and leave a mutated egg that waits for water and room", () => {
     const { world, start, form } = movementWorld(1, 0.8);
+    fixWeather(world, { temperature: 24 });
     start.things[0] = { ...form, lineageNumber: 9, genome: { ...form.genome, spread: 0.58 } };
     const parent = start.things[0];
     start.items = { fruit: { energy: 0.1, hydration: 0.06, expiresAt: 80 } };
@@ -742,6 +771,7 @@ describe("world items", () => {
 
   it("incubates higher-dormancy eggs in drier soil and expires stalled eggs", () => {
     const { world, start, step, form } = movementWorld(0);
+    fixWeather(world, { temperature: 24 });
     form.nextBehaviorTick = 500;
     for (const [cell, dormancy] of [
       [start, 1.8],
@@ -766,8 +796,43 @@ describe("world items", () => {
     expect(step.items).toBeUndefined();
   });
 
+  it("pauses a flooded egg and draws from a shallow pool when it hatches", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const nest = [...world.cells.values()].find(({ terrain }) => terrain === "basin")!;
+    world.seedCells([nest.key]);
+    const form = nest.things.pop()!;
+    const offspring = { ...form, genome: { ...form.genome, dormancy: 0.4 } };
+    const egg = { offspring, incubationTicks: 2, remaining: 1, expiresAt: 50 };
+    nest.items = { egg };
+    nest.energy = 0.65;
+    nest.hydration = 0.5;
+    nest.surfaceWater = 0.15;
+    const shade = { sunlight: 0, vapor: 1 };
+    fixWeather(world, shade);
+
+    world.advance(TICK_MS);
+    expect(egg.remaining).toBe(1);
+    expect(world.eggStatus(nest)).toBe("Waiting for pool to drain");
+
+    nest.hydration = 0.365;
+    nest.surfaceWater = 0.022;
+    const empty = Simulation.restore(world.snapshot());
+    fixWeather(empty, shade);
+    const bare = empty.cellAt(nest.key)!;
+    bare.items = undefined;
+    world.advance(TICK_MS);
+    empty.advance(TICK_MS);
+
+    expect(bare.hydration).toBeLessThan(0.39);
+    expect(bare.surfaceWater - nest.surfaceWater).toBeCloseTo(0.012, 6);
+    expect(nest.hydration).toBe(bare.hydration);
+    expect(nest.things).toContain(offspring);
+    expect(nest.items).toBeUndefined();
+  });
+
   it("holds a hatch at the world population cap and resumes when space opens", () => {
     const world = new Simulation(undefined, false, 91_117);
+    fixWeather(world, { temperature: 24 });
     const [nest, ...occupied] = buildableCells(world, 721);
     world.seedCells([nest!.key]);
     const offspring = nest!.things.pop()!;
@@ -786,6 +851,28 @@ describe("world items", () => {
     expect(nest!.items).toBeUndefined();
     expect(nest!.things).toContain(offspring);
     expect(world.thingCount).toBe(720);
+  });
+
+  it("slows incubation in cold weather and finishes after it warms", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const nest = world.cellAt("20,20")!;
+    world.seedCells([nest.key]);
+    const offspring = nest.things.pop()!;
+    const egg = { offspring, incubationTicks: 2, remaining: 2, expiresAt: 50 };
+    nest.items = { egg };
+    nest.energy = 0.65;
+    nest.hydration = 0.55;
+    fixWeather(world, { sunlight: 0, temperature: 14 });
+
+    world.advance(TICK_MS);
+    expect(egg.remaining).toBe(1.5);
+    expect(world.eggStatus(nest)).toBe("Hatching · 25% · Slower in the cold");
+    for (const patch of world.weather.patches) patch.temperature = 24;
+    world.advance(TICK_MS);
+    expect(egg.remaining).toBe(0.5);
+    world.advance(TICK_MS);
+    expect(nest.things).toContain(offspring);
+    expect(nest.items).toBeUndefined();
   });
 
   it.each(["heavy rain", "runoff"])(
@@ -848,6 +935,54 @@ describe("world items", () => {
     expect(cell.items).toBeUndefined();
     expect(cell.energy - bare.energy).toBeCloseTo(husk.energy);
     expect(cell.hydration).toBeGreaterThan(bare.hydration);
+  });
+
+  it("stores pooled rainfall in a husk and slowly gives it back to drying soil", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    cell.hydration = 0.65;
+    cell.items = { husk: { energy: 0.03, expiresAt: 72 } };
+    const reference = Simulation.restore(world.snapshot());
+    const bare = reference.cellAt(cell.key)!;
+    bare.items = undefined;
+    const rain = { sunlight: 0, vapor: 1, rain: 0.018 };
+    for (const map of [world, reference]) {
+      fixWeather(map, rain);
+      map.advance(TICK_MS);
+    }
+    const husk = cell.items.husk!;
+    expect(husk.water).toBeGreaterThan(0);
+    expect(bare.surfaceWater - cell.surfaceWater).toBeCloseTo(husk.water!, 8);
+
+    world.advance(15 * TICK_MS);
+    expect(husk.water).toBeCloseTo(HUSK_WATER_CAPACITY, 8);
+    for (const patch of world.weather.patches) patch.rain = 0;
+    cell.hydration = 0.24;
+    cell.surfaceWater = 0;
+    const dry = Simulation.restore(world.snapshot());
+    const dryCell = dry.cellAt(cell.key)!;
+    delete dryCell.items!.husk!.water;
+    fixWeather(dry, { sunlight: 0, vapor: 1 });
+    world.advance(TICK_MS);
+    dry.advance(TICK_MS);
+    const released = HUSK_WATER_CAPACITY - husk.water!;
+    expect(released).toBeGreaterThan(0);
+    expect(cell.hydration - dryCell.hydration).toBeCloseTo(released, 8);
+  });
+
+  it("returns water from a decaying husk to the pool if the soil cannot hold it", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    cell.hydration = 1;
+    cell.items = { husk: { energy: 0.03, expiresAt: 1, water: HUSK_WATER_CAPACITY } };
+    fixWeather(world, { sunlight: 0, vapor: 1 });
+
+    world.advance(TICK_MS);
+
+    expect(cell.hydration).toBe(1);
+    expect(cell.surfaceWater).toBeGreaterThan(0);
+    expect(cell.surfaceWater).toBeLessThan(HUSK_WATER_CAPACITY);
+    expect(cell.items).toBeUndefined();
   });
 
   it("forms a salt crust in a hot drying basin, slows growth, and dissolves it in rain or pooled water", () => {
