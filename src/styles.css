@@ -808,6 +808,33 @@ button.primary:not(:disabled) {
   touch-action: none;
 }
 
+.object-finder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.object-finder select,
+.object-finder .hud-button {
+  min-height: 30px;
+  font-size: 12px;
+}
+
+.object-finder select {
+  width: 100%;
+  padding-inline: 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--ink);
+  background: #192322;
+  font-family: inherit;
+}
+
+.object-finder .hud-button {
+  padding-inline: 8px;
+}
+
 .camera-tools {
   display: grid;
   grid-template-columns: 1fr 1.5fr 1fr;
@@ -867,6 +894,10 @@ button.primary:not(:disabled) {
   color: var(--acid);
 }
 
+.inspector .viewing {
+  color: var(--cyan);
+}
+
 .selection-panel {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -880,12 +911,24 @@ button.primary:not(:disabled) {
   overscroll-behavior: contain;
 }
 
-.selection-panel .deselect-button {
+.selection-actions {
+  display: flex;
+}
+
+.selection-actions .hud-button {
+  flex: 1;
+  min-width: 0;
   min-height: 44px;
+  padding-inline: 3px;
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0;
   box-shadow: none;
+  white-space: normal;
+}
+
+.selection-actions .hud-button:not([hidden]) ~ .hud-button {
+  border-inline-start: 1px solid var(--line);
 }
 
 .selection-panel :focus-visible {
@@ -1250,7 +1293,9 @@ button.primary:not(:disabled) {
     min-height: 44px;
   }
 
-  .overview-heading .hud-button {
+  .overview-heading .hud-button,
+  .object-finder select,
+  .object-finder .hud-button {
     min-height: 44px;
   }
 
@@ -1308,6 +1353,26 @@ button.primary:not(:disabled) {
   }
 }
 
+@media (max-width: 560px) and (orientation: portrait) {
+  /* Keep the centered hex visible above the inspector. */
+  .inspector:has(.viewing) .selection-panel {
+    max-height: max(86px, calc(50dvh - var(--controls-bottom) - 68px));
+  }
+
+  .game:has(.hydration-legend:not([hidden])) .inspector:has(.viewing) .selection-panel {
+    max-height: max(
+      86px,
+      calc(50dvh - var(--controls-bottom) - 68px - var(--hydration-legend-height))
+    );
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .inspector:has(.viewing) .selection-panel {
+    width: min(282px, max(216px, calc(50vw - var(--edge-left) - 20px)));
+  }
+}
+
 @media (max-height: 480px) {
   .title-home .menu-panel {
     gap: 15px;
@@ -1343,7 +1408,9 @@ button.primary:not(:disabled) {
   }
 
   .camera-tools .hud-button,
-  .overview-heading .hud-button {
+  .overview-heading .hud-button,
+  .object-finder select,
+  .object-finder .hud-button {
     min-width: 44px;
     min-height: 44px;
   }

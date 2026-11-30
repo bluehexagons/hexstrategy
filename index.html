@@ -94,9 +94,17 @@
             aria-label="Cell details"
             tabindex="0"
           ></div>
-          <button class="hud-button deselect-button" id="deselect-button" type="button" hidden>
-            Deselect cells
-          </button>
+          <div class="selection-actions">
+            <button class="hud-button" id="next-object-button" type="button" hidden>
+              Next match
+            </button>
+            <button class="hud-button" id="select-inspected-button" type="button" hidden>
+              Select hex
+            </button>
+            <button class="hud-button" id="deselect-button" type="button" hidden>
+              Deselect cells
+            </button>
+          </div>
         </div>
       </details>
 
@@ -169,6 +177,19 @@
             tabindex="0"
             aria-label="World overview. Tap or click to jump. Use arrow keys to pan and Enter to recenter."
           ></canvas>
+          <div class="object-finder">
+            <select id="object-type" aria-label="World object type">
+              <option value="">Any object</option>
+            </select>
+            <button
+              class="hud-button"
+              id="find-object-button"
+              type="button"
+              aria-label="Find next object"
+            >
+              Find
+            </button>
+          </div>
         </div>
         <div class="hydration-legend" id="hydration-legend" hidden>
           <div class="hydration-legend-labels"><span>Dry 0%</span><span>Wet 100%</span></div>
@@ -293,7 +314,7 @@
               <dt>Cell actions</dt>
               <dd>
                 <kbd>A</kbd> seeds a form. <kbd>S</kbd> adds energy and releases a mote from a
-                source. <kbd>D</kbd> clears forms and imprints.
+                source. <kbd>D</kbd> clears forms, eggs, and imprints.
               </dd>
             </div>
             <div>
@@ -333,6 +354,11 @@
             </div>
             <div>
               <dt>World objects</dt>
+              <dd>
+                Choose an object type in <strong>Overview</strong> and use <strong>Find</strong> to
+                inspect a matching hex. Use <strong>Next match</strong> to keep looking or
+                <strong>Select hex</strong> to collect forms and use cell actions there.
+              </dd>
               <dd>
                 Gray stone outcrops shelter forms from heat and slow evaporation. Teal seep stones
                 keep soil wetter. Flyers can leave gold energy caches that slowly feed their

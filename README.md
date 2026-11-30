@@ -32,6 +32,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 
 ### World objects
 
+- Choose an object type in **Overview** and use **Find** to jump to a matching hex without selecting it. Use **Next match** in the inspector to keep looking or **Select hex** to collect forms and use cell actions there.
 - Stone outcrops reduce evaporation and shelter growing forms from extreme heat. Look for gray rocks on ridges and in some fields.
 - Seep stones keep their hex wetter. Look for teal diamonds in basins and in some fields.
 - Flyers can leave gold energy caches at takeoff. Forms with higher spread leave more energy after feeding. A cache gradually releases its energy into the hex, where it can feed growing forms.
@@ -40,7 +41,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Flux forms with high spread can use some of their stored water and energy to make blue floating pods. Heavy rain carries a pod downhill. It opens in a wet basin and releases a mote carrying its parent’s dormancy.
 - High-dormancy forms can leave brown husks when they pulse. A husk holds back evaporation and returns some of the pulse’s energy when it breaks down.
 - Hot, drying basins can form pale salt crusts. Their salt slows growth, especially for forms with low dormancy. Rain dissolves the crusts.
-- Select an object’s hex to inspect it. Landmarks follow the map seed, and saves keep items and their timers in place.
+- Landmarks follow the map seed, and saves keep items and their timers in place.
 
 ### Weather
 

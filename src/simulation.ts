@@ -1,7 +1,13 @@
 import { hexDistance, hexKey, neighbors, type HexCoordinate } from "./hex";
 import { clamp, hashNoise, valueNoise } from "./noise";
 import { Weather, type CloudState } from "./weather";
-import type { Egg, FloatingPod, WorldItems } from "./world-items";
+import {
+  WORLD_ITEM_KINDS,
+  WORLD_ITEM_NAMES,
+  type Egg,
+  type FloatingPod,
+  type WorldItems,
+} from "./world-items";
 
 export const TICK_MS = 250;
 export const MAP_COLUMNS = 96;
@@ -59,6 +65,12 @@ export const LANDMARK_NAMES = {
   "seep-stone": "Seep stone",
 } as const;
 type Landmark = keyof typeof LANDMARK_NAMES;
+export const WORLD_OBJECT_NAMES = {
+  ...WORLD_ITEM_NAMES,
+  cache: "Energy cache",
+  ...LANDMARK_NAMES,
+} as const;
+export type WorldObjectKind = keyof typeof WORLD_OBJECT_NAMES;
 export type EnergyPhase = "surge" | "lull";
 type FormBehavior = "rooted" | "roaming" | "flux";
 const HABITATS = ["basin", "ridge", "field"] as const;
@@ -619,9 +631,38 @@ export class Simulation {
   }
 
   nextReadyCell(afterIndex: number): SimulationCell | undefined {
+    return this.nextMatchingCell(afterIndex, (cell) =>
+      cell.things.some(({ phase }) => phase === "ready"),
+    );
+  }
+
+  nextObjectCell(afterIndex: number, kind?: WorldObjectKind): SimulationCell | undefined {
+    return this.nextMatchingCell(afterIndex, (cell) => {
+      switch (kind) {
+        case undefined:
+          return Boolean(
+            cell.landmark ||
+            cell.cachedEnergy > 0 ||
+            (cell.items && WORLD_ITEM_KINDS.some((key) => cell.items?.[key])),
+          );
+        case "cache":
+          return cell.cachedEnergy > 0;
+        case "outcrop":
+        case "seep-stone":
+          return cell.landmark === kind;
+        default:
+          return Boolean(cell.items?.[kind]);
+      }
+    });
+  }
+
+  private nextMatchingCell(
+    afterIndex: number,
+    matches: (cell: SimulationCell) => boolean,
+  ): SimulationCell | undefined {
     let first: SimulationCell | undefined;
     for (const cell of this.cells.values()) {
-      if (!cell.things.some(({ phase }) => phase === "ready")) continue;
+      if (!matches(cell)) continue;
       if (cell.index > afterIndex) return cell;
       first ??= cell;
     }

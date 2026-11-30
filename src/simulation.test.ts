@@ -549,6 +549,33 @@ describe("saved worlds", () => {
 });
 
 describe("world items", () => {
+  it("finds current objects by type, wraps, and leaves the selection alone", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const [empty, first, last] = [...world.cells.values()].filter(
+      ({ buildable, landmark }) => buildable && !landmark,
+    );
+    if (!empty || !first || !last) throw new Error("Expected three cells without landmarks");
+    world.selectCell(empty.key);
+    empty.items = {};
+    const fruit = { energy: 0.08, hydration: 0.04, expiresAt: 32 };
+    first.items = { fruit };
+    last.items = { fruit };
+    first.cachedEnergy = 0.02;
+
+    expect(world.nextObjectCell(empty.index - 1)).not.toBe(empty);
+    expect(world.nextObjectCell(first.index, "fruit")).toBe(last);
+    expect(world.nextObjectCell(last.index, "fruit")).toBe(first);
+    expect(world.nextObjectCell(last.index, "cache")).toBe(first);
+    expect(world.nextObjectCell(-1, "outcrop")?.landmark).toBe("outcrop");
+    expect(world.nextObjectCell(-1, "egg")).toBeUndefined();
+
+    delete last.items.fruit;
+    first.cachedEnergy = 0;
+    expect(world.nextObjectCell(first.index, "fruit")).toBe(first);
+    expect(world.nextObjectCell(-1, "cache")).toBeUndefined();
+    expect([...world.selectedKeys]).toEqual([empty.key]);
+  });
+
   it("clears an egg-only hex and preserves unrelated items when clearing", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;

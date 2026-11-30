@@ -61,6 +61,7 @@ const TERRAIN_COLORS: Readonly<
   void: { fill: "#090d10", stroke: "#1b2529", overview: "#0e1417" },
 };
 const SELECTION_COLOR = "#c1e68a";
+const INSPECTION_COLOR = "#91d8d0";
 export const HYDRATION_COLORS = ["#4a3024", "#574638", "#435963", "#386e87", "#549ab0"] as const;
 
 type ObjectMarker =
@@ -429,7 +430,13 @@ export class BoardRenderer {
     return this.terrainView !== null && this.terrainView.hexSize !== this.hexSize;
   }
 
-  draw(simulation: Simulation, hoveredKey: string | null, time: number, animate = true): void {
+  draw(
+    simulation: Simulation,
+    hoveredKey: string | null,
+    time: number,
+    animate = true,
+    inspectedKey?: string,
+  ): void {
     const context = this.context;
     context.clearRect(0, 0, this.width, this.height);
     const pulse = animate ? (Math.sin(time / 220) + 1) / 2 : 0.5;
@@ -456,13 +463,15 @@ export class BoardRenderer {
       const cell = simulation.cellAt(key);
       if (!cell) continue;
       const center = this.center(cell);
-      if (this.isVisible(center)) this.drawCellFocus(center, true);
+      if (this.isVisible(center)) this.drawCellFocus(center, "selected");
     }
-    const hovered =
-      hoveredKey && !simulation.selectedKeys.has(hoveredKey) && simulation.cellAt(hoveredKey);
-    if (hovered) {
-      const center = this.center(hovered);
-      if (this.isVisible(center)) this.drawCellFocus(center, false);
+    const focusKey = inspectedKey ?? hoveredKey;
+    const focused =
+      focusKey && !simulation.selectedKeys.has(focusKey) && simulation.cellAt(focusKey);
+    if (focused) {
+      const center = this.center(focused);
+      if (this.isVisible(center))
+        this.drawCellFocus(center, inspectedKey ? "inspected" : "hovered");
     }
     for (const { source, target, amount } of scene.links) {
       const from = this.center(source);
@@ -942,9 +951,9 @@ export class BoardRenderer {
     }
   }
 
-  private drawCellFocus(center: Point, selected: boolean): void {
+  private drawCellFocus(center: Point, kind: "selected" | "inspected" | "hovered"): void {
     const context = this.context;
-    if (selected) {
+    if (kind === "selected") {
       this.hexPath(context, center, this.hexSize * 0.91);
       context.fillStyle = "rgba(193, 230, 138, 0.1)";
       context.fill();
@@ -953,8 +962,8 @@ export class BoardRenderer {
       context.stroke();
     } else {
       this.hexPath(context, center, this.hexSize * 0.86);
-      context.strokeStyle = "rgba(236, 245, 242, 0.64)";
-      context.lineWidth = Math.max(0.8, this.hexSize * 0.04);
+      context.strokeStyle = kind === "inspected" ? INSPECTION_COLOR : "rgba(236, 245, 242, 0.64)";
+      context.lineWidth = kind === "inspected" ? 2 : Math.max(0.8, this.hexSize * 0.04);
       context.stroke();
     }
   }
