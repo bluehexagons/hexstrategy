@@ -11,6 +11,7 @@ interface SpecimenArt {
   readonly height: number;
   readonly fill: string;
   readonly stroke: string;
+  readonly mature?: { readonly fill: string; readonly stroke: string; readonly detail: string };
 }
 
 const artCache = new WeakMap<SpecimenSource, SpecimenArt>();
@@ -146,6 +147,7 @@ function createArt({ genome, shape, fill, stroke }: SpecimenSource): SpecimenArt
   }
   const count = Math.max(1, shape.length);
   const hue = Math.round(genome.hue);
+  const accentHue = hue + Math.round(24 + genome.spread * 70);
   return {
     outline,
     detail,
@@ -153,6 +155,11 @@ function createArt({ genome, shape, fill, stroke }: SpecimenSource): SpecimenArt
     height: clamp(0.86 + (length / count) * 0.62, 0.86, 1.1),
     fill: `hsl(${hue} 46% 29%)`,
     stroke: `hsl(${hue} 73% 75%)`,
+    mature: {
+      fill: `hsl(${hue} 76% 49%)`,
+      stroke: `hsl(${accentHue} 88% 84%)`,
+      detail: `hsl(${hue} 64% 21%)`,
+    },
   };
 }
 
@@ -169,7 +176,7 @@ export function paintSpecimen(
     art = createArt(source);
     artCache.set(source, art);
   }
-  const ready = state === "ready";
+  const mature = state === "ready" || state === "portrait" ? art.mature : undefined;
   const imprint = state === "imprint";
   const opacity = imprint ? 0.19 : state === "waiting" ? 0.62 : 1;
 
@@ -180,14 +187,15 @@ export function paintSpecimen(
   context.lineJoin = "round";
   context.lineCap = "round";
   context.globalAlpha = opacity;
-  context.fillStyle = ready ? "#652b33" : art.fill;
-  context.strokeStyle = ready ? "#ff8a85" : art.stroke;
-  context.lineWidth = Math.max(ready ? 1.25 : 0.85, size * (ready ? 0.08 : 0.052)) / size;
+  context.fillStyle = mature?.fill ?? art.fill;
+  context.strokeStyle = mature?.stroke ?? art.stroke;
+  context.lineWidth = Math.max(mature ? 1.15 : 0.85, size * (mature ? 0.072 : 0.052)) / size;
   context.fill(art.outline);
   context.stroke(art.outline);
   if (art.detail && size >= 12 && !imprint) {
-    context.globalAlpha = opacity * 0.65;
-    context.lineWidth = Math.max(0.8, size * 0.028) / size;
+    context.globalAlpha = opacity * (mature ? 0.92 : 0.65);
+    if (mature) context.strokeStyle = mature.detail;
+    context.lineWidth = Math.max(0.8, size * (mature ? 0.04 : 0.028)) / size;
     context.stroke(art.detail);
   }
   context.restore();

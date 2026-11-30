@@ -1,4 +1,5 @@
 import {
+  collectibleForm,
   generatorProgress,
   thingProgress,
   thingRotation,
@@ -521,7 +522,7 @@ export class BoardRenderer {
     // Draw marks in layers so each can visit just the cells that need it.
     for (const cell of scene.features) {
       const center = this.center(cell);
-      if (this.isVisible(center)) this.drawCellEffects(cell, center, pulse);
+      if (this.isVisible(center)) this.drawCellEffects(cell, center);
     }
     for (const key of simulation.selectedKeys) {
       const cell = simulation.cellAt(key);
@@ -550,7 +551,7 @@ export class BoardRenderer {
         this.drawGenerator(cell.generator, center, tickFraction, sourceRate, pulse);
       for (const imprint of cell.imprints) this.drawImprint(imprint, center);
       if (cell.things.length > 0) {
-        this.drawThings(cell, center, tickFraction, pulse, animate ? simulation.ticks : undefined);
+        this.drawThings(cell, center, tickFraction, animate ? simulation.ticks : undefined);
       }
     }
     this.drawMotes(simulation);
@@ -656,9 +657,7 @@ export class BoardRenderer {
         );
       }
       if (cell.things.length > 0) {
-        context.fillStyle = cell.things.some(({ phase }) => phase === "ready")
-          ? "#ff6769"
-          : "#63dfd6";
+        context.fillStyle = collectibleForm(cell) ? "#dce8c7" : "#63dfd6";
         context.fillRect(
           cell.column * cellWidth,
           cell.row * cellHeight,
@@ -1030,9 +1029,8 @@ export class BoardRenderer {
     }
   }
 
-  private drawCellEffects(cell: SimulationCell, center: Point, pulse: number): void {
+  private drawCellEffects(cell: SimulationCell, center: Point): void {
     const context = this.context;
-    const ready = cell.things.some(({ phase }) => phase === "ready");
     if (cell.resonance > 0.02) {
       this.hexPath(context, center, this.hexSize * (0.66 + (1 - cell.resonance) * 0.25));
       context.fillStyle = `rgba(99, 223, 214, ${cell.resonance * 0.16})`;
@@ -1041,12 +1039,10 @@ export class BoardRenderer {
       context.lineWidth = Math.max(1, this.hexSize * 0.065);
       context.stroke();
     }
-    if (ready) {
-      this.hexPath(context, center, this.hexSize * (0.73 + pulse * 0.045));
-      context.fillStyle = `rgba(255, 82, 85, ${0.11 + pulse * 0.08})`;
-      context.fill();
-      context.strokeStyle = `rgba(255, 99, 101, ${0.58 + pulse * 0.36})`;
-      context.lineWidth = Math.max(1, this.hexSize * 0.055);
+    if (collectibleForm(cell)) {
+      this.hexPath(context, center, this.hexSize * 0.78);
+      context.strokeStyle = "rgba(220, 232, 199, 0.48)";
+      context.lineWidth = Math.min(1.5, Math.max(0.85, this.hexSize * 0.035));
       context.stroke();
     }
   }
@@ -1139,7 +1135,6 @@ export class BoardRenderer {
     cell: SimulationCell,
     center: Point,
     tickFraction: number,
-    pulse: number,
     animatedTick: number | undefined,
   ): void {
     const context = this.context;
@@ -1177,8 +1172,7 @@ export class BoardRenderer {
           }
         }
       }
-      const swell = thing.phase === "ready" && animatedTick !== undefined ? 1 + pulse * 0.035 : 1;
-      const size = this.hexSize * 1.08 * thingScale(thing, progress) * layout.scale * swell;
+      const size = this.hexSize * 1.08 * thingScale(thing, progress) * layout.scale;
       paintSpecimen(context, thing, position, size, rotation, thing.phase);
     }
 

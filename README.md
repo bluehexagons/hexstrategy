@@ -11,9 +11,9 @@ soil, and descendants inherit traits that help them thrive in different habitats
    phone, open the overview with **Map**.
 2. Select a hex and choose **Seed** to start a form or **Pulse** to give nearby cells energy. Open the
    inspector to see what’s growing and what resources are available.
-3. Select a hex with a red form while the world clock is running to collect it. Visit **Menu →
-   Specimens** to compare its living relatives or plant copies in a different habitat. Use
-   **Find ready** to locate forms you can collect.
+3. Use **Find mature** to locate a specimen you can collect. Select its hex and choose **Collect**
+   in **Cell Actions**. Visit **Menu → Specimens** to compare its living relatives or plant copies
+   in a different habitat.
 
 On a touchscreen, tap to select, drag to pan, and pinch to zoom. With a mouse, left-click to select,
 right-drag to pan, and scroll to zoom. The **Controls** menu lists the inputs for your device.

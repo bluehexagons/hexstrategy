@@ -347,7 +347,7 @@ export function setupMenus(actions: GameActions): void {
     const specimens = actions.specimens();
     specimenHelp.textContent = specimens.length
       ? `Choose a specimen to plant a copy. This list shows the last ${SPECIMEN_LIMIT} collected.`
-      : "Select a red form on the map to collect it on the next tick.";
+      : "Select a hex with a mature form, then choose Collect in Cell Actions.";
     specimenList.replaceChildren();
     for (const specimen of specimens) {
       const row = document.createElement("div");

@@ -4,11 +4,15 @@
 
 ## Work with a cell
 
-**Seed** adds a form. **Pulse** adds energy to the selected cell and its neighbors. Pulsing a source
-also releases a mote. **Clear** removes forms, eggs, and imprints from the selected cell.
+Select one or more hexes to use **Cell Actions**. **Seed** adds a form. **Pulse** adds energy to
+each target and its neighbors. Pulsing a source also releases a mote. **Clear** removes forms,
+eggs, and imprints. With several hexes selected, each action shows how many it can affect. For
+example, **Collect 2/5** collects one mature specimen on each of two eligible hexes.
 
-When a selected hex contains a red form, the next world tick collects one form and deselects the
-hex. Collection leaves an imprint and a successor with a mutated genome and shape.
+Mature forms take on a bolder version of their inherited palette. A thin inset border marks hexes
+where you can collect. Select those hexes and choose **Collect** to leave an imprint and a
+successor with a mutated genome and shape. Collection also works while the clock is paused and
+keeps the hexes selected.
 
 **Menu → Specimens** keeps the latest 12 collected forms. Choose a specimen, select the cells where
 you want copies, and use **Plant**. To cancel before planting, use the **×** beside the specimen
@@ -17,6 +21,7 @@ generation, and mean dormancy. **Locate** centers the view on a relative.
 
 The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Use
 **Deselect cells** to leave selected cells alone. Void cells cannot support forms.
+With nothing selected, the **A**, **S**, and **D** shortcuts act on the hex under the map cursor.
 
 ## Move and inspect
 
@@ -37,7 +42,7 @@ Use **Hydration** (H) to see soil moisture from dry brown to wet blue, or **Weat
 current conditions. The finder can locate objects, pools, rain, dense cloud, and extreme heat.
 A result opens the inspector without selecting the hex. Use **Next match** to keep looking or
 **Select hex** to use cell actions there. **Stop viewing** returns the inspector to your selection.
-**Find ready** jumps to a ready form. Select its hex when you’re ready to collect it.
+**Find mature** jumps to a hex with a mature form. Select it to use **Collect** there.
 
 ## Habitats and forms
 
@@ -62,9 +67,9 @@ matching growers, and sometimes start colonies. A pale tail signals that a mote 
 dormancy and can pass it to a new colony.
 
 Mature forms share energy with nearby growers of a similar hue. Plant copies in neighboring cells
-and watch for the blue links as a copy matures. A red form left uncollected releases one pulse after
+and watch for the blue links as a copy matures. A mature form left uncollected releases one pulse after
 roughly 5–18 seconds and may seed a neighboring hex. Dormancy, growth, and spread affect the timing,
-and high spread raises the chance of seeding. Red forms eventually die and leave organic litter.
+and high spread raises the chance of seeding. Mature forms eventually die and leave organic litter.
 The inspector shows the pulse and lifespan countdowns.
 
 ## Weather and objects

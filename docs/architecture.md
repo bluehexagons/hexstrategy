@@ -34,14 +34,16 @@ Each tick follows this order.
 2. Advance sources and distribute mature forms’ energy.
 3. Advance form growth and record mature actions that are due.
 4. Process world items, such as hatching, decay, and transport, then advance motes.
-5. Collect ready forms in selected hexes, then resolve the queued mature actions for the forms
-   that remain.
+5. Resolve queued mature actions, including pulses, behaviors, and decay.
 
-The order affects observable outcomes. For example, collection takes precedence over an
-uncollected form’s scheduled pulse or death, and newly transported litter starts decaying on
-the next tick. Resource diffusion reads the previous cell values before writing the next values.
-Incoming runoff can soak in or move again on the following tick. Pod drift chooses one claimant
-per destination before moving pods.
+Newly transported litter starts decaying on the next tick. Resource diffusion reads the previous
+cell values before writing the next values. Incoming runoff can soak in or move again on the
+following tick. Pod drift chooses one claimant per destination before moving pods.
+
+`Simulation.collectCells` is an explicit command that works between ticks, including while paused.
+It collects one mature form per eligible hex, replaces it with a descendant, and leaves an imprint.
+Selection can persist through maturity, collection, and decay. The saved phase value for mature
+forms remains `ready`.
 
 The simulation holds its own seeded random state. Tests can inject a custom random source, and
 such worlds cannot be saved. To replay an existing run, restore its starting snapshot and repeat
@@ -57,8 +59,9 @@ the map projection. The page stays fullscreen without scrolling the board.
 
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains
-rules using the simulation’s status and interaction methods. Keep those messages aligned with the
-actual behavior when changing a rule.
+rules using the simulation’s status and interaction methods. Cell Actions uses the simulation’s
+eligibility rules to count targets across the selection. Use the same eligibility rule for an
+action and its board marker when the action calls for one.
 
 ## Persistence
 
@@ -77,5 +80,5 @@ cannot silently replace a newer save using an older listing.
 ## Project origins
 
 This game grew from a 2008–2011 Canvas prototype. The current design retains the timed simulation,
-inherited silhouettes, selection-driven collection, and imprints. The old factory, enemy, and
+inherited silhouettes, specimen collection, and imprints. The old factory, enemy, and
 pathfinding experiments informed energy sources, autonomous motes, and local movement.

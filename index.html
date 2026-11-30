@@ -56,10 +56,10 @@
             class="ready-nav"
             id="find-ready-button"
             type="button"
-            title="Center the camera on the next ready form"
+            title="Center the camera on the next mature form"
             disabled
           >
-            <small>Find ready</small><b id="ready-count">0</b>
+            <small>Find mature</small><b id="ready-count">0</b>
           </button>
         </section>
         <div class="game-header-actions">
@@ -108,8 +108,9 @@
         </div>
       </details>
 
-      <div class="action-dock hud-panel">
-        <div class="action-buttons" aria-label="World actions" role="group">
+      <section class="action-dock hud-panel" aria-labelledby="cell-actions-heading">
+        <div class="action-toolbar">
+          <h2 id="cell-actions-heading">Cell Actions</h2>
           <button
             class="hud-button"
             id="selection-mode-button"
@@ -120,30 +121,6 @@
             Multi
           </button>
           <button
-            class="hud-button primary"
-            id="seed-button"
-            type="button"
-            title="Add a form to selected or hovered cells"
-          >
-            <span id="seed-label">Seed</span> <kbd>A</kbd>
-          </button>
-          <button
-            class="hud-button pulse"
-            id="pulse-button"
-            type="button"
-            title="Add energy to selected cells and their neighbors"
-          >
-            Pulse <kbd>S</kbd>
-          </button>
-          <button
-            class="hud-button"
-            id="clear-button"
-            type="button"
-            title="Remove forms, eggs, and imprints"
-          >
-            Clear <kbd>D</kbd>
-          </button>
-          <button
             class="hud-button clock-button"
             id="pause-button"
             type="button"
@@ -151,10 +128,59 @@
             title="Pause the world clock"
           >
             <span class="clock-indicator" id="clock-indicator" aria-hidden="true"></span>
-            <span id="clock-label">Pause</span> <kbd>P</kbd>
+            <span id="clock-label">Pause</span> <kbd aria-hidden="true">P</kbd>
           </button>
         </div>
-      </div>
+        <div class="action-buttons">
+          <button
+            class="hud-button"
+            id="seed-button"
+            type="button"
+            title="Add a form to selected cells"
+            disabled
+          >
+            <span
+              ><span class="cell-action-label" id="seed-label">Seed</span>
+              <kbd aria-hidden="true">A</kbd></span
+            >
+            <small class="cell-action-count" hidden></small>
+          </button>
+          <button
+            class="hud-button pulse"
+            id="pulse-button"
+            type="button"
+            title="Add energy to selected cells and their neighbors"
+            disabled
+          >
+            <span
+              ><span class="cell-action-label">Pulse</span> <kbd aria-hidden="true">S</kbd></span
+            >
+            <small class="cell-action-count" hidden></small>
+          </button>
+          <button
+            class="hud-button primary"
+            id="collect-button"
+            type="button"
+            title="Collect one mature form per selected cell"
+            disabled
+          >
+            <span class="cell-action-label">Collect</span>
+            <small class="cell-action-count" hidden></small>
+          </button>
+          <button
+            class="hud-button"
+            id="clear-button"
+            type="button"
+            title="Remove forms, eggs, and imprints"
+            disabled
+          >
+            <span
+              ><span class="cell-action-label">Clear</span> <kbd aria-hidden="true">D</kbd></span
+            >
+            <small class="cell-action-count" hidden></small>
+          </button>
+        </div>
+      </section>
 
       <div class="navigation-hud hud-panel">
         <div class="overview-wrap" id="overview-panel">
@@ -288,8 +314,8 @@
               <dt>Select</dt>
               <dd>
                 Click or tap a cell. Drag to select several with the mouse. Hold
-                <kbd>Shift</kbd> to add cells, or use Multi to toggle them. Use Find ready to jump
-                to a red form.
+                <kbd>Shift</kbd> to add cells, or use Multi to toggle them. Use Find mature to jump
+                to a mature form.
               </dd>
             </div>
             <div>
@@ -318,7 +344,9 @@
               <dt>Cell actions</dt>
               <dd>
                 <kbd>A</kbd> seeds a form. <kbd>S</kbd> adds energy and releases a mote from a
-                source. <kbd>D</kbd> clears forms, eggs, and imprints.
+                source. <kbd>D</kbd> clears forms, eggs, and imprints. Select a marked hex and
+                choose <strong>Collect</strong> in Cell Actions to collect a mature form. Each
+                action shows how many selected hexes it applies to when several are selected.
               </dd>
             </div>
             <div>
@@ -328,7 +356,7 @@
             <div>
               <dt>Ecology</dt>
               <dd>
-                A red form pulses once after an inherited delay and may seed a neighboring hex.
+                A mature form pulses once after an inherited delay and may seed a neighboring hex.
                 Rooted forms draw energy into their hex. Roaming forms feed and leave energy behind.
                 Flux forms store energy during one phase of the source cycle and release it during
                 the other. Blue arrows show energy flowing to growers of a similar hue.
@@ -366,7 +394,7 @@
               <dd>
                 Choose an object type in <strong>Overview</strong> and use <strong>Find</strong> to
                 inspect a matching hex. Use <strong>Next match</strong> to keep looking or
-                <strong>Select hex</strong> to collect forms and use cell actions there.
+                <strong>Select hex</strong> to make its Cell Actions available.
               </dd>
               <dd>
                 Gray stone outcrops shelter forms from heat and slow evaporation. Teal seep stones

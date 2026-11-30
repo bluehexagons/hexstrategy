@@ -316,8 +316,7 @@ describe("Simulation", () => {
     const world = new Simulation(() => 0.5, false, 91_117);
     const [sample, ...sites] = buildableCells(world, MAX_WORLD_THINGS + 2);
     readyForm(world, sample!, { spread: 0 });
-    world.selectCell(sample!.key);
-    world.advance(TICK_MS);
+    world.collectCells([sample!.key]);
     const specimen = world.specimens[0]!;
     const keys = sites.map(({ key }) => key);
 
@@ -354,7 +353,7 @@ describe("Simulation", () => {
     expect(thingScale(thing, 1)).toBe(1);
   });
 
-  it("picks a mature thing, inherits its genome, and retains its imprint", () => {
+  it("leaves a selected form alone until collected and keeps its imprint and successor", () => {
     const simulation = new Simulation(() => 0.5, false, 44);
     const [cell] = buildableCells(simulation, 1);
     if (!cell) throw new Error("Expected a buildable cell");
@@ -364,6 +363,13 @@ describe("Simulation", () => {
     if (!original) throw new Error("Expected a seeded thing");
 
     simulation.advance(220 * TICK_MS);
+    expect(original.phase).toBe("ready");
+    expect(simulation.samples).toBe(0);
+    expect(cell.imprints).toHaveLength(0);
+
+    simulation.setPaused(true);
+    const tick = simulation.ticks;
+    expect(simulation.collectCells(simulation.selectedKeys)).toBe(1);
     const successor = cell.things[0];
 
     expect(simulation.samples).toBe(1);
@@ -372,7 +378,9 @@ describe("Simulation", () => {
     expect(successor?.generation).toBe(2);
     expect(successor?.id).not.toBe(original.id);
     expect(successor?.genome.growthRate).toBeCloseTo(original.genome.growthRate);
-    expect(simulation.selectedKeys.has(cell.key)).toBe(false);
+    expect(simulation.selectedKeys.has(cell.key)).toBe(true);
+    expect(simulation.ticks).toBe(tick);
+    expect(simulation.paused).toBe(true);
   });
 
   it("can echo a picked mutation into an open neighboring cell", () => {
@@ -386,34 +394,34 @@ describe("Simulation", () => {
         candidate.row < MAP_ROWS - 4,
     );
     if (!cell) throw new Error("Expected an interior buildable cell");
-    simulation.seedCells([cell.key]);
-    simulation.selectCell(cell.key);
-
-    for (let tick = 0; tick < 300 && simulation.samples === 0; tick += 1) {
-      simulation.advance(TICK_MS);
-    }
+    readyForm(simulation, cell, {});
+    expect(simulation.collectCells([cell.key])).toBe(1);
 
     expect(simulation.samples).toBe(1);
     expect(simulation.thingCount).toBe(2);
     expect(simulation.motes.length).toBe(1);
   });
 
-  it("collects every selected ready form and stops echoing at the population limit", () => {
+  it("collects once per eligible target and stops echoing at the population limit", () => {
     const world = new Simulation(() => 0, false, 91_117);
     const first = world.cellAt("20,20")!;
     const second = world.cellAt("21,20")!;
-    const filler = buildableCells(world, 717);
+    const filler = buildableCells(world, 716);
     world.seedCells(filler.map(({ key }) => key));
     for (const cell of [first, second]) {
       readyForm(world, cell, { spread: 0.58 });
       world.selectCell(cell.key, "add");
     }
+    world.seedCells([first.key]);
+    const otherMatureForm = first.things[1]!;
+    otherMatureForm.phase = "ready";
     expect(world.thingCount).toBe(719);
 
-    world.advance(TICK_MS);
+    expect(world.collectCells([first.key, filler[0]!.key, "2,2", first.key, second.key])).toBe(2);
     expect(world.samples).toBe(2);
     expect(world.thingCount).toBe(720);
     expect(first.things[0]!.generation).toBe(2);
+    expect(first.things[1]).toBe(otherMatureForm);
     expect(second.things[0]!.generation).toBe(2);
   });
 
@@ -1319,7 +1327,7 @@ describe("decomposition", () => {
     expect(cell.hydration - bare.hydration + cell.surfaceWater).toBeCloseTo(released, 8);
   });
 
-  it("leaves a mature form's reserves as litter while allowing collection on its last tick", () => {
+  it("lets selected forms expire unless collected before their last tick", () => {
     const world = new Simulation(undefined, false, 91_117);
     const [expired, collected] = buildableCells(world, 2);
     const form = readyForm(world, expired!, { spread: 0, dormancy: 1.3 });
@@ -1329,7 +1337,9 @@ describe("decomposition", () => {
     form.storedHydration = 0.08;
     const saved = readyForm(world, collected!, { spread: 0 });
     saved.decaysAt = 1;
-    world.selectCell(collected!.key);
+    world.selectCell(expired!.key);
+    world.selectCell(collected!.key, "add");
+    world.collectCells([collected!.key]);
 
     world.advance(TICK_MS);
 
@@ -1621,7 +1631,7 @@ describe("evolving ecology", () => {
     }
   });
 
-  it("collects a selected form before its automatic pulse and resets the clock when replanting", () => {
+  it("collects a form before its automatic pulse and resets the clock when replanting", () => {
     const world = new Simulation(() => 0.5, false, 91_117);
     const cell = world.cellAt("20,20")!;
     const target = world.cellAt("21,20")!;
@@ -1630,8 +1640,7 @@ describe("evolving ecology", () => {
     form.storedEnergy = 0.25;
     form.storedHydration = 0.2;
     const hydration = cell.hydration;
-    world.selectCell(cell.key);
-    world.advance(TICK_MS);
+    world.collectCells([cell.key]);
     expect(world.samples).toBe(1);
     expect(cell.resonance).toBe(0);
     expect(cell.energy).toBeGreaterThan(0.4);
@@ -1654,19 +1663,12 @@ describe("evolving ecology", () => {
     const form = readyForm(world, cell, { temperament: 0.35, spread: 0 });
     form.storedHydration = 0.13;
     form.nextBehaviorTick = 2;
-    const control = Simulation.restore(world.snapshot());
-    for (const map of [world, control]) fixWeather(map, { sunlight: 0, vapor: 1 });
-    world.selectCell(cell.key);
+    const water = cell.hydration + cell.surfaceWater;
+    world.collectCells([cell.key]);
 
-    world.advance(TICK_MS);
-    control.advance(TICK_MS);
-
-    const untouched = control.cellAt(cell.key)!;
     expect(world.samples).toBe(1);
     expect(cell.hydration).toBe(1);
-    expect(cell.hydration + cell.surfaceWater).toBeCloseTo(
-      untouched.hydration + untouched.surfaceWater + form.storedHydration,
-    );
+    expect(cell.hydration + cell.surfaceWater).toBeCloseTo(water + form.storedHydration);
   });
 
   it("resumes a saved maturity countdown and starts a fresh countdown for older saves", () => {
@@ -1930,8 +1932,7 @@ describe("evolving ecology", () => {
     const loaded = Simulation.restore(world.snapshot());
     const saved = loaded.cellAt(landing.key)!;
     expect(saved.things[0]?.lastMove).toEqual(form.lastMove);
-    loaded.selectCell(saved.key);
-    loaded.advance(TICK_MS);
+    expect(loaded.collectCells([saved.key])).toBe(1);
     const childLift = saved.things[0]!.genome.lift!;
     expect(childLift).not.toBe(form.genome.lift);
     expect(Math.abs(childLift - form.genome.lift!)).toBeLessThanOrEqual(0.25);
@@ -2151,8 +2152,7 @@ describe("evolving ecology", () => {
     world.seedCells([origin!.key]);
     const original = origin!.things[0]!;
     original.phase = "ready";
-    world.selectCell(origin!.key);
-    world.advance(TICK_MS);
+    world.collectCells([origin!.key]);
     const specimen = world.specimens[0]!;
 
     expect(specimen.origin).toEqual({ column: origin!.column, row: origin!.row });
@@ -2167,9 +2167,7 @@ describe("evolving ecology", () => {
     expect(basinForm.phase).toBe("waiting");
 
     basinForm.phase = ridgeForm.phase = "ready";
-    world.selectCell(basin.key);
-    world.selectCell(ridge.key, "add");
-    world.advance(TICK_MS);
+    world.collectCells([basin.key, ridge.key]);
     expect(basin.things[0]!.genome.dormancy).toBeLessThan(original.genome.dormancy);
     expect(ridge.things[0]!.genome.dormancy).toBeGreaterThan(original.genome.dormancy);
     expect(world.specimens.map(({ number }) => number)).toEqual([3, 2, 1]);
@@ -2308,8 +2306,7 @@ describe("evolving ecology", () => {
     const [cell] = buildableCells(world, 1);
     world.seedCells([cell!.key]);
     cell!.things[0]!.phase = "ready";
-    world.selectCell(cell!.key);
-    world.advance(TICK_MS);
+    world.collectCells([cell!.key]);
     const snapshot = world.snapshot();
 
     expect(Simulation.restore(snapshot).snapshot()).toEqual(snapshot);
@@ -2341,14 +2338,12 @@ describe("specimen lineages", () => {
     )!;
     world.seedCells([basin.key, secondBasin.key]);
     basin.things[0]!.phase = "ready";
-    world.selectCell(basin.key);
-    world.advance(TICK_MS);
+    world.collectCells([basin.key]);
 
     const founder = world.specimens[0]!;
     world.seedCells([secondBasin.key, ridge.key], founder.number);
     ridge.things[0]!.phase = "ready";
-    world.selectCell(ridge.key);
-    world.advance(TICK_MS);
+    world.collectCells([ridge.key]);
     const relative = world.specimens[0]!;
     expect(relative.form.lineageNumber).toBe(founder.number);
     world.seedCells([field.key], relative.number);

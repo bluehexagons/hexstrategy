@@ -178,6 +178,18 @@ export function maturePulseRemaining(thing: Thing, tick: number): number | undef
   return undefined;
 }
 
+export function collectibleForm({ things }: SimulationCell): Thing | undefined {
+  return things.find(({ phase }) => phase === "ready");
+}
+
+export function canSeedCell(cell: SimulationCell): boolean {
+  return cell.buildable && cell.things.length < MAX_THINGS_PER_CELL;
+}
+
+export function canClearCell(cell: SimulationCell): boolean {
+  return Boolean(cell.things.length || cell.imprints.length || cell.items?.egg);
+}
+
 interface MatureAction {
   readonly cell: SimulationCell;
   readonly thing: Thing;
@@ -564,7 +576,7 @@ export class Simulation {
     this.activity = [
       `Procedural lattice ${this.seedLabel} online: ${MAP_COLUMNS} × ${MAP_ROWS} cells.`,
       "Sources diffuse energy and release autonomous motes.",
-      "Select a form to pick its next variation when red. Pulse to brighten nearby cells.",
+      "Collect mature forms from Cell Actions. Pulse to energize nearby cells.",
     ];
 
     this.generateCells();
@@ -771,9 +783,7 @@ export class Simulation {
   }
 
   nextReadyCell(afterIndex: number): SimulationCell | undefined {
-    return this.nextMatchingCell(afterIndex, (cell) =>
-      cell.things.some(({ phase }) => phase === "ready"),
-    );
+    return this.nextMatchingCell(afterIndex, (cell) => Boolean(collectibleForm(cell)));
   }
 
   nextObjectCell(afterIndex: number, kind?: WorldObjectKind): SimulationCell | undefined {
@@ -954,7 +964,7 @@ export class Simulation {
         if (this.addThing(cell, 1)) seeded += 1;
         continue;
       }
-      if (!cell?.buildable || cell.things.length >= MAX_THINGS_PER_CELL) continue;
+      if (!cell || !canSeedCell(cell)) continue;
       cell.things.push({
         ...specimen.form,
         id: `thing-${this.nextThingId++}`,
@@ -986,7 +996,7 @@ export class Simulation {
     let cleared = 0;
     for (const key of new Set(keys)) {
       const cell = this.cellAt(key);
-      if (!cell || (!cell.things.length && !cell.imprints.length && !cell.items?.egg)) continue;
+      if (!cell || !canClearCell(cell)) continue;
       for (const thing of cell.things) {
         cell.energy += thing.storedEnergy ?? 0;
         if (thing.storedHydration) returnGroundWater(cell, thing.storedHydration);
@@ -1003,6 +1013,20 @@ export class Simulation {
     }
     if (cleared > 0) this.log(`Cleared ${cleared} ${cleared === 1 ? "cell" : "cells"}.`);
     return cleared;
+  }
+
+  collectCells(keys: Iterable<string>): number {
+    let population = this.thingCount;
+    let collected = 0;
+    for (const key of new Set(keys)) {
+      const cell = this.cellAt(key);
+      if (!cell) continue;
+      const form = collectibleForm(cell);
+      if (!form) continue;
+      population += this.pickThing(cell, form, population < MAX_WORLD_THINGS);
+      collected += 1;
+    }
+    return collected;
   }
 
   pulseCells(keys: Iterable<string>): number {
@@ -1169,16 +1193,8 @@ export class Simulation {
     this.tickGenerators();
     this.distributeMatureEnergy();
     const { matureActions, population } = this.tickThings();
-    let totalThings = this.tickWorldItems(population);
-    totalThings = this.tickMotes(totalThings);
-
-    for (const key of this.selectedKeys) {
-      const cell = this.cellAt(key);
-      const readyThing = cell?.things.find(({ phase }) => phase === "ready");
-      if (cell && readyThing)
-        totalThings += this.pickThing(cell, readyThing, totalThings < MAX_WORLD_THINGS);
-    }
-    this.runMatureActions(matureActions, totalThings);
+    const afterItems = this.tickWorldItems(population);
+    this.runMatureActions(matureActions, this.tickMotes(afterItems));
   }
 
   private balanceResources(): void {
@@ -1564,7 +1580,6 @@ export class Simulation {
 
   private runMatureActions(actions: readonly MatureAction[], totalThings: number): void {
     for (const { cell, thing, pulse, act } of actions) {
-      // A form collected on the same tick has already been replaced.
       const index = cell.things.indexOf(thing);
       if (index < 0) continue;
       if (thing.decaysAt !== undefined && this.ticks >= thing.decaysAt) {
@@ -1991,7 +2006,6 @@ export class Simulation {
       form: thing,
     });
     if (this.specimens.length > SPECIMEN_LIMIT) this.specimens.pop();
-    this.selectedKeys.delete(cell.key);
     this.log(`Picked generation ${thing.generation + 1} at ${cell.column + 1}.${cell.row + 1}.`);
 
     if (canSpread && shouldSpread) {
@@ -2033,7 +2047,7 @@ export class Simulation {
     generation: number,
     parent?: ParentTraits,
   ): Thing | null {
-    if (!cell?.buildable || cell.things.length >= MAX_THINGS_PER_CELL) return null;
+    if (!cell || !canSeedCell(cell)) return null;
     const thing = this.createThing(cell.terrain, generation, parent);
     cell.things.push(thing);
     return thing;

@@ -7,6 +7,9 @@ import {
   type Point,
 } from "./renderer";
 import {
+  canClearCell,
+  canSeedCell,
+  collectibleForm,
   flightRange,
   formBehaviorLabel,
   LANDMARK_NAMES,
@@ -100,6 +103,7 @@ const seedButton = element("seed-button", HTMLButtonElement);
 const seedLabel = element("seed-label", HTMLSpanElement);
 const specimenButton = element("specimen-armed", HTMLButtonElement);
 const pulseButton = element("pulse-button", HTMLButtonElement);
+const collectButton = element("collect-button", HTMLButtonElement);
 const clearButton = element("clear-button", HTMLButtonElement);
 const pauseButton = element("pause-button", HTMLButtonElement);
 const zoomOutButton = element("zoom-out-button", HTMLButtonElement);
@@ -108,6 +112,20 @@ const cameraResetButton = element("camera-reset-button", HTMLButtonElement);
 const selectionModeButton = element("selection-mode-button", HTMLButtonElement);
 const statusToast = element("status-toast", HTMLDivElement);
 const mapAnnouncer = element("map-announcer", HTMLDivElement);
+
+const cellActions = [
+  { button: seedButton, accepts: canSeedCell, run: runSeedAction, limit: seedCapacity },
+  { button: pulseButton, accepts: (cell: SimulationCell) => cell.buildable, run: runPulseAction },
+  { button: collectButton, accepts: collectibleForm, run: runCollectAction },
+  { button: clearButton, accepts: canClearCell, run: runClearAction },
+].map(({ button, accepts, run, limit }) => ({
+  button,
+  accepts,
+  run,
+  limit,
+  label: button.querySelector<HTMLElement>(".cell-action-label")!,
+  count: button.querySelector<HTMLElement>(".cell-action-count")!,
+}));
 
 let simulation: Simulation;
 let armedSpecimen: number | undefined;
@@ -157,11 +175,11 @@ function selectedCells(): SimulationCell[] {
 }
 
 function actionKeys(): string[] {
+  if (simulation.selectedKeys.size > 0) return [...simulation.selectedKeys];
   if (inspectedCell) {
     showToast("Choose Select hex to use cell actions here.");
     return [];
   }
-  if (simulation.selectedKeys.size > 0) return [...simulation.selectedKeys];
   if (hoveredKey) return [hoveredKey];
   showToast("Select or point to a cell.");
   return [];
@@ -176,7 +194,7 @@ function describeCell(cell: SimulationCell): string {
   const contents =
     cell.things.length === 0
       ? "no forms"
-      : `${plural(waiting, "waiting form")}, ${plural(growing, "growing form")}, ${plural(ready, "ready form")}`;
+      : `${plural(waiting, "waiting form")}, ${plural(growing, "growing form")}, ${plural(ready, "mature form")}`;
   const source = cell.generator ? " Energy source." : "";
   const landmark = cell.landmark ? ` ${LANDMARK_NAMES[cell.landmark]}.` : "";
   const cache = cell.cachedEnergy > 0 ? ` ${WORLD_OBJECT_NAMES.cache}.` : "";
@@ -293,7 +311,7 @@ function formMarkup(form: Thing): string {
     decaysAt,
   } = form;
   const range = flightRange(genome);
-  const phaseLabel = phase === "ready" ? "Ready" : phase === "growing" ? "Growing" : "Waiting";
+  const phaseLabel = phase === "ready" ? "Mature" : phase === "growing" ? "Growing" : "Waiting";
   const pulseTicks = maturePulseRemaining(form, simulation.ticks);
   const reserves = [
     storedEnergy ? `${Math.round(storedEnergy * 100)}% energy` : "",
@@ -327,7 +345,7 @@ function formMarkup(form: Thing): string {
 function selectionMarkup(): string {
   const cells = inspectedCell ? [inspectedCell] : selectedCells();
   if (cells.length === 0) {
-    return `<p>Select a hex to see its resources, objects, and forms. Red forms are ready to collect.</p>`;
+    return `<p>Select a hex to see its resources, objects, and forms.</p>`;
   }
 
   const things = cells.reduce((total, cell) => total + cell.things.length, 0);
@@ -360,12 +378,6 @@ function selectionMarkup(): string {
       </div>
     </div>`
     : "";
-  const collectionNote =
-    ready === 0 || inspectedCell
-      ? ""
-      : simulation.paused
-        ? "Resume the clock to collect one ready form per selected cell."
-        : "Collecting one ready form per selected cell on the next tick.";
   if (!singleCell) {
     const voidCells = cells.length - buildableCells.length;
     const generation = cells.reduce(
@@ -377,12 +389,11 @@ function selectionMarkup(): string {
       ${resourceMarkup}
       <dl class="selection-stats">
         <div><dt>Forms</dt><dd>${things}</dd></div>
-        <div><dt>Ready</dt><dd>${ready}</dd></div>
+        <div><dt>Mature</dt><dd>${ready}</dd></div>
         <div><dt>Imprints</dt><dd>${imprints}</dd></div>
         <div><dt>Max gen</dt><dd>${generation || "—"}</dd></div>
       </dl>
-      ${voidCells ? `<p>${plural(voidCells, "void cell")} cannot be seeded or pulsed.</p>` : ""}
-      ${collectionNote ? `<p>${collectionNote}</p>` : ""}`;
+      ${voidCells ? `<p>${plural(voidCells, "void cell")} cannot be seeded or pulsed.</p>` : ""}`;
   }
 
   const ecology = `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`;
@@ -396,17 +407,15 @@ function selectionMarkup(): string {
     sending ? `Sending energy to ${plural(sending, "hex", "hexes")}` : "",
     receiving ? `Receiving energy from ${plural(receiving, "hex", "hexes")}` : "",
   ].filter(Boolean);
-  const hint =
-    collectionNote ||
-    (inspectedCell
-      ? "Select this hex to collect or use cell actions."
-      : !singleCell.buildable
-        ? "Void cells cannot be seeded or pulsed."
-        : singleCell.generator
-          ? "Pulse this source to release a mote."
-          : things === 0
-            ? "Seed this cell to grow a form."
-            : "");
+  const hint = inspectedCell
+    ? "Select this hex to use Cell Actions here."
+    : !singleCell.buildable
+      ? "Void cells cannot be seeded or pulsed."
+      : singleCell.generator
+        ? "Pulse this source to release a mote."
+        : things === 0
+          ? "Seed this cell to grow a form."
+          : "";
   return `
     <div class="selection-profile">
       <h2>${title}</h2>
@@ -475,7 +484,30 @@ function toggleMapLayer(layer: "hydration" | "weather"): void {
   setMapLayer(mapLayerSelect.value === layer ? "terrain" : layer);
 }
 
-function syncSelection(): void {
+function seedCapacity(population?: number): number {
+  return Math.max(0, MAX_WORLD_THINGS - (population ?? simulation.thingCount));
+}
+
+function syncCellActions(population?: number): void {
+  const cells = selectedCells();
+  for (const { button, label, count, accepts, limit } of cellActions) {
+    let eligible = 0;
+    for (const cell of cells) if (accepts(cell)) eligible += 1;
+    const available = eligible && limit ? Math.min(eligible, limit(population)) : eligible;
+    const text = cells.length > 1 ? `${available}/${cells.length}` : "";
+    if (count.textContent !== text) count.textContent = text;
+    count.hidden = !text;
+    const accessibleLabel = label.textContent;
+    const name = text
+      ? `${accessibleLabel}, ${available} of ${cells.length} cells`
+      : accessibleLabel;
+    if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
+    if (available === 0 && document.activeElement === button) canvas.focus({ preventScroll: true });
+    button.disabled = available === 0;
+  }
+}
+
+function syncSelection(population?: number): void {
   const count = simulation.selectedKeys.size;
   const cell =
     inspectedCell ??
@@ -503,6 +535,7 @@ function syncSelection(): void {
   nextObjectButton.hidden = !inspectedCell;
   selectInspectedButton.hidden = !inspectedCell;
   if (inspector.open) renderSelection();
+  syncCellActions(population);
   updateCanvasDescription();
   boardDirty = true;
   queueFrame();
@@ -532,7 +565,7 @@ function syncInterface(): void {
   ) {
     armSpecimen();
   }
-  syncSelection();
+  syncSelection(stats.forms);
   if (cellHint.classList.contains("visible")) refreshCellHint();
   overviewDirty = true;
 }
@@ -602,8 +635,7 @@ function armSpecimen(number?: number): void {
   }
 }
 
-function runSeedAction(): void {
-  const keys = actionKeys();
+function runSeedAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
   const specimen = armedSpecimen;
   const seeded = simulation.seedCells(keys, specimen);
@@ -623,8 +655,7 @@ function runSeedAction(): void {
   showToast(limit ? `${result} World population limit reached.` : result);
 }
 
-function runClearAction(): void {
-  const keys = actionKeys();
+function runClearAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
   const cleared = simulation.clearCells(keys);
   if (cleared > 0) renderer.invalidateWorld();
@@ -634,13 +665,25 @@ function runClearAction(): void {
   );
 }
 
-function runPulseAction(): void {
-  const keys = actionKeys();
+function runPulseAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
   const pulsed = simulation.pulseCells(keys);
   if (pulsed > 0) renderer.invalidateWorld();
   syncInterface();
   showToast(pulsed > 0 ? `Pulsed ${plural(pulsed, "cell")}.` : "Void cells cannot be pulsed.");
+}
+
+function runCollectAction(keys: string[]): void {
+  const collected = simulation.collectCells(keys);
+  if (collected > 0) renderer.invalidateWorld();
+  syncInterface();
+  showToast(
+    collected === 1
+      ? `Collected specimen ${simulation.samples}.`
+      : collected > 0
+        ? `Collected ${collected} specimens.`
+        : "No mature forms in the selection.",
+  );
 }
 
 function togglePause(): void {
@@ -731,7 +774,7 @@ function refreshCellHint(): void {
   let text = "";
   if (cell) {
     const details = [`Cell ${cell.column + 1}.${cell.row + 1}`, cell.terrain];
-    if (cell.things.some(({ phase }) => phase === "ready")) details.push("ready");
+    if (collectibleForm(cell)) details.push("mature");
     else if (cell.generator) details.push("source");
     else if (cell.things.length) details.push("form");
     if (cell.landmark) details.push(LANDMARK_NAMES[cell.landmark]);
@@ -1109,7 +1152,9 @@ canvas.addEventListener("focus", () => {
   announceCursor();
 });
 
-seedButton.addEventListener("click", runSeedAction);
+for (const { button, run } of cellActions) {
+  button.addEventListener("click", () => run([...simulation.selectedKeys]));
+}
 deselectButton.addEventListener("click", () => {
   if (inspectedCell) stopViewingObject();
   else deselectCells();
@@ -1119,10 +1164,9 @@ selectInspectedButton.addEventListener("click", () => {
 });
 specimenButton.addEventListener("click", () => {
   armSpecimen();
+  syncCellActions();
   canvas.focus();
 });
-pulseButton.addEventListener("click", runPulseAction);
-clearButton.addEventListener("click", runClearAction);
 pauseButton.addEventListener("click", togglePause);
 
 function zoomFromCenter(factor: number): void {
@@ -1156,7 +1200,7 @@ findReadyButton.addEventListener("click", () => {
   lastReadyIndex = cell.index;
   if (compactCameraQuery.matches) inspector.open = false;
   centerOnCell(cell);
-  showToast(`Ready at ${cell.column + 1}.${cell.row + 1}. Select this cell to collect.`);
+  showToast(`Mature form at ${cell.column + 1}.${cell.row + 1}.`);
 });
 
 function isWorldObjectKind(value: string): value is WorldObjectKind {
@@ -1307,20 +1351,11 @@ function frame(time: number): void {
   frameId = 0;
   const elapsed = Math.min(1000, Math.max(0, time - previousFrame));
   previousFrame = time;
-  const previousSamples = simulation.samples;
   const processedTicks = simulation.advance(elapsed);
   if (processedTicks > 0) syncInterface();
   const animate = !simulation.paused && !reducedMotionQuery.matches;
   const redraw = animate || boardDirty || overviewDirty || renderer.needsZoomRedraw(time);
   if (redraw) drawWorld(time, animate);
-  const collected = simulation.samples - previousSamples;
-  if (collected > 0) {
-    showToast(
-      collected === 1
-        ? `Collected specimen ${simulation.samples}.`
-        : `Collected ${collected} specimens.`,
-    );
-  }
   if (!simulation.paused) {
     if (redraw) framesSinceSample += 1;
     const fpsElapsed = time - fpsStart;
@@ -1345,6 +1380,7 @@ setupMenus({
   specimens: () => simulation.specimens,
   armSpecimen: (number) => {
     armSpecimen(number);
+    syncCellActions();
     showToast("Select cells, then choose Plant.");
   },
   lineageHabitats: (number) => simulation.lineageHabitats(number),
