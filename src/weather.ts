@@ -3,7 +3,8 @@ import { clamp, valueNoise } from "./noise";
 
 export const WEATHER_PATCH_SIZE = 4;
 const WIND_SPEED = 0.04; // Fraction of a patch carried east each tick.
-const RAIN_THRESHOLD = 0.00045;
+const SHOWER_START = 0.006;
+const SHOWER_END = 0.0035;
 const MAX_RAIN = 0.021;
 
 export interface CloudState {
@@ -25,6 +26,17 @@ function cloudCover(front: number, vapor: number): number {
 
 function skylight(cover: number): number {
   return clamp((0.87 - cover) / 0.55);
+}
+
+function rainfall(vapor: number, charge: number, cover: number, previousRain: number): number {
+  const intensity =
+    MAX_RAIN *
+    clamp((vapor - 0.49) / 0.32) *
+    clamp((charge - 0.48) / 0.17) *
+    clamp((cover - 0.55) / 0.28);
+  // Let passing showers taper, but give clouds time to build up again between showers.
+  const threshold = previousRain >= SHOWER_END ? SHOWER_END : SHOWER_START;
+  return intensity >= threshold ? intensity : 0;
 }
 
 function isInRange(value: unknown, maximum = 1): value is number {
@@ -112,7 +124,8 @@ export class Weather {
       patch.charge = isInRange(saved?.charge)
         ? saved.charge
         : this.incomingCharge(column, row, tick);
-      patch.rain = isInRange(saved?.rain, MAX_RAIN) ? saved.rain : 0;
+      const rain = saved?.rain;
+      patch.rain = isInRange(rain, MAX_RAIN) && rain >= SHOWER_END ? rain : 0;
       patch.collected = isInRange(saved?.collected) ? saved.collected : 0;
       this.updateLight(patch, front);
     }
@@ -139,12 +152,7 @@ export class Weather {
         const warmth = skylight(cover);
         const energyTarget = 0.24 + warmth * 0.31 + front * 0.43 + Math.min(vapor, 1) * 0.13;
         const charge = carriedCharge + (energyTarget - carriedCharge) * 0.05;
-        const rainfall =
-          MAX_RAIN *
-          clamp((vapor - 0.49) / 0.32) *
-          clamp((charge - 0.48) / 0.17) *
-          clamp((cover - 0.55) / 0.28);
-        patch.rain = rainfall >= RAIN_THRESHOLD ? rainfall : 0;
+        patch.rain = rainfall(vapor, charge, cover, patch.rain);
         patch.vapor = vapor - patch.rain;
         patch.charge = charge - patch.rain * 3;
         patch.collected = 0;

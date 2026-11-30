@@ -839,6 +839,38 @@ describe("weather", () => {
     expect(world.weather.snapshot()).toEqual(paused);
   });
 
+  it.each([91_117, 123_456])(
+    "keeps showers local while allowing heavy rain in world %i",
+    (seed) => {
+      const world = new Simulation(undefined, true, seed);
+      const patches = world.weather.patches;
+      const ticks = 480;
+      let rainyPatchTicks = 0;
+      let strongestRain = 0;
+      for (let tick = 0; tick < ticks; tick += 1) {
+        world.advance(TICK_MS);
+        for (const { rain } of patches) {
+          if (rain > 0) rainyPatchTicks += 1;
+          strongestRain = Math.max(strongestRain, rain);
+        }
+      }
+      expect(rainyPatchTicks / (ticks * patches.length)).toBeLessThan(0.1);
+      expect(strongestRain).toBeGreaterThanOrEqual(0.009);
+    },
+  );
+
+  it("restores active showers and drops old drizzle below the shower threshold", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const saved = world.snapshot();
+    const [drizzle, shower] = saved.weather!;
+    drizzle!.rain = 0.001;
+    shower!.rain = 0.004;
+
+    const restored = Simulation.restore(saved).weather.snapshot();
+    expect(restored[0]).toEqual({ ...drizzle, rain: 0 });
+    expect(restored[1]).toEqual(shower);
+  });
+
   it("collects the surface water lost to evaporation and carries it downwind", () => {
     const world = new Simulation(undefined, false, 91_117);
     const hydrationTotal = () =>

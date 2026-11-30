@@ -47,7 +47,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 ### Weather
 
 - Clouds drift east. Amber patches mark breaks where sunlight heats the ground. The densest patches block all light. Extreme heat and deep shade slow growth.
-- Surface water evaporates into passing clouds. Sunny, dry air pulls more water from the ground, and ridges lose it faster than fields and basins at the same hydration. When clouds gather enough water and energy, rain returns water to the soil. Diagonal blue marks show where rain is falling.
+- Surface water evaporates into passing clouds. Sunny, dry air pulls more water from the ground, and ridges lose it faster than fields and basins at the same hydration. Clouds that gather enough water and energy release localized showers, with dry spells as they build up again. Diagonal blue marks show where rain is falling.
 - Select a hex to see its local temperature, light, cloud cover, and cloud water. Pausing freezes the weather, and saves preserve the clouds in place.
 
 ### Touch
