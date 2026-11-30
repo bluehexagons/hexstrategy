@@ -190,6 +190,10 @@ export function canClearCell(cell: SimulationCell): boolean {
   return Boolean(cell.things.length || cell.imprints.length || cell.items?.egg);
 }
 
+export function releasableCacheEnergy(cell: SimulationCell): number {
+  return cell.buildable ? Math.min(cell.cachedEnergy, Math.max(0, 1 - cell.energy)) : 0;
+}
+
 interface MatureAction {
   readonly cell: SimulationCell;
   readonly thing: Thing;
@@ -1027,6 +1031,20 @@ export class Simulation {
       collected += 1;
     }
     return collected;
+  }
+
+  releaseCaches(keys: Iterable<string>): number {
+    let released = 0;
+    for (const key of new Set(keys)) {
+      const cell = this.cellAt(key);
+      if (!cell) continue;
+      const energy = releasableCacheEnergy(cell);
+      if (energy <= 0) continue;
+      cell.cachedEnergy -= energy;
+      cell.energy += energy;
+      released += 1;
+    }
+    return released;
   }
 
   pulseCells(keys: Iterable<string>): number {

@@ -16,6 +16,7 @@ import {
   MAX_SURFACE_WATER,
   MAX_WORLD_THINGS,
   maturePulseRemaining,
+  releasableCacheEnergy,
   Simulation,
   thingProgress,
   TICK_MS,
@@ -104,6 +105,7 @@ const seedLabel = element("seed-label", HTMLSpanElement);
 const specimenButton = element("specimen-armed", HTMLButtonElement);
 const pulseButton = element("pulse-button", HTMLButtonElement);
 const collectButton = element("collect-button", HTMLButtonElement);
+const releaseCacheButton = element("release-cache-button", HTMLButtonElement);
 const clearButton = element("clear-button", HTMLButtonElement);
 const pauseButton = element("pause-button", HTMLButtonElement);
 const zoomOutButton = element("zoom-out-button", HTMLButtonElement);
@@ -119,6 +121,11 @@ const cellActions = [
   { button: seedButton, accepts: canSeedCell, run: runSeedAction, limit: seedCapacity },
   { button: pulseButton, accepts: (cell: SimulationCell) => cell.buildable, run: runPulseAction },
   { button: collectButton, accepts: collectibleForm, run: runCollectAction },
+  {
+    button: releaseCacheButton,
+    accepts: (cell: SimulationCell) => releasableCacheEnergy(cell) > 0,
+    run: runReleaseCacheAction,
+  },
   { button: clearButton, accepts: canClearCell, run: runClearAction },
 ].map(({ button, accepts, run, limit }) => ({
   button,
@@ -273,7 +280,7 @@ function objectsMarkup(cell: SimulationCell): string {
   if (cachedEnergy > 0) {
     rows.push({
       name: WORLD_OBJECT_NAMES.cache,
-      description: `${resourcePercent(cachedEnergy)} energy left to release into this hex.`,
+      description: `${resourcePercent(cachedEnergy)} stored energy${releasableCacheEnergy(cell) > 0 ? "" : " · Waiting for room in this hex."}`,
     });
   }
   if (items) {
@@ -696,6 +703,17 @@ function runCollectAction(keys: string[]): void {
       : collected > 0
         ? `Collected ${collected} specimens.`
         : "No mature forms in the selection.",
+  );
+}
+
+function runReleaseCacheAction(keys: string[]): void {
+  const released = simulation.releaseCaches(keys);
+  if (released > 0) renderer.invalidateWorld();
+  syncInterface();
+  showToast(
+    released > 0
+      ? `Released energy from ${plural(released, "cache")}.`
+      : "No cache energy can be released here.",
   );
 }
 

@@ -770,6 +770,16 @@ button.primary:not(:disabled) {
   font: 10px var(--mono);
 }
 
+.action-buttons .cache-action {
+  padding-block: 2px;
+  line-height: 1.05;
+  white-space: normal;
+}
+
+.action-buttons .cache-action:not(:disabled) {
+  color: #f0d794;
+}
+
 .hud-button.pulse:not(:disabled),
 .hud-button[aria-pressed="true"] {
   color: var(--cyan);

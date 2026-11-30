@@ -10,9 +10,13 @@ eggs, and imprints. With several hexes selected, each action shows how many it c
 example, **Collect 2/5** collects one mature specimen on each of two eligible hexes.
 
 Mature forms take on a bolder version of their inherited palette. A thin inset border marks hexes
-where you can collect. Select those hexes and choose **Collect** to leave an imprint and a
-successor with a mutated genome and shape. Collection also works while the clock is paused and
-keeps the hexes selected.
+with an available interaction. Select a hex with a mature form and choose **Collect** to leave an
+imprint and a successor with a mutated genome and shape. Collection also works while the clock is
+paused and keeps the hexes selected.
+
+**Release cache** is available when a selected hex has an energy cache and room for its charge. The
+action puts the stored energy into that hex immediately. Energy that cannot fit stays in the cache.
+Use the overview finder to locate an **Energy cache**.
 
 **Menu → Specimens** keeps the latest 12 collected forms. Choose a specimen, select the cells where
 you want copies, and use **Plant**. To cancel before planting, use the **×** beside the specimen
@@ -84,7 +88,7 @@ collects in pools, marked with blue ovals. Pause the clock to inspect a passing 
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Stone outcrop  | Gray rock. Slows evaporation and shelters growers and eggs from extreme heat.                                                                                                                                          |
 | Seep stone     | Teal diamond. Keeps the hex wetter.                                                                                                                                                                                    |
-| Energy cache   | Gold mark. A flyer can leave one at takeoff. Its energy returns to the local hex over time.                                                                                                                            |
+| Energy cache   | Gold mark. A flyer can leave one at takeoff. Its energy returns to the local hex over time or when you use **Release cache**.                                                                                          |
 | Fruit          | Orange. Rooted forms grow it from local energy and water. Roamers eat it and may drink from the hex after eating dried fruit. Sunlight dries fruit, and spoiled fruit becomes litter.                                  |
 | Egg            | Lilac. A fed roamer can leave a mutated descendant. Cold and high heat slow incubation. Deep pools or extreme heat can stall it. Hatching needs water, energy, and room. Dormancy helps with dry, hot, or salty sites. |
 | Floating pod   | Blue. Some flux forms make pods using their reserves. Runoff or heavy rain can carry a pod downhill. A wet basin opens it and releases a mote with the parent’s dormancy.                                              |

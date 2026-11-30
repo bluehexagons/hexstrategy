@@ -1,6 +1,7 @@
 import {
   collectibleForm,
   generatorProgress,
+  releasableCacheEnergy,
   thingProgress,
   thingRotation,
   thingScale,
@@ -842,13 +843,20 @@ export class BoardRenderer {
         pools.ellipse(center.x, center.y, radius, radius * 0.61, 0, 0, Math.PI * 2);
       }
       if (cell.landmark) traceObject(objectPaths, cell.landmark, center, terrain.hexSize);
-      if (cell.cachedEnergy > 0) traceObject(objectPaths, "cache", center, terrain.hexSize);
+      const hasCache = cell.cachedEnergy > 0;
+      if (hasCache) traceObject(objectPaths, "cache", center, terrain.hexSize);
       if (cell.items) {
         for (const kind of WORLD_ITEM_KINDS) {
           if (cell.items[kind]) traceObject(objectPaths, kind, center, terrain.hexSize);
         }
       }
-      if (cell.generator || cell.resonance > 0.02 || cell.things.length || cell.imprints.length) {
+      if (
+        cell.generator ||
+        cell.resonance > 0.02 ||
+        cell.things.length ||
+        cell.imprints.length ||
+        (hasCache && releasableCacheEnergy(cell) > 0)
+      ) {
         features.push(cell);
       }
       if (this.hexSize >= DETAIL_HEX_SIZE && cell.things.length > 0) {
@@ -1039,7 +1047,7 @@ export class BoardRenderer {
       context.lineWidth = Math.max(1, this.hexSize * 0.065);
       context.stroke();
     }
-    if (collectibleForm(cell)) {
+    if (collectibleForm(cell) || releasableCacheEnergy(cell) > 0) {
       this.hexPath(context, center, this.hexSize * 0.78);
       context.strokeStyle = "rgba(220, 232, 199, 0.48)";
       context.lineWidth = Math.min(1.5, Math.max(0.85, this.hexSize * 0.035));

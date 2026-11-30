@@ -579,6 +579,35 @@ describe("saved worlds", () => {
     expect(cached.cachedEnergy).toBe(0);
   });
 
+  it("releases selected caches immediately and keeps any energy that does not fit", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const [open, almostFull, full, empty] = buildableCells(world, 4);
+    Object.assign(open!, { energy: 0.2, cachedEnergy: 0.09 });
+    Object.assign(almostFull!, { energy: 0.95, cachedEnergy: 0.09 });
+    Object.assign(full!, { energy: 1, cachedEnergy: 0.09 });
+    world.setPaused(true);
+    const targets = [open!.key, almostFull!.key, full!.key, empty!.key, "2,2", open!.key];
+    for (const key of targets) world.selectCell(key, "add");
+    const selected = [...world.selectedKeys];
+    const emptyEnergy = empty!.energy;
+
+    expect(world.releaseCaches(world.selectedKeys)).toBe(2);
+    expect(open!.energy).toBeCloseTo(0.29);
+    expect(open!.cachedEnergy).toBe(0);
+    expect(almostFull!.energy).toBe(1);
+    expect(almostFull!.cachedEnergy).toBeCloseTo(0.04);
+    expect(full!.cachedEnergy).toBe(0.09);
+    expect(empty!.energy).toBe(emptyEnergy);
+    expect(world.releaseCaches(targets)).toBe(0);
+    expect(world.ticks).toBe(0);
+    expect(world.motes).toHaveLength(0);
+    expect([...world.selectedKeys]).toEqual(selected);
+    expect(Simulation.restore(world.snapshot()).cellAt(almostFull!.key)).toMatchObject({
+      energy: 1,
+      cachedEnergy: almostFull!.cachedEnergy,
+    });
+  });
+
   it("restores a detached snapshot and continues the same procedural timeline", () => {
     const original = new Simulation(undefined, true, 91_117);
     const source = [...original.cells.values()].find(({ generator }) => generator !== null)!;

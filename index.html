@@ -173,6 +173,16 @@
             <small class="cell-action-count" hidden></small>
           </button>
           <button
+            class="hud-button cache-action"
+            id="release-cache-button"
+            type="button"
+            title="Release stored energy into its hex"
+            disabled
+          >
+            <span class="cell-action-label">Release cache</span>
+            <small class="cell-action-count" hidden></small>
+          </button>
+          <button
             class="hud-button"
             id="clear-button"
             type="button"
@@ -404,7 +414,8 @@
               <dd>
                 Gray stone outcrops shelter forms from heat and slow evaporation. Teal seep stones
                 keep soil wetter. Flyers can leave gold energy caches that slowly feed their
-                starting hex.
+                starting hex. Select a hex with a cache and use <strong>Release cache</strong> to
+                move its stored energy into the hex immediately.
               </dd>
               <dd>
                 Roamers eat the orange fruit that rooted forms grow. Direct sun dries the fruit.
