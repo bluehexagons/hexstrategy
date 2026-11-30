@@ -520,6 +520,8 @@ export class Simulation {
     { origin: SimulationCell; pod: FloatingPod }
   >();
   private readonly itemCells: SimulationCell[] = [];
+  private readonly generatorCells: SimulationCell[] = [];
+  private readonly populatedCells: SimulationCell[] = [];
   private readonly resourceCells: (SimulationCell | undefined)[] = Array.from(
     { length: MAP_COLUMNS * MAP_ROWS },
     () => undefined,
@@ -1167,6 +1169,8 @@ export class Simulation {
     this.runoff.fill(0);
     this.runoffTarget.fill(-1);
     this.itemCells.length = 0;
+    this.generatorCells.length = 0;
+    this.populatedCells.length = 0;
     // Index the live map before reading any neighbors, including after cells are removed.
     activeCells.fill(undefined);
     for (const cell of this.cells.values()) {
@@ -1183,8 +1187,8 @@ export class Simulation {
       let adjacentEnergy = 0;
       let adjacentHydration = 0;
       let adjacentCount = 0;
-      const { rain } = this.weather.at(cell);
-      const surfaceWater = cell.surfaceWater + rain;
+      const weather = this.weather.at(cell);
+      const surfaceWater = cell.surfaceWater + weather.rain;
       let downhill: SimulationCell | undefined;
       for (const index of NEIGHBOR_INDICES[cell.index]!) {
         const neighbor = activeCells[index];
@@ -1220,7 +1224,7 @@ export class Simulation {
       const shelter =
         (cell.landmark === "outcrop" ? OUTCROP_EXPOSURE : 1) * (cell.items?.husk ? 0.72 : 1);
       const hydration = this.weather.evaporate(
-        cell,
+        weather,
         soil,
         TERRAIN_EVAPORATION[cell.terrain] * shelter,
       );
@@ -1230,7 +1234,11 @@ export class Simulation {
       );
       this.nextHydration[cell.index] = hydration + infiltration;
       if (surfaceWater > infiltration) {
-        const remaining = this.weather.evaporate(cell, surfaceWater - infiltration, 0.12 * shelter);
+        const remaining = this.weather.evaporate(
+          weather,
+          surfaceWater - infiltration,
+          0.12 * shelter,
+        );
         let runoff = 0;
         if (downhill) {
           runoff = Math.max(0, remaining - TERRAIN_POOL_DEPTH[cell.terrain]) * 0.32;
@@ -1260,6 +1268,8 @@ export class Simulation {
       }
       cell.hydration = hydration;
       if (cell.items) this.itemCells.push(cell);
+      if (cell.generator) this.generatorCells.push(cell);
+      if (cell.things.length > 0) this.populatedCells.push(cell);
     }
   }
 
@@ -1279,7 +1289,11 @@ export class Simulation {
           delete items.fruit;
         } else {
           const exposure = cell.landmark === "outcrop" ? OUTCROP_EXPOSURE : 1;
-          fruit.hydration = this.weather.evaporate(cell, fruit.hydration, 0.035 * exposure);
+          fruit.hydration = this.weather.evaporate(
+            this.weather.at(cell),
+            fruit.hydration,
+            0.035 * exposure,
+          );
         }
       }
       if (saltCrust) {
@@ -1372,7 +1386,8 @@ export class Simulation {
     cell.surfaceWater -= absorbed;
     cell.hydration += wicked;
     const retained = stored - wicked + absorbed;
-    husk.water = retained > 0 ? this.weather.evaporate(cell, retained, 0.018) : undefined;
+    husk.water =
+      retained > 0 ? this.weather.evaporate(this.weather.at(cell), retained, 0.018) : undefined;
     return false;
   }
 
@@ -1421,9 +1436,8 @@ export class Simulation {
 
   private tickGenerators(): void {
     const rate = this.sourceRate;
-    for (const cell of this.cells.values()) {
-      const generator = cell.generator;
-      if (!generator) continue;
+    for (const cell of this.generatorCells) {
+      const generator = cell.generator!;
       generator.progressTicks += rate;
       if (generator.progressTicks < generator.cycleTicks) continue;
       generator.progressTicks -= generator.cycleTicks;
@@ -1432,8 +1446,7 @@ export class Simulation {
   }
 
   private distributeMatureEnergy(): void {
-    for (const cell of this.cells.values()) {
-      if (cell.things.length === 0) continue;
+    for (const cell of this.populatedCells) {
       let output = cell.things.reduce(
         (total, thing) =>
           thing.phase === "ready" ? total + MATURE_OUTPUT * thing.genome.metabolism : total,
@@ -1451,8 +1464,7 @@ export class Simulation {
   private tickThings(): { matureActions: MatureAction[]; population: number } {
     const matureActions: MatureAction[] = [];
     let population = 0;
-    for (const cell of this.cells.values()) {
-      if (cell.things.length === 0) continue;
+    for (const cell of this.populatedCells) {
       population += cell.things.length;
       const energy = cell.energy;
       const demand = growthDemand(cell);

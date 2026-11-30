@@ -34,6 +34,7 @@ export interface CloudState {
 }
 
 export interface WeatherPatch extends CloudState {
+  readonly area: number;
   cover: number;
   sunlight: number;
   temperature: number;
@@ -83,7 +84,6 @@ export class Weather {
   readonly columns: number;
   readonly rows: number;
   readonly patches: readonly WeatherPatch[];
-  private readonly patchAreas: number[];
 
   constructor(
     columns: number,
@@ -92,39 +92,37 @@ export class Weather {
   ) {
     this.columns = Math.ceil(columns / WEATHER_PATCH_SIZE);
     this.rows = Math.ceil(rows / WEATHER_PATCH_SIZE);
-    this.patches = Array.from({ length: this.columns * this.rows }, () => ({
-      vapor: 0,
-      charge: 0,
-      rain: 0,
-      collected: 0,
-      cover: 0,
-      sunlight: 0,
-      temperature: 0,
-    }));
-    this.patchAreas = this.patches.map((_, index) => {
+    this.patches = Array.from({ length: this.columns * this.rows }, (_, index) => {
       const column = index % this.columns;
       const row = Math.floor(index / this.columns);
       const width = Math.min(WEATHER_PATCH_SIZE, columns - column * WEATHER_PATCH_SIZE);
       const height = Math.min(WEATHER_PATCH_SIZE, rows - row * WEATHER_PATCH_SIZE);
-      return width * height;
+      return {
+        area: width * height,
+        vapor: 0,
+        charge: 0,
+        rain: 0,
+        collected: 0,
+        cover: 0,
+        sunlight: 0,
+        temperature: 0,
+      };
     });
     this.restore(undefined, 0);
   }
 
-  at(cell: HexCoordinate): Readonly<WeatherPatch> {
+  at(cell: HexCoordinate): WeatherPatch {
     return this.patches[this.patchIndex(cell)]!;
   }
 
-  evaporate(cell: HexCoordinate, water: number, evaporationRate: number): number {
-    const index = this.patchIndex(cell);
-    const patch = this.patches[index]!;
+  evaporate(patch: WeatherPatch, water: number, evaporationRate: number): number {
     const evaporation =
       water *
       evaporationRate *
       (0.1 + patch.sunlight * patch.sunlight * 2.1) *
       (1 - clamp(patch.vapor)) *
       (patch.rain > 0 ? 0.35 : 1);
-    patch.collected += evaporation / this.patchAreas[index]!;
+    patch.collected += evaporation / patch.area;
     return water - evaporation;
   }
 
