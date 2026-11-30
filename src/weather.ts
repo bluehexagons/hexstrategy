@@ -2,6 +2,7 @@ import type { HexCoordinate } from "./hex";
 import { clamp, valueNoise } from "./noise";
 
 export const WEATHER_PATCH_SIZE = 4;
+export const HEAVY_RAIN = 0.009;
 const WIND_SPEED = 0.04; // Fraction of a patch carried east each tick.
 const SHOWER_START = 0.006;
 const SHOWER_END = 0.0035;
@@ -48,6 +49,7 @@ export function sunlightPercent(sunlight: number): number {
 }
 
 export function weatherLabel({ rain, sunlight, temperature }: WeatherPatch): string {
+  if (rain >= HEAVY_RAIN) return "Heavy rain";
   if (rain > 0) return "Rain";
   if (sunlight === 0) return "Dense cloud";
   if (temperature >= 46) return "Extreme heat";
@@ -91,17 +93,17 @@ export class Weather {
     return this.patches[this.patchIndex(cell)]!;
   }
 
-  exchangeWithGround(cell: HexCoordinate, hydration: number, evaporationRate: number): number {
+  evaporate(cell: HexCoordinate, water: number, evaporationRate: number): number {
     const index = this.patchIndex(cell);
     const patch = this.patches[index]!;
     const evaporation =
-      hydration *
+      water *
       evaporationRate *
       (0.1 + patch.sunlight * patch.sunlight * 2.1) *
       (1 - clamp(patch.vapor)) *
       (patch.rain > 0 ? 0.35 : 1);
     patch.collected += evaporation / this.patchAreas[index]!;
-    return clamp(hydration - evaporation + patch.rain);
+    return water - evaporation;
   }
 
   snapshot(): CloudState[] {

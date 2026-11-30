@@ -22,6 +22,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Rooted forms have branching leaves, walkers have segmented shells, flyers have paired wings, and flux forms have four lobes. Inherited traits vary their proportions and color. Forms grow into their silhouettes and turn red when ready to collect.
 - Basins retain energy. Ridges lose it faster. Forms with low dormancy grow faster when energy is plentiful, while forms with high dormancy use less energy and grow better under scarcity. Descendants tend toward higher dormancy on ridges and lower dormancy in basins.
 - Water seeps between neighboring hexes as each hex gradually returns toward its terrain’s natural hydration. Basins tend to be wettest, fields sit in the middle, and ridges tend to be driest. Growing forms use water, and forms with higher dormancy need less of it and grow better in dry hexes.
+- Rain that the soil cannot absorb runs downhill and can collect in basins and other low spots. Blue ovals mark surface pools, which continue to soak in after the rain stops. Choose **Surface pool** in the overview finder to locate one. Roaming forms drink from pools before drawing water from the soil.
 - Sources alternate between 16-second surges and lulls. They supply more energy and release motes more frequently during a surge. The HUD shows the current phase and the time until the next one.
 - Mature forms produce energy and send some to neighboring hexes with growing forms of a similar hue. Forms with higher spread share more of their output. Blue arrows show the flow. Plant the same specimen in adjacent hexes to see the effect as one form matures.
 - A form left in red releases one energy pulse after about 5–18 seconds and may seed an empty neighboring hex. Faster growth and higher spread shorten the wait, while higher dormancy lengthens it. Each form has some random variation, and its spread trait sets the chance of a seed.
@@ -39,15 +40,15 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Flyers can leave gold energy caches at takeoff. Forms with higher spread leave more energy after feeding. A cache gradually releases its energy into the hex, where it can feed growing forms.
 - Rooted forms with enough energy and water can grow orange fruit. Forms with higher spread fruit more often. Roamers seek ripe fruit and can feed in place when their hex has fruit or plenty of energy. Uneaten fruit returns some of its energy and water to the hex as it breaks down.
 - After a large meal, some roamers leave lilac eggs. Each egg carries a mutated descendant. Incubation pauses when the hex is dry, short on energy, or crowded. Eggs with higher dormancy can wait longer and hatch in drier soil.
-- Flux forms with high spread can use some of their stored water and energy to make blue floating pods. Heavy rain carries a pod downhill. It opens in a wet basin and releases a mote carrying its parent’s dormancy.
+- Flux forms with high spread can use some of their stored water and energy to make blue floating pods. Heavy rain and runoff can carry a pod downhill. It opens in a wet basin and releases a mote carrying its parent’s dormancy.
 - High-dormancy forms can leave brown husks when they pulse. A husk holds back evaporation and returns some of the pulse’s energy when it breaks down.
-- Hot, drying basins can form pale salt crusts. Their salt slows growth, especially for forms with low dormancy. Rain dissolves the crusts.
+- Hot, drying basins can form pale salt crusts. Their salt slows growth, especially for forms with low dormancy. Rain and surface pools dissolve the crusts.
 - Landmarks follow the map seed, and saves keep items and their timers in place.
 
 ### Weather
 
 - Clouds drift east. Amber patches mark breaks where sunlight heats the ground. The densest patches block all light. Extreme heat and deep shade slow growth.
-- Surface water evaporates into passing clouds. Sunny, dry air pulls more water from the ground, and ridges lose it faster than fields and basins at the same hydration. Clouds that gather enough water and energy release localized showers, with dry spells as they build up again. Diagonal blue marks show where rain is falling.
+- Pools and soil moisture evaporate into passing clouds. Sunny, dry air pulls more water from the ground, and ridges lose it faster than fields and basins at the same hydration. Clouds that gather enough water and energy release localized showers, with dry spells as they build up again. Diagonal blue marks show where rain is falling.
 - Select a hex to see its local temperature, light, cloud cover, and cloud water. Pausing freezes the weather, and saves preserve the clouds in place.
 
 ### Touch

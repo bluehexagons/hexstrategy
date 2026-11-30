@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { hexDistance, neighbors } from "./hex";
-import { WEATHER_PATCH_SIZE, sunlightPercent, weatherLabel, type WeatherPatch } from "./weather";
+import {
+  HEAVY_RAIN,
+  WEATHER_PATCH_SIZE,
+  sunlightPercent,
+  weatherLabel,
+  type WeatherPatch,
+} from "./weather";
 import {
   MAP_COLUMNS,
   MAP_ROWS,
   MAX_THINGS_PER_CELL,
+  MAX_SURFACE_WATER,
   ENERGY_PHASE_TICKS,
   Simulation,
   TICK_MS,
@@ -216,6 +223,45 @@ describe("Simulation", () => {
     expect(field.hydration).toBeGreaterThan(ridge.hydration);
     expect(voidCell.hydration).toBe(0);
   });
+
+  it.each([false, true])(
+    "routes excess rain downhill before it soaks in (reversed order %s)",
+    (reverse) => {
+      const makeSlope = (rain: number) => {
+        const world = new Simulation(undefined, false, 91_117);
+        const ridge = { ...world.cellAt("19,20")!, terrain: "ridge" as const, elevation: 0.76 };
+        const basin = { ...world.cellAt("20,20")!, terrain: "basin" as const, elevation: 0.4 };
+        const uphill = { ...world.cellAt("19,19")!, terrain: "ridge" as const, elevation: 0.82 };
+        const cells = [ridge, basin, uphill];
+        if (reverse) cells.reverse();
+        world.cells.clear();
+        for (const cell of cells) {
+          cell.hydration = 0.8;
+          world.cells.set(cell.key, cell);
+        }
+        fixWeather(world, { vapor: 1 });
+        const storm = world.weather.patches.find((patch) => patch === world.weather.at(ridge))!;
+        storm.rain = rain;
+        return { world, ridge, basin, uphill, storm };
+      };
+
+      const dry = makeSlope(0);
+      const wet = makeSlope(0.02);
+      dry.world.advance(TICK_MS);
+      wet.world.advance(TICK_MS);
+      expect(wet.basin.hydration).toBe(dry.basin.hydration);
+      expect(wet.basin.surfaceWater).toBeGreaterThan(0);
+      expect(wet.uphill.surfaceWater).toBe(0);
+      expect(
+        wet.ridge.surfaceWater + wet.basin.surfaceWater + wet.ridge.hydration - dry.ridge.hydration,
+      ).toBeCloseTo(0.02, 6);
+
+      wet.storm.rain = 0;
+      dry.world.advance(TICK_MS);
+      wet.world.advance(TICK_MS);
+      expect(wet.basin.hydration).toBeGreaterThan(dry.basin.hydration);
+    },
+  );
 
   it("installs timed generators and an initial procedural ecology", () => {
     const simulation = new Simulation(undefined, true, 71_321);
@@ -447,16 +493,26 @@ describe("saved worlds", () => {
     expect(Simulation.restore(snapshot).cellAt(cell.key)!.items).toBeUndefined();
   });
 
-  it("restores saved hydration and initializes older saves from their terrain", () => {
+  it("restores saved soil and surface water and initializes older saves from their terrain", () => {
     const original = new Simulation(undefined, false, 91_117);
     const cell = original.cellAt("20,20")!;
     const terrainHydration = cell.hydration;
     cell.hydration = 0.17;
+    cell.surfaceWater = 0.1;
     const snapshot = original.snapshot();
-    expect(Simulation.restore(snapshot).cellAt(cell.key)!.hydration).toBe(0.17);
+    expect(Simulation.restore(snapshot).cellAt(cell.key)).toMatchObject({
+      hydration: 0.17,
+      surfaceWater: 0.1,
+    });
 
-    for (const saved of snapshot.cells) delete saved.hydration;
-    expect(Simulation.restore(snapshot).cellAt(cell.key)!.hydration).toBe(terrainHydration);
+    snapshot.cells[cell.index]!.surfaceWater = 1;
+    expect(Simulation.restore(snapshot).cellAt(cell.key)!.surfaceWater).toBe(MAX_SURFACE_WATER);
+    delete snapshot.cells[cell.index]!.hydration;
+    delete snapshot.cells[cell.index]!.surfaceWater;
+    expect(Simulation.restore(snapshot).cellAt(cell.key)).toMatchObject({
+      hydration: terrainHydration,
+      surfaceWater: 0,
+    });
   });
 
   it("restores energy caches and releases only the energy removed from the cache", () => {
@@ -563,18 +619,23 @@ describe("world items", () => {
     first.items = { fruit };
     last.items = { fruit };
     first.cachedEnergy = 0.02;
+    first.surfaceWater = 0.04;
+    last.surfaceWater = 0.001;
 
     expect(world.nextObjectCell(empty.index - 1)).not.toBe(empty);
     expect(world.nextObjectCell(first.index, "fruit")).toBe(last);
     expect(world.nextObjectCell(last.index, "fruit")).toBe(first);
     expect(world.nextObjectCell(last.index, "cache")).toBe(first);
+    expect(world.nextObjectCell(first.index, "pool")).toBe(first);
     expect(world.nextObjectCell(-1, "outcrop")?.landmark).toBe("outcrop");
     expect(world.nextObjectCell(-1, "egg")).toBeUndefined();
 
     delete last.items.fruit;
     first.cachedEnergy = 0;
+    first.surfaceWater = 0.002;
     expect(world.nextObjectCell(first.index, "fruit")).toBe(first);
     expect(world.nextObjectCell(-1, "cache")).toBeUndefined();
+    expect(world.nextObjectCell(-1, "pool")).toBeUndefined();
     expect([...world.selectedKeys]).toEqual([empty.key]);
   });
 
@@ -727,40 +788,44 @@ describe("world items", () => {
     expect(world.thingCount).toBe(720);
   });
 
-  it("spends flux reserves on a pod and drifts downhill into a wet basin during heavy rain", () => {
-    const world = new Simulation(undefined, false, 91_117);
-    const origin = { ...world.cellAt("20,20")!, terrain: "ridge" as const, elevation: 0.78 };
-    const slope = { ...world.cellAt("21,20")!, terrain: "field" as const, elevation: 0.65 };
-    const basin = { ...world.cellAt("22,20")!, terrain: "basin" as const, elevation: 0.54 };
-    world.cells.clear();
-    for (const cell of [origin, slope, basin]) {
-      cell.hydration = 0.65;
-      world.cells.set(cell.key, cell);
-    }
-    world.ticks = ENERGY_PHASE_TICKS - 1;
-    const parent = readyForm(world, origin, { temperament: 0.35, spread: 0.55, dormancy: 1.4 });
-    parent.storedEnergy = 0.08;
-    parent.storedHydration = 0.032;
-    world.advance(TICK_MS);
-    const pod = origin.items!.pod!;
-    expect(pod.dormancy).toBe(1.4);
-    expect(parent.storedEnergy).toBe(0);
-    expect(parent.storedHydration).toBe(0);
-    parent.nextBehaviorTick = 500;
-    fixWeather(world, { rain: 0.002 });
-    world.advance(8 * TICK_MS);
-    expect(origin.items!.pod).toBe(pod);
-    for (const patch of world.weather.patches) patch.rain = 0.015;
-    world.advance(TICK_MS);
-    expect(origin.items).toBeUndefined();
-    expect(slope.items!.pod).toBe(pod);
-    expect(basin.items).toBeUndefined();
-    world.advance(4 * TICK_MS);
-    expect(basin.items!.pod).toBe(pod);
-    world.advance(4 * TICK_MS);
-    expect(basin.items).toBeUndefined();
-    expect(world.motes[0]).toMatchObject({ key: basin.key, carriedDormancy: 1.4 });
-  });
+  it.each(["heavy rain", "runoff"])(
+    "spends flux reserves on a pod and moves it downhill in %s",
+    (carrier) => {
+      const world = new Simulation(undefined, false, 91_117);
+      const origin = { ...world.cellAt("20,20")!, terrain: "ridge" as const, elevation: 0.78 };
+      const slope = { ...world.cellAt("21,20")!, terrain: "field" as const, elevation: 0.65 };
+      const basin = { ...world.cellAt("22,20")!, terrain: "basin" as const, elevation: 0.54 };
+      world.cells.clear();
+      for (const cell of [origin, slope, basin]) {
+        cell.hydration = 0.65;
+        world.cells.set(cell.key, cell);
+      }
+      world.ticks = ENERGY_PHASE_TICKS - 1;
+      const parent = readyForm(world, origin, { temperament: 0.35, spread: 0.55, dormancy: 1.4 });
+      parent.storedEnergy = 0.08;
+      parent.storedHydration = 0.032;
+      world.advance(TICK_MS);
+      const pod = origin.items!.pod!;
+      expect(pod.dormancy).toBe(1.4);
+      expect(parent.storedEnergy).toBe(0);
+      expect(parent.storedHydration).toBe(0);
+      parent.nextBehaviorTick = 500;
+      fixWeather(world, { rain: 0.002 });
+      world.advance(8 * TICK_MS);
+      expect(origin.items!.pod).toBe(pod);
+      for (const patch of world.weather.patches) patch.rain = carrier === "heavy rain" ? 0.015 : 0;
+      if (carrier === "runoff") origin.surfaceWater = 0.15;
+      world.advance(TICK_MS);
+      expect(origin.items).toBeUndefined();
+      expect(slope.items!.pod).toBe(pod);
+      expect(basin.items).toBeUndefined();
+      world.advance(4 * TICK_MS);
+      expect(basin.items!.pod).toBe(pod);
+      world.advance(4 * TICK_MS);
+      expect(basin.items).toBeUndefined();
+      expect(world.motes[0]).toMatchObject({ key: basin.key, carriedDormancy: 1.4 });
+    },
+  );
 
   it("leaves a husk after a dormant specimen pulses and returns energy as the husk breaks down", () => {
     const world = new Simulation(undefined, false, 91_117);
@@ -785,7 +850,7 @@ describe("world items", () => {
     expect(cell.hydration).toBeGreaterThan(bare.hydration);
   });
 
-  it("forms a salt crust in a hot drying basin, slows growth, and dissolves it in rain", () => {
+  it("forms a salt crust in a hot drying basin, slows growth, and dissolves it in rain or pooled water", () => {
     const world = new Simulation(undefined, false, 91_117);
     const basin = [...world.cells.values()].find(
       ({ terrain, landmark }) => terrain === "basin" && !landmark,
@@ -808,6 +873,12 @@ describe("world items", () => {
     for (const patch of world.weather.patches) patch.rain = 0.017;
     world.advance(3 * TICK_MS);
     expect(basin.items).toBeUndefined();
+
+    for (const patch of world.weather.patches) patch.rain = 0;
+    basin.items = { saltCrust: 0.004 };
+    basin.surfaceWater = 0.05;
+    world.advance(TICK_MS);
+    expect(basin.items?.saltCrust).toBeUndefined();
   });
 });
 
@@ -855,7 +926,7 @@ describe("weather", () => {
         }
       }
       expect(rainyPatchTicks / (ticks * patches.length)).toBeLessThan(0.1);
-      expect(strongestRain).toBeGreaterThanOrEqual(0.009);
+      expect(strongestRain).toBeGreaterThanOrEqual(HEAVY_RAIN);
     },
   );
 
@@ -921,11 +992,27 @@ describe("weather", () => {
       world.advance(TICK_MS);
     }
     const patch = rainy.weather.at(sheltered);
-    expect(patch.rain).toBeGreaterThan(0);
+    expect(weatherLabel(patch)).toBe("Heavy rain");
     expect(uncharged.weather.at(sheltered).rain).toBe(0);
     expect(dry.weather.at(sheltered).rain).toBe(0);
     expect(uncharged.weather.at(sheltered).vapor - patch.vapor).toBeCloseTo(patch.rain);
     expect(sheltered.hydration).toBeGreaterThan(uncharged.cellAt(sheltered.key)!.hydration);
+  });
+
+  it("evaporates a surface pool into its cloud faster in direct sun", () => {
+    const shade = new Simulation(undefined, false, 91_117);
+    const cell = shade.cellAt("20,20")!;
+    cell.surfaceWater = 0.1;
+    const sun = Simulation.restore(shade.snapshot());
+    const dry = Simulation.restore(shade.snapshot());
+    dry.cellAt(cell.key)!.surfaceWater = 0;
+    fixWeather(shade, { sunlight: 0, vapor: 0.3 });
+    fixWeather(sun, { sunlight: 1, vapor: 0.3 });
+    fixWeather(dry, { sunlight: 1, vapor: 0.3 });
+    for (const world of [shade, sun, dry]) world.advance(TICK_MS);
+
+    expect(sun.cellAt(cell.key)!.surfaceWater).toBeLessThan(cell.surfaceWater);
+    expect(sun.weather.at(cell).collected).toBeGreaterThan(dry.weather.at(cell).collected);
   });
 });
 
@@ -1117,30 +1204,40 @@ describe("evolving ecology", () => {
     );
   });
 
-  it("lets a roaming form seek water and drink even without an energy gradient", () => {
-    const world = new Simulation(undefined, false, 91_117);
-    const cell = world.cellAt("20,20")!;
-    const target = world.cellAt("21,20")!;
-    for (const hex of world.cells.values()) {
-      if (hex.buildable) hex.hydration = 0.2;
-      hex.energy = 0.08;
-    }
-    target.hydration = 0.85;
-    const form = readyForm(world, cell, {
-      temperament: 0.9,
-      metabolism: 1,
-      dormancy: 0.5,
-      lift: 0,
-    });
-    const baseline = Simulation.restore(world.snapshot());
-    baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = 2;
+  it.each([false, true])(
+    "lets a roaming form seek water and drink from a pool when present (%s)",
+    (hasPool) => {
+      const world = new Simulation(undefined, false, 91_117);
+      const cell = world.cellAt("20,20")!;
+      const target = world.cellAt("21,20")!;
+      for (const hex of world.cells.values()) {
+        if (hex.buildable) hex.hydration = 0.2;
+        hex.energy = 0.08;
+      }
+      target.hydration = 0.85;
+      if (hasPool) target.surfaceWater = 0.1;
+      const form = readyForm(world, cell, {
+        temperament: 0.9,
+        metabolism: 1,
+        dormancy: 0.5,
+        lift: 0,
+      });
+      const baseline = Simulation.restore(world.snapshot());
+      baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = 2;
 
-    world.advance(TICK_MS);
-    baseline.advance(TICK_MS);
+      world.advance(TICK_MS);
+      baseline.advance(TICK_MS);
 
-    expect(target.things[0]).toBe(form);
-    expect(target.hydration).toBeLessThan(baseline.cellAt(target.key)!.hydration);
-  });
+      expect(target.things[0]).toBe(form);
+      const untouched = baseline.cellAt(target.key)!;
+      if (hasPool) {
+        expect(target.surfaceWater).toBeLessThan(untouched.surfaceWater);
+        expect(target.hydration).toBe(untouched.hydration);
+      } else {
+        expect(target.hydration).toBeLessThan(untouched.hydration);
+      }
+    },
+  );
 
   it("lets strong flyers cross gaps in one move and charges more energy than walking", () => {
     const flyer = movementWorld(1);

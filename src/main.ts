@@ -4,10 +4,12 @@ import {
   flightRange,
   formBehaviorLabel,
   LANDMARK_NAMES,
+  MAX_SURFACE_WATER,
   maturePulseRemaining,
   Simulation,
   thingProgress,
   TICK_MS,
+  VISIBLE_SURFACE_WATER,
   WORLD_OBJECT_NAMES,
   type SelectionMode,
   type SimulationCell,
@@ -168,7 +170,15 @@ function describeCell(cell: SimulationCell): string {
     .map((name) => ` ${name}.`)
     .join("");
   const weather = simulation.weather.at(cell);
-  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${source}${landmark}${cache}${items}`;
+  const pool =
+    cell.surfaceWater >= VISIBLE_SURFACE_WATER
+      ? ` ${WORLD_OBJECT_NAMES.pool} ${surfaceWaterPercent(cell)} percent full.`
+      : "";
+  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${pool}${source}${landmark}${cache}${items}`;
+}
+
+function surfaceWaterPercent(cell: SimulationCell): number {
+  return Math.round((cell.surfaceWater / MAX_SURFACE_WATER) * 100);
 }
 
 function itemNames(cell: SimulationCell): string[] {
@@ -234,9 +244,9 @@ function objectsMarkup(cell: SimulationCell): string {
         ? `Feeds roaming forms. Decays in ${secondsForTicks(items.fruit.expiresAt - simulation.ticks)}s.`
         : "",
       egg: items.egg ? `Gen ${items.egg.offspring.generation} · ${simulation.eggStatus(cell)}` : "",
-      pod: "Drifts downhill in heavy rain. Opens in a wet basin.",
+      pod: "Drifts downhill in heavy rain or runoff. Opens in a wet basin.",
       husk: "Slows evaporation. Returns energy as it breaks down.",
-      saltCrust: "Slows growth in forms with low dormancy. Dissolves in rain.",
+      saltCrust: "Slows growth in forms with low dormancy. Dissolves in rain or pools.",
     };
     for (const kind of WORLD_ITEM_KINDS) {
       if (items[kind]) rows.push({ name: WORLD_ITEM_NAMES[kind], description: notes[kind] });
@@ -344,6 +354,10 @@ function selectionMarkup(): string {
 
   const ecology = `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`;
   const weather = simulation.weather.at(singleCell);
+  const pool =
+    singleCell.surfaceWater >= VISIBLE_SURFACE_WATER
+      ? `<br>${WORLD_OBJECT_NAMES.pool} · ${surfaceWaterPercent(singleCell)}% full`
+      : "";
   const { sending, receiving, contested } = simulation.inspectInteractions(singleCell);
   const links = [
     sending ? `Sending energy to ${plural(sending, "hex", "hexes")}` : "",
@@ -366,7 +380,7 @@ function selectionMarkup(): string {
       <span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>
     </div>
     ${resourceMarkup}
-    <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${sunlightPercent(weather.sunlight)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water</p>
+    <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${sunlightPercent(weather.sunlight)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water${pool}</p>
     ${objectsMarkup(singleCell)}
     ${things ? `<ul class="selection-forms" aria-label="Forms">${singleCell.things.map(formMarkup).join("")}</ul>` : ""}
     ${hint ? `<p>${hint}</p>` : ""}
@@ -679,6 +693,7 @@ function refreshCellHint(): void {
     else if (cell.things.length) details.push("form");
     if (cell.landmark) details.push(LANDMARK_NAMES[cell.landmark]);
     if (cell.cachedEnergy > 0) details.push(WORLD_OBJECT_NAMES.cache);
+    if (cell.surfaceWater >= VISIBLE_SURFACE_WATER) details.push("surface pool");
     details.push(...itemNames(cell));
     if (cell.buildable && details.length === 2) details.push("empty");
     text = details.join(" · ");

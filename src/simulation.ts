@@ -1,6 +1,6 @@
 import { hexDistance, hexKey, neighbors, type HexCoordinate } from "./hex";
 import { clamp, hashNoise, valueNoise } from "./noise";
-import { Weather, type CloudState } from "./weather";
+import { HEAVY_RAIN, Weather, type CloudState } from "./weather";
 import {
   WORLD_ITEM_KINDS,
   WORLD_ITEM_NAMES,
@@ -20,10 +20,11 @@ const LEGACY_MATURE_PULSE_TICKS = 48;
 const MAX_IMPRINTS_PER_CELL = 6;
 const MAX_WORLD_THINGS = 720;
 const MATURE_OUTPUT = 0.01;
-const FLIGHT_RAIN_LIMIT = 0.009;
 const BASE_LIFT = 0.3;
 const MAX_CACHE_ENERGY = 0.22;
-const POD_RAIN = 0.009;
+export const MAX_SURFACE_WATER = 0.24;
+export const VISIBLE_SURFACE_WATER = 0.008;
+const POD_RUNOFF = 0.003;
 const POD_ENERGY = 0.016;
 const POD_WATER = 0.012;
 const EGG_MEAL_ENERGY = 0.025;
@@ -68,6 +69,7 @@ type Landmark = keyof typeof LANDMARK_NAMES;
 export const WORLD_OBJECT_NAMES = {
   ...WORLD_ITEM_NAMES,
   cache: "Energy cache",
+  pool: "Surface pool",
   ...LANDMARK_NAMES,
 } as const;
 export type WorldObjectKind = keyof typeof WORLD_OBJECT_NAMES;
@@ -239,6 +241,7 @@ export interface SimulationCell extends HexCoordinate {
   energy: number;
   cachedEnergy: number;
   hydration: number;
+  surfaceWater: number;
   resonance: number;
   generator: Generator | null;
 }
@@ -251,7 +254,7 @@ interface EnergyLink {
 type CellSnapshot = Pick<
   SimulationCell,
   "energy" | "resonance" | "generator" | "things" | "imprints"
-> & { hydration?: number; cachedEnergy?: number; items?: WorldItems };
+> & { hydration?: number; surfaceWater?: number; cachedEnergy?: number; items?: WorldItems };
 
 export interface SimulationSnapshot {
   readonly seed: number;
@@ -281,6 +284,8 @@ const ANIMATIONS: readonly ThingAnimation[] = [
 
 const TERRAIN_HYDRATION = { basin: 0.75, field: 0.48, ridge: 0.24, void: 0 } as const;
 const TERRAIN_EVAPORATION = { basin: 0.006, field: 0.009, ridge: 0.014, void: 0 } as const;
+const TERRAIN_INFILTRATION = { basin: 0.014, field: 0.014, ridge: 0.0055, void: 0 } as const;
+const TERRAIN_POOL_DEPTH = { basin: 0.036, field: 0.009, ridge: 0.002, void: 0 } as const;
 
 function terrainHydration(terrain: Terrain, moisture: number, landmark: Landmark | null): number {
   if (terrain === "void") return 0;
@@ -438,6 +443,8 @@ export class Simulation {
   private randomState: number;
   private readonly nextEnergy = new Float32Array(MAP_COLUMNS * MAP_ROWS);
   private readonly nextHydration = new Float32Array(MAP_COLUMNS * MAP_ROWS);
+  private readonly nextSurfaceWater = new Float64Array(MAP_COLUMNS * MAP_ROWS);
+  private readonly runoff = new Float32Array(MAP_COLUMNS * MAP_ROWS);
   private readonly itemCells: SimulationCell[] = [];
   private readonly resourceCells: (SimulationCell | undefined)[] = Array.from(
     { length: MAP_COLUMNS * MAP_ROWS },
@@ -487,10 +494,21 @@ export class Simulation {
       nextThingId: this.nextThingId,
       nextMoteId: this.nextMoteId,
       cells: [...this.cells.values()].map(
-        ({ energy, cachedEnergy, hydration, resonance, generator, things, imprints, items }) => ({
+        ({
+          energy,
+          cachedEnergy,
+          hydration,
+          surfaceWater,
+          resonance,
+          generator,
+          things,
+          imprints,
+          items,
+        }) => ({
           energy,
           cachedEnergy: cachedEnergy || undefined,
           hydration,
+          surfaceWater: surfaceWater || undefined,
           resonance,
           generator,
           things,
@@ -529,6 +547,13 @@ export class Simulation {
       cell.energy = saved.energy;
       if (cell.buildable && saved.hydration !== undefined && Number.isFinite(saved.hydration)) {
         cell.hydration = clamp(saved.hydration);
+      }
+      if (
+        cell.buildable &&
+        saved.surfaceWater !== undefined &&
+        Number.isFinite(saved.surfaceWater)
+      ) {
+        cell.surfaceWater = clamp(saved.surfaceWater, 0, MAX_SURFACE_WATER);
       }
       if (
         cell.buildable &&
@@ -648,10 +673,13 @@ export class Simulation {
           return Boolean(
             cell.landmark ||
             cell.cachedEnergy > 0 ||
+            cell.surfaceWater >= VISIBLE_SURFACE_WATER ||
             (cell.items && WORLD_ITEM_KINDS.some((key) => cell.items?.[key])),
           );
         case "cache":
           return cell.cachedEnergy > 0;
+        case "pool":
+          return cell.surfaceWater >= VISIBLE_SURFACE_WATER;
         case "outcrop":
         case "seep-stone":
           return cell.landmark === kind;
@@ -912,6 +940,7 @@ export class Simulation {
           energy: buildable ? clamp(moisture * 0.12 + (terrain === "basin" ? 0.06 : 0)) : 0,
           cachedEnergy: 0,
           hydration: terrainHydration(terrain, moisture, landmark),
+          surfaceWater: 0,
           resonance: 0,
           generator: null,
           things: [],
@@ -1015,6 +1044,9 @@ export class Simulation {
   private balanceResources(): void {
     const sourceOutput = this.energyPhase === "surge" ? 1.45 : 0.46;
     const activeCells = this.resourceCells;
+    const nextSurfaceWater = this.nextSurfaceWater;
+    nextSurfaceWater.fill(0);
+    this.runoff.fill(0);
     this.itemCells.length = 0;
     // Index the live map before reading any neighbors, including after cells are removed.
     activeCells.fill(undefined);
@@ -1032,12 +1064,18 @@ export class Simulation {
       let adjacentEnergy = 0;
       let adjacentHydration = 0;
       let adjacentCount = 0;
+      const { rain } = this.weather.at(cell);
+      const surfaceWater = cell.surfaceWater + rain;
+      let downhill: SimulationCell | undefined;
       for (const index of NEIGHBOR_INDICES[cell.index]!) {
         const neighbor = activeCells[index];
         if (!neighbor) continue;
         adjacentEnergy += neighbor.energy;
         adjacentHydration += neighbor.hydration;
         adjacentCount += 1;
+        if (surfaceWater > 0 && neighbor.elevation < (downhill ?? cell).elevation) {
+          downhill = neighbor;
+        }
       }
       const neighboringEnergy = adjacentCount > 0 ? adjacentEnergy / adjacentCount : cell.energy;
       const ambient = cell.moisture * 0.003 + (cell.terrain === "basin" ? 0.002 : 0);
@@ -1059,28 +1097,47 @@ export class Simulation {
       this.nextEnergy[cell.index] = energy;
       const terrainTarget = terrainHydration(cell.terrain, cell.moisture, cell.landmark);
       const seepage = (adjacentHydration - cell.hydration * adjacentCount) * 0.003;
-      const hydration = cell.hydration + (terrainTarget - cell.hydration) * 0.018 + seepage;
-      this.nextHydration[cell.index] = this.weather.exchangeWithGround(
+      const soil = cell.hydration + (terrainTarget - cell.hydration) * 0.018 + seepage;
+      const shelter = (cell.landmark === "outcrop" ? 0.65 : 1) * (cell.items?.husk ? 0.72 : 1);
+      const hydration = this.weather.evaporate(
         cell,
-        hydration,
-        TERRAIN_EVAPORATION[cell.terrain] *
-          (cell.landmark === "outcrop" ? 0.65 : 1) *
-          (cell.items?.husk ? 0.72 : 1),
+        soil,
+        TERRAIN_EVAPORATION[cell.terrain] * shelter,
       );
-      if (
-        cell.terrain === "basin" &&
-        cell.hydration >= SALT_DRYNESS &&
-        this.nextHydration[cell.index]! < SALT_DRYNESS &&
-        !cell.items?.saltCrust
-      ) {
-        const { rain, temperature } = this.weather.at(cell);
-        if (temperature >= 46 && rain === 0) (cell.items ??= {}).saltCrust = 0.04;
+      const infiltration = Math.min(
+        surfaceWater,
+        TERRAIN_INFILTRATION[cell.terrain] * (1 - hydration),
+      );
+      this.nextHydration[cell.index] = hydration + infiltration;
+      if (surfaceWater > infiltration) {
+        const remaining = this.weather.evaporate(cell, surfaceWater - infiltration, 0.12 * shelter);
+        let runoff = 0;
+        if (downhill) {
+          runoff = Math.max(0, remaining - TERRAIN_POOL_DEPTH[cell.terrain]) * 0.32;
+          nextSurfaceWater[downhill.index] = nextSurfaceWater[downhill.index]! + runoff;
+          this.runoff[cell.index] = runoff;
+        }
+        // Incoming runoff soaks in or flows on the following tick, independent of map order.
+        nextSurfaceWater[cell.index] = nextSurfaceWater[cell.index]! + remaining - runoff;
       }
     }
 
     for (const cell of this.cells.values()) {
       cell.energy = this.nextEnergy[cell.index]!;
-      cell.hydration = this.nextHydration[cell.index]!;
+      const hydration = this.nextHydration[cell.index]!;
+      // The deepest pools drain excess water below the simulated soil layer.
+      cell.surfaceWater = Math.min(nextSurfaceWater[cell.index]!, MAX_SURFACE_WATER);
+      if (
+        cell.terrain === "basin" &&
+        cell.hydration >= SALT_DRYNESS &&
+        hydration < SALT_DRYNESS &&
+        !cell.items?.saltCrust &&
+        cell.surfaceWater < VISIBLE_SURFACE_WATER
+      ) {
+        const { rain, temperature } = this.weather.at(cell);
+        if (rain === 0 && temperature >= 46) (cell.items ??= {}).saltCrust = 0.04;
+      }
+      cell.hydration = hydration;
       if (cell.items) this.itemCells.push(cell);
     }
   }
@@ -1100,8 +1157,10 @@ export class Simulation {
       }
       if (saltCrust) {
         const rain = this.weather.at(cell).rain;
-        if (rain >= saltCrust) delete items.saltCrust;
-        else if (rain > 0) items.saltCrust = saltCrust - rain;
+        const wash = cell.surfaceWater >= VISIBLE_SURFACE_WATER ? cell.surfaceWater * 0.25 : 0;
+        const dissolved = Math.max(rain, wash);
+        if (dissolved >= saltCrust) delete items.saltCrust;
+        else if (dissolved > 0) items.saltCrust = saltCrust - dissolved;
       }
       if (pod && this.advancePod(cell, pod)) delete items.pod;
       if (egg) {
@@ -1137,7 +1196,12 @@ export class Simulation {
       cell.hydration = clamp(cell.hydration + POD_WATER);
       return true;
     }
-    if (canOpen || this.weather.at(cell).rain < POD_RAIN) return false;
+    if (
+      canOpen ||
+      (this.weather.at(cell).rain < HEAVY_RAIN && this.runoff[cell.index]! < POD_RUNOFF)
+    ) {
+      return false;
+    }
     let downhill: SimulationCell | undefined;
     for (const key of NEIGHBOR_KEYS[cell.index]!) {
       const neighbor = this.cells.get(key);
@@ -1399,7 +1463,7 @@ export class Simulation {
     const flightRate = (1.25 - (thing.genome.lift ?? BASE_LIFT) * 0.45) * (0.8 + metabolism * 0.2);
     const flightCost = (distance: number, rain: number): number =>
       (0.018 + distance * 0.011) * flightRate * (1 + rain * 45);
-    if (range > 0 && launchRain < FLIGHT_RAIN_LIMIT && cell.energy >= flightCost(2, launchRain)) {
+    if (range > 0 && launchRain < HEAVY_RAIN && cell.energy >= flightCost(2, launchRain)) {
       for (
         let row = Math.max(0, cell.row - range);
         row <= Math.min(this.rows - 1, cell.row + range);
@@ -1416,7 +1480,7 @@ export class Simulation {
           const landing = this.cellAt(coordinate);
           if (!landing?.buildable) continue;
           const rain = Math.max(launchRain, this.weather.at(landing).rain);
-          if (rain < FLIGHT_RAIN_LIMIT) consider(landing, distance, flightCost(distance, rain));
+          if (rain < HEAVY_RAIN) consider(landing, distance, flightCost(distance, rain));
         }
       }
     }
@@ -1455,12 +1519,17 @@ export class Simulation {
     const eaten = fruit?.energy ?? Math.min(cell.energy, 0.08 * metabolism);
     const drinking =
       fruit?.hydration ??
-      Math.min(cell.hydration, 0.026 * metabolism * (1 - dormancyLevel(thing) * 0.4));
+      Math.min(
+        cell.surfaceWater + cell.hydration,
+        0.026 * metabolism * (1 - dormancyLevel(thing) * 0.4),
+      );
     if (items && fruit) {
       delete items.fruit;
     } else {
       cell.energy -= eaten;
-      cell.hydration -= drinking;
+      const surfaceDrink = Math.min(cell.surfaceWater, drinking);
+      cell.surfaceWater -= surfaceDrink;
+      cell.hydration -= drinking - surfaceDrink;
     }
     const eggCost = this.layEgg(cell, thing, eaten, drinking, Boolean(fruit));
     return (eaten - eggCost) * spread;

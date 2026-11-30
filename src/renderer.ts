@@ -3,6 +3,7 @@ import {
   thingProgress,
   thingRotation,
   thingScale,
+  VISIBLE_SURFACE_WATER,
   type Generator,
   type Imprint,
   type Mote,
@@ -770,11 +771,18 @@ export class BoardRenderer {
 
     const energized: TerrainView["tiles"][number][] = [];
     const objectPaths = new Map<ObjectMarker, Path2D>();
+    let pools: Path2D | undefined;
     const features: SimulationCell[] = [];
     const links: RenderScene["links"][number][] = [];
     for (const tile of terrain.tiles) {
       const { cell, center } = tile;
       if (!this.hydrationView && cell.buildable && cell.energy > 0.08) energized.push(tile);
+      if (cell.surfaceWater >= VISIBLE_SURFACE_WATER) {
+        const radius = terrain.hexSize * 0.58;
+        pools ??= new Path2D();
+        pools.moveTo(center.x + radius, center.y);
+        pools.ellipse(center.x, center.y, radius, radius * 0.61, 0, 0, Math.PI * 2);
+      }
       if (cell.landmark) traceObject(objectPaths, cell.landmark, center, terrain.hexSize);
       if (cell.cachedEnergy > 0) traceObject(objectPaths, "cache", center, terrain.hexSize);
       if (cell.items) {
@@ -792,7 +800,7 @@ export class BoardRenderer {
     this.scene = {
       terrain,
       tick: world.ticks,
-      ground: this.paintGround(terrain, energized),
+      ground: this.paintGround(terrain, energized, pools),
       objectPaths,
       features,
       links,
@@ -800,7 +808,11 @@ export class BoardRenderer {
     return this.scene;
   }
 
-  private paintGround(terrain: TerrainView, energized: TerrainView["tiles"]): HTMLCanvasElement {
+  private paintGround(
+    terrain: TerrainView,
+    energized: TerrainView["tiles"],
+    pools: Path2D | undefined,
+  ): HTMLCanvasElement {
     const context = this.prepareGround(this.groundLayer, terrain.surface);
     context.save();
     context.resetTransform();
@@ -823,6 +835,13 @@ export class BoardRenderer {
         context.fill();
       }
       this.paintWeather(context, terrain);
+    }
+    if (pools) {
+      context.fillStyle = "rgba(74, 163, 213, 0.19)";
+      context.strokeStyle = "rgba(145, 216, 245, 0.66)";
+      context.lineWidth = 1;
+      context.fill(pools);
+      context.stroke(pools);
     }
     return this.groundLayer;
   }
