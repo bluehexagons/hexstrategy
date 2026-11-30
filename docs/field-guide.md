@@ -1,0 +1,94 @@
+# Player field guide
+
+[Quick start and play link](../README.md)
+
+## Work with a cell
+
+**Seed** adds a form. **Pulse** adds energy to the selected cell and its neighbors. Pulsing a source
+also releases a mote. **Clear** removes forms, eggs, and imprints from the selected cell.
+
+The game collects up to one red form per selected hex on each world tick. Its successor inherits
+a mutated genome and shape. **Menu → Specimens** keeps the latest 12 collected forms. Choose one,
+select some cells, and use **Plant** to grow copies. **Compare** shows that specimen’s living lineage
+by habitat, with form count, highest generation, and mean dormancy. **Locate** centers the view on
+a relative.
+
+The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Use
+**Deselect cells** to leave selected cells alone. Void cells cannot support forms.
+
+## Move and inspect
+
+| Action                | Mouse and keyboard                                                                                              | Touch or pen                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Select                | Left-click, or focus the board, move the cursor with arrows, and press Enter                                    | Tap                                |
+| Select several cells  | Drag across cells, Shift to add, or Ctrl/Command to toggle                                                      | Turn on **Multi** and tap cells    |
+| Pan                   | Right-, middle-, or Space-drag. Swipe sideways on a trackpad, use Shift + scroll, or hold Shift with arrow keys | Drag with one finger or with a pen |
+| Zoom                  | Scroll around the pointer, or use + and − around the center                                                     | Pinch or use the zoom buttons      |
+| Recenter              | Press 0                                                                                                         | Use the center button              |
+| Seed, pulse, or clear | A, S, or D                                                                                                      | Use the action buttons             |
+| Pause the world clock | P                                                                                                               | Use the pause button               |
+
+Click or tap the overview to jump to another part of the world. When the overview has keyboard focus,
+the arrow keys pan and Enter recenters. On compact screens, **Map** opens the overview.
+
+Use **Hydration** (H) to see soil moisture from dry brown to wet blue, or **Weather** (W) to see
+current conditions. The finder can locate objects, pools, rain, dense cloud, and extreme heat.
+A result opens the inspector without selecting the hex. Use **Next match** to keep looking or
+**Select hex** to use cell actions there. **Find ready** jumps to a ready form.
+
+## Habitats and forms
+
+- **Basins** retain energy and water. **Ridges** dry faster and retain less energy. **Fields** sit
+  between them. Growing forms benefit from shallow pools on dry ground, while deep water slows
+  growth, especially outside basins.
+- **Dormancy** trades faster growth in favorable conditions for lower demand and better tolerance
+  of drought, scarcity, and salt. Descendants tend toward higher dormancy on ridges and lower
+  dormancy in basins. Forms sharing a cell compete for energy, especially at high metabolism.
+- **Rooted forms** have branching leaves. They draw resources from richer neighbors and transfer
+  water into their own soil, drawing from pools before the soil. Some grow fruit.
+- **Roaming forms** walk or fly to feed. Walkers have segmented shells and flyers have paired wings.
+  Lift determines flight range, up to six hexes. Travel costs energy at departure. Light rain raises
+  flight costs, and heavy rain at departure or landing prevents flight.
+- **Flux forms** have four lobes. They store energy and water in either the surge or lull of the
+  source cycle and release them in the other phase. Nearby growers of similar hue are favored.
+  The inspector shows their reserves.
+
+Sources alternate between 16-second surges and lulls. They release motes more often during surges.
+The HUD shows the current phase and the time to the next one. Motes favor similar hues, boost
+matching growers, and sometimes start colonies. A pale tail signals that a mote picked up a form’s
+dormancy and can pass it to a new colony.
+
+Mature forms share energy with nearby growers of a similar hue. Plant copies in neighboring cells
+and watch for the blue links as a copy matures. A red form left uncollected releases one pulse after
+roughly 5–18 seconds and may seed a neighboring hex. Dormancy, growth, and spread affect the timing,
+and high spread raises the chance of seeding. Red forms eventually die and leave organic litter.
+The inspector shows the pulse and lifespan countdowns.
+
+## Weather and objects
+
+Clouds drift east and collect water as soil and pools evaporate. Amber areas are sunny and can
+become extremely hot. The densest clouds block all light. Extreme heat and deep shade slow growth.
+Occasional showers leave diagonal blue marks. Water that the soil cannot absorb flows downhill or
+collects in pools, marked with blue ovals. Pause the clock to inspect a passing weather system.
+
+| Object         | What to look for                                                                                                                                                                                                       |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stone outcrop  | Gray rock. Slows evaporation and shelters growers and eggs from extreme heat.                                                                                                                                          |
+| Seep stone     | Teal diamond. Keeps the hex wetter.                                                                                                                                                                                    |
+| Energy cache   | Gold mark. A flyer can leave one at takeoff. Its energy returns to the local hex over time.                                                                                                                            |
+| Fruit          | Orange. Rooted forms grow it from local energy and water. Roamers eat it and may drink from the hex after eating dried fruit. Sunlight dries fruit, and spoiled fruit becomes litter.                                  |
+| Egg            | Lilac. A fed roamer can leave a mutated descendant. Cold and high heat slow incubation. Deep pools or extreme heat can stall it. Hatching needs water, energy, and room. Dormancy helps with dry, hot, or salty sites. |
+| Floating pod   | Blue. Some flux forms make pods using their reserves. Runoff or heavy rain can carry a pod downhill. A wet basin opens it and releases a mote with the parent’s dormancy.                                              |
+| Husk           | Brown. A high-dormancy form can leave one when it pulses. Husks hold pooled water and release it as the soil dries. Old husks become litter.                                                                           |
+| Organic litter | Remains of dead forms and expired items. It releases energy and water as it decays, fastest in warm, damp soil. Runoff moves some litter downhill.                                                                     |
+| Salt crust     | Pale deposit in hot, drying basins. Thick crusts slow growth and settlement and make eggs need more water. Rain and pools weaken the effects as the crust dissolves.                                                   |
+
+## Keep a world
+
+Open **Menu** or press Esc to suspend play. **Save game** has three manual slots. **Load game**
+lets you choose or delete a save. **Continue** opens the newest save.
+
+The game autosaves every 30 seconds during play and when you choose **Save and return to title**.
+It also tries to autosave when you switch tabs or put the browser in the background. The world clock
+stops while the tab is hidden. If another tab updated the autosave, save to a manual slot to keep
+your current world. Saves belong to the browser profile and site address where you created them.

@@ -1,0 +1,29 @@
+# Project plans
+
+[Documentation index](../README.md) · [Development guide](../development.md)
+
+## Current direction
+
+Hex Strategy is a sandbox for observing how inherited traits, terrain, energy, and weather interact.
+Near-term work should make those interactions distinguishable in play and easier to explain at the
+cell level.
+
+| Area            | Direction                                                                                       | Status                              |
+| --------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Habitat balance | Playtest how pool depth, water transfer, heat, and salt combine over a full source cycle.       | [Proposed plan](habitat-balance.md) |
+| Observation     | Use playtest findings to decide which changes in cell or lineage behavior need better feedback. | Candidate                           |
+| Performance     | Keep zoomed-out play and weather or hydration overlays responsive as systems evolve.            | Ongoing                             |
+
+The [field guide](../field-guide.md) describes the rules currently in the game.
+
+## How to keep a plan
+
+Use a file under this directory for work that needs multiple passes or coordinated verification.
+Link it here. Keep the goal and acceptance criteria near the top. Record the intended scope,
+ordered steps, how to verify them, and any decisions that affect later passes. Keep candidate ideas
+here until they need a detailed plan.
+
+Use **Proposed**, **In progress**, **Done**, or **Parked** for individual plans. Update the plan at
+meaningful checkpoints with decisions, relevant commits, and concise verification results. When
+complete, link the resulting technical or player documentation so readers can find the current
+behavior. Keep raw profiles, private preview details, and unreviewed captures outside Git.

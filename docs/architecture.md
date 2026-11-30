@@ -1,0 +1,79 @@
+# Architecture
+
+[Documentation index](README.md) · [Development guide](development.md)
+
+## Source map
+
+| Code                                                                                | Responsibility                                                      |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [`index.html`](../index.html) and [`styles.css`](../src/styles.css)                 | Fullscreen board, HUD, inspector, and menus                         |
+| [`main.ts`](../src/main.ts)                                                         | Input, camera commands, game loop, selection, and inspector updates |
+| [`menus.ts`](../src/menus.ts)                                                       | Title, pause, controls, specimen archive, and save flows            |
+| [`simulation.ts`](../src/simulation.ts)                                             | Seeded map and ecology, resources, forms, motes, and snapshots      |
+| [`weather.ts`](../src/weather.ts)                                                   | Cloud patches, sunlight, rain, and evaporation                      |
+| [`world-items.ts`](../src/world-items.ts)                                           | Item types and display names                                        |
+| [`hex.ts`](../src/hex.ts) and [`noise.ts`](../src/noise.ts)                         | Coordinates, neighbors, seeded noise, and numeric helpers           |
+| [`renderer.ts`](../src/renderer.ts) and [`specimen-art.ts`](../src/specimen-art.ts) | Canvas rendering, camera geometry, picking, overview, and form art  |
+| [`saves.ts`](../src/saves.ts)                                                       | IndexedDB schema, slot summaries, and transactional save access     |
+
+## Time and simulation
+
+The board is a fixed 96 × 64 hex grid. The map seed determines terrain, landmarks, and initial
+conditions. Cell 3.3 in player coordinates is an authored void kept from the original prototype.
+The simulation uses zero-based coordinates and stable cell indices for resource buffers.
+
+`Simulation.advance` accumulates time in 250 ms ticks. The browser render loop draws between
+ticks and interpolates some animations. Opening the game menu suspends the loop. The world-clock
+control pauses simulation while leaving the board available for inspection. A background tab
+also stops advancing the world.
+
+Each tick follows this order.
+
+1. Advance weather and balance terrain resources, including infiltration, evaporation, and runoff.
+2. Advance sources and distribute mature forms’ energy.
+3. Advance form growth and record mature actions that are due.
+4. Process world items, such as hatching, decay, and transport, then advance motes.
+5. Collect ready forms in selected hexes, then resolve the queued mature actions for the forms
+   that remain.
+
+The order affects observable outcomes. For example, collection takes precedence over an
+uncollected form’s scheduled pulse or death, and newly transported litter starts decaying on
+the next tick. Resource diffusion reads the previous cell values before writing the next values.
+Incoming runoff can soak in or move again on the following tick. Pod drift chooses one claimant
+per destination before moving pods.
+
+The simulation holds its own seeded random state. Tests can inject a custom random source, and
+such worlds cannot be saved. Changing random draws or tick order can change a seeded replay, so
+check the affected interactions when changing either.
+
+## Rendering and input
+
+`BoardRenderer` projects the map through the camera and reuses terrain and scene data while it
+remains valid. Animated forms and motes draw separately from the terrain backing layers. Viewport
+culling limits board work, and the overview uses its own cached layers. Camera movement changes
+the map projection. The page stays fullscreen without scrolling the board.
+
+Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
+actions into camera or simulation commands. The renderer reads world state. The inspector explains
+rules using the simulation’s status and interaction methods. Keep those messages aligned with the
+actual behavior when changing a rule.
+
+## Persistence
+
+A save holds a detached `SimulationSnapshot` and the camera position. Restore regenerates terrain
+from the seed and reapplies changing cell state, objects, forms, weather, selection, specimens,
+timers, and random state. Current restore logic also supplies defaults for older saves that lack
+newer optional fields. Check `Simulation.snapshot` and `Simulation.restore` together when changing
+persisted state.
+
+The IndexedDB database is named `hexstrategy`. The `worlds` store uses slot 0 for the autosave
+and slots 1–3 for manual saves. The database is at schema version 2 and individual records carry
+format version 1. A compound index keeps slot listings from deserializing full snapshots. Slot
+updates and deletes check the expected `savedAt` within the write transaction, so a second tab
+cannot silently replace a newer save using an older listing.
+
+## Project origins
+
+This game grew from a 2008–2011 Canvas prototype. The current design retains the timed simulation,
+inherited silhouettes, selection-driven collection, and imprints. The old factory, enemy, and
+pathfinding experiments informed energy sources, autonomous motes, and local movement.
