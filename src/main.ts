@@ -390,7 +390,7 @@ function selectionMarkup(): string {
     singleCell.surfaceWater >= VISIBLE_SURFACE_WATER
       ? `<br>${WORLD_OBJECT_NAMES.pool} · ${surfaceWaterPercent(singleCell)}% full`
       : "";
-  const { sending, receiving, contested } = simulation.inspectInteractions(singleCell);
+  const { sending, receiving, contested, waterlogged } = simulation.inspectInteractions(singleCell);
   const links = [
     sending ? `Sending energy to ${plural(sending, "hex", "hexes")}` : "",
     receiving ? `Receiving energy from ${plural(receiving, "hex", "hexes")}` : "",
@@ -419,6 +419,7 @@ function selectionMarkup(): string {
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}
     ${links.length ? `<p class="energy-links">${links.join(" · ")}</p>` : ""}
     ${contested ? "<p>Growing forms compete for energy.</p>" : ""}
+    ${waterlogged ? "<p>Deep water slows growing forms.</p>" : ""}
   `;
 }
 

@@ -2044,6 +2044,38 @@ describe("evolving ecology", () => {
     expect(cell.hydration).toBeLessThan(withoutGrowers.cellAt(cell.key)!.hydration);
   });
 
+  it("lets growing forms use shallow pools and slows growth when they are flooded", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const site = world.cellAt("20,20")!;
+    const form = readyForm(world, site, { dormancy: 0.4, metabolism: 1 });
+    form.phase = "growing";
+    site.energy = 0.7;
+    site.hydration = 0.12;
+    const snapshot = world.snapshot();
+    const run = (depth: number, growing = true) => {
+      const trial = Simulation.restore(snapshot);
+      const cell = trial.cellAt(site.key)!;
+      cell.surfaceWater = depth;
+      if (!growing) cell.things.length = 0;
+      fixWeather(trial, { temperature: 26, sunlight: 0.5, vapor: 1 });
+      trial.advance(TICK_MS);
+      return { cell, waterlogged: trial.inspectInteractions(cell).waterlogged };
+    };
+
+    const dry = run(0);
+    const shallow = run(0.022);
+    const bare = run(0.022, false);
+    const deep = run(0.18);
+    expect(shallow.cell.things[0]!.progressTicks).toBeGreaterThan(
+      dry.cell.things[0]!.progressTicks,
+    );
+    expect(deep.cell.things[0]!.progressTicks).toBeLessThan(shallow.cell.things[0]!.progressTicks);
+    expect(shallow.cell.hydration).toBe(bare.cell.hydration);
+    expect(bare.cell.surfaceWater - shallow.cell.surfaceWater).toBeCloseTo(0.0025, 8);
+    expect(shallow.waterlogged).toBe(false);
+    expect(deep.waterlogged).toBe(true);
+  });
+
   it("archives the harvested form, replants it in both habitats, and adapts descendants", () => {
     const world = new Simulation(() => 0.5, false, 91_117);
     const [origin] = buildableCells(world, 1);

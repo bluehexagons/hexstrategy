@@ -870,6 +870,7 @@ export class Simulation {
     readonly sending: number;
     readonly receiving: number;
     readonly contested: boolean;
+    readonly waterlogged: boolean;
   } {
     return {
       sending: this.energyLinksFrom(cell).length,
@@ -880,6 +881,8 @@ export class Simulation {
       contested:
         cell.things.filter(({ phase }) => phase === "growing").length > 1 &&
         growthCoverage(cell.energy, growthDemand(cell)) < 1,
+      waterlogged:
+        cell.surfaceWater > DEEP_POOL_WATER && cell.things.some(({ phase }) => phase === "growing"),
     };
   }
 
@@ -1481,6 +1484,10 @@ export class Simulation {
         clamp((temperature - 45) / 11) * (cell.landmark === "outcrop" ? 0.15 : 0.3);
       const shadeStress = (1 - clamp(sunlight / 0.2)) * 0.16;
       const weatherGrowth = 1 - heatStress - shadeStress;
+      const availableWater = cell.hydration + Math.min(cell.surfaceWater, DEEP_POOL_WATER);
+      const floodStress =
+        clamp((cell.surfaceWater - DEEP_POOL_WATER) / 0.09) *
+        (cell.terrain === "basin" ? 0.25 : 0.45);
       let waterUsed = 0;
       for (const thing of cell.things) {
         if (thing.phase === "ready") {
@@ -1504,7 +1511,7 @@ export class Simulation {
         const scarcity = exposure * clamp((0.23 - energy) / 0.23);
         const activeGrowth = (1 - dormancy * 0.27) * (1 - scarcity * (0.83 - dormancy * 0.78));
         const dryStress =
-          (1 - clamp(cell.hydration / (0.45 - dormancy * 0.22))) * (0.52 - dormancy * 0.36);
+          (1 - clamp(availableWater / (0.45 - dormancy * 0.22))) * (0.52 - dormancy * 0.36);
         waterUsed += thing.genome.metabolism * 0.0025 * (1 - dormancy * 0.6);
         const saltStress = cell.items?.saltCrust ? 0.32 * (1 - dormancy) : 0;
         thing.progressTicks +=
@@ -1512,6 +1519,7 @@ export class Simulation {
           availableEnergy *
           activeGrowth *
           (1 - dryStress) *
+          (1 - floodStress) *
           weatherGrowth *
           (1 - saltStress);
         if (thing.progressTicks >= thing.growthTicks) {
@@ -1521,7 +1529,7 @@ export class Simulation {
         }
       }
       cell.energy = clamp(energy - demand * coverage);
-      cell.hydration = Math.max(0, cell.hydration - waterUsed);
+      if (waterUsed > 0) drawWater(cell, Math.min(availableWater, waterUsed));
     }
     return { matureActions, population };
   }
