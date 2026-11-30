@@ -1620,15 +1620,21 @@ export class Simulation {
           energySource.energy -= uptake;
           cell.energy += uptake;
         }
-        const waterSource = adjacent.reduce(
-          (best, candidate) => (candidate.hydration > best.hydration ? candidate : best),
-          cell,
-        );
+        const localWater = cell.hydration + cell.surfaceWater;
+        let waterSource = cell;
+        let waterSupply = localWater;
+        for (const candidate of adjacent) {
+          const supply = candidate.hydration + candidate.surfaceWater;
+          if (supply <= waterSupply) continue;
+          waterSource = candidate;
+          waterSupply = supply;
+        }
         const waterUptake = Math.min(
-          (waterSource.hydration - cell.hydration) * 0.3,
+          (waterSupply - localWater) * 0.3,
           0.035 * thing.genome.metabolism,
+          1 - cell.hydration,
         );
-        waterSource.hydration -= waterUptake;
+        drawWater(waterSource, waterUptake);
         cell.hydration += waterUptake;
         if (uptake >= 0.01 || waterUptake >= 0.01) cell.resonance = Math.max(cell.resonance, 0.45);
         this.growFruit(cell, thing);

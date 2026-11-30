@@ -1694,6 +1694,30 @@ describe("evolving ecology", () => {
     expect(source.hydration).toBeCloseTo(baseline.cellAt(source.key)!.hydration);
   });
 
+  it("moves water from a neighboring pool into the rooted form's soil without draining the donor soil", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const site = world.cellAt("20,20")!;
+    const donor = world.cellAt("21,20")!;
+    for (const cell of [site, ...neighbors(site).map((coordinate) => world.cellAt(coordinate)!)]) {
+      if (cell.buildable) cell.hydration = 0.2;
+    }
+    donor.surfaceWater = 0.18;
+    const form = readyForm(world, site, { temperament: 0.1, metabolism: 1 });
+    const reference = Simulation.restore(world.snapshot());
+    reference.cellAt(site.key)!.things[0]!.nextBehaviorTick = 2;
+    for (const map of [world, reference]) {
+      fixWeather(map, { temperature: 26, sunlight: 0.5, vapor: 1 });
+      map.advance(TICK_MS);
+    }
+
+    const untouched = reference.cellAt(donor.key)!;
+    const moved = site.hydration - reference.cellAt(site.key)!.hydration;
+    expect(moved).toBeGreaterThan(0.01);
+    expect(untouched.surfaceWater - donor.surfaceWater).toBeCloseTo(moved, 8);
+    expect(donor.hydration).toBe(untouched.hydration);
+    expect(site.things).toContain(form);
+  });
+
   it("forages in a richer hex with room and leaves a share in the previous hex", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
