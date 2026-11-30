@@ -40,9 +40,10 @@ the arrow keys pan and Enter recenters. On compact screens, **Map** opens the ov
 
 Use **Hydration** (H) to see soil moisture from dry brown to wet blue, or **Weather** (W) to see
 current conditions. The finder can locate objects, pools, rain, dense cloud, and extreme heat.
-A result opens the inspector without selecting the hex. Use **Next match** to keep looking or
-**Select hex** to use cell actions there. **Stop viewing** returns the inspector to your selection.
-**Find mature** jumps to a hex with a mature form. Select it to use **Collect** there.
+A result opens the inspector in **Viewing only** mode. Use **Next match** to keep looking,
+**Select hex** to use Cell Actions there, or **Stop viewing** to return to your previous selection.
+**Find mature** jumps to a hex with a mature form. When using a keyboard, press Enter again to
+select it and make **Collect** available.
 
 ## Habitats and forms
 

@@ -110,6 +110,8 @@ const zoomOutButton = element("zoom-out-button", HTMLButtonElement);
 const zoomInButton = element("zoom-in-button", HTMLButtonElement);
 const cameraResetButton = element("camera-reset-button", HTMLButtonElement);
 const selectionModeButton = element("selection-mode-button", HTMLButtonElement);
+const cellActionsHeading = element("cell-actions-heading", HTMLHeadingElement);
+const cellActionTarget = element("cell-action-target", HTMLParagraphElement);
 const statusToast = element("status-toast", HTMLDivElement);
 const mapAnnouncer = element("map-announcer", HTMLDivElement);
 
@@ -175,11 +177,11 @@ function selectedCells(): SimulationCell[] {
 }
 
 function actionKeys(): string[] {
-  if (simulation.selectedKeys.size > 0) return [...simulation.selectedKeys];
   if (inspectedCell) {
-    showToast("Choose Select hex to use cell actions here.");
+    showToast("Choose Select hex, or stop viewing to use your selection.");
     return [];
   }
+  if (simulation.selectedKeys.size > 0) return [...simulation.selectedKeys];
   if (hoveredKey) return [hoveredKey];
   showToast("Select or point to a cell.");
   return [];
@@ -489,7 +491,16 @@ function seedCapacity(population?: number): number {
 }
 
 function syncCellActions(population?: number): void {
-  const cells = selectedCells();
+  const cells = inspectedCell ? [] : selectedCells();
+  const single = cells.length === 1 ? cells[0] : undefined;
+  const target = inspectedCell
+    ? "Viewing only"
+    : single
+      ? `Cell ${single.column + 1}.${single.row + 1}`
+      : cells.length > 0
+        ? `${cells.length} selected`
+        : "No selection";
+  if (cellActionTarget.textContent !== target) cellActionTarget.textContent = target;
   for (const { button, label, count, accepts, limit } of cellActions) {
     let eligible = 0;
     for (const cell of cells) if (accepts(cell)) eligible += 1;
@@ -502,7 +513,9 @@ function syncCellActions(population?: number): void {
       ? `${accessibleLabel}, ${available} of ${cells.length} cells`
       : accessibleLabel;
     if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
-    if (available === 0 && document.activeElement === button) canvas.focus({ preventScroll: true });
+    if (available === 0 && document.activeElement === button) {
+      cellActionsHeading.focus({ preventScroll: true });
+    }
     button.disabled = available === 0;
   }
 }
@@ -1153,7 +1166,7 @@ canvas.addEventListener("focus", () => {
 });
 
 for (const { button, run } of cellActions) {
-  button.addEventListener("click", () => run([...simulation.selectedKeys]));
+  button.addEventListener("click", () => run(actionKeys()));
 }
 deselectButton.addEventListener("click", () => {
   if (inspectedCell) stopViewingObject();
@@ -1193,12 +1206,16 @@ function centerOnCell(coordinate: HexCoordinate): void {
   announceCursor();
 }
 
-findReadyButton.addEventListener("click", () => {
+findReadyButton.addEventListener("click", (event) => {
   const cell = simulation.nextReadyCell(lastReadyIndex ?? renderer.cellAtCenter(simulation).index);
   if (!cell) return;
   stopViewingObject();
   lastReadyIndex = cell.index;
   if (compactCameraQuery.matches) inspector.open = false;
+  if (event.detail === 0) {
+    keyboardMode = true;
+    canvas.focus({ preventScroll: true });
+  }
   centerOnCell(cell);
   showToast(`Mature form at ${cell.column + 1}.${cell.row + 1}.`);
 });

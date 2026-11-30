@@ -110,7 +110,12 @@
 
       <section class="action-dock hud-panel" aria-labelledby="cell-actions-heading">
         <div class="action-toolbar">
-          <h2 id="cell-actions-heading">Cell Actions</h2>
+          <div class="cell-action-context">
+            <h2 id="cell-actions-heading" aria-describedby="cell-action-target" tabindex="-1">
+              Cell Actions
+            </h2>
+            <p id="cell-action-target">No selection</p>
+          </div>
           <button
             class="hud-button"
             id="selection-mode-button"

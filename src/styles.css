@@ -712,13 +712,21 @@ button.primary:not(:disabled) {
   border-bottom: 1px solid var(--line);
 }
 
-.action-toolbar h2 {
+.cell-action-context {
   flex: 1;
+  padding-inline: 10px;
+}
+
+.cell-action-context h2 {
   margin: 0;
-  padding-inline: 12px;
-  color: var(--muted);
   font-size: 12px;
   font-weight: 650;
+}
+
+.cell-action-context p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font: 10px var(--mono);
 }
 
 .action-buttons {
@@ -1456,6 +1464,18 @@ button.primary:not(:disabled) {
 
   .inspector:has(.viewing) .selection-panel {
     width: min(282px, max(216px, calc(50vw - var(--edge-left) - 20px)));
+  }
+}
+
+@media (min-width: 440px) and (max-width: 1040px) and (max-height: 380px) and (orientation: landscape) {
+  .action-dock {
+    left: var(--edge-left);
+    max-width: calc(100% - var(--edge-left) - var(--edge-right) - 184px);
+    transform: none;
+  }
+
+  .navigation-hud {
+    bottom: var(--edge-bottom);
   }
 }
 
