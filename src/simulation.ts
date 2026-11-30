@@ -42,7 +42,7 @@ const EGG_MEAL_ENERGY = 0.025;
 const EGG_GROUND_ENERGY = 0.035;
 const EGG_GROUND_WATER = 0.012;
 const DEEP_POOL_WATER = 0.024;
-const EGG_SLOW_TEMPERATURE = 18;
+const EGG_COLD_TEMPERATURE = 18;
 const SALT_DRYNESS = 0.6;
 const NEIGHBOR_KEYS: string[][] = [];
 const NEIGHBOR_INDICES: number[][] = [];
@@ -387,6 +387,16 @@ function eggNeeds(cell: SimulationCell, egg: Egg): string | undefined {
   return undefined;
 }
 
+function eggIncubation(cell: SimulationCell, egg: Egg, temperature: number) {
+  if (temperature < EGG_COLD_TEMPERATURE) return { rate: 0.5, note: "Slower in the cold" };
+  const exposure = cell.landmark === "outcrop" ? OUTCROP_EXPOSURE : 1;
+  const heat = (temperature - 38) * exposure;
+  const tolerance = 8 + dormancyLevel(egg.offspring.genome.dormancy) * 5;
+  if (heat >= tolerance + 4) return { rate: 0, note: "Waiting for the ground to cool" };
+  if (heat >= tolerance) return { rate: 0.5, note: "Slower in the heat" };
+  return { rate: 1, note: "" };
+}
+
 const DECOMPOSITION = {
   flooded: { rate: 0.01, description: "Waterlogged soil slows decay" },
   dry: { rate: 0.007, description: "Dry soil slows decay" },
@@ -671,14 +681,15 @@ export class Simulation {
     if (!egg) return "";
     const needs = eggNeeds(cell, egg);
     if (needs) return needs;
+    const { rate, note } = eggIncubation(cell, egg, this.weather.at(cell).temperature);
+    if (rate === 0) return note;
     if (egg.remaining === 0) {
       return this.thingCount >= MAX_WORLD_THINGS
         ? "Waiting for room in the world"
         : "Ready to hatch";
     }
     const progress = Math.floor((1 - egg.remaining / egg.incubationTicks) * 100);
-    const cold = this.weather.at(cell).temperature < EGG_SLOW_TEMPERATURE;
-    return `Hatching · ${progress}%${cold ? " · Slower in the cold" : ""}`;
+    return `Incubating · ${progress}%${note ? ` · ${note}` : ""}`;
   }
 
   get thingCount(): number {
@@ -1309,19 +1320,15 @@ export class Simulation {
           addLitter(cell, EGG_MEAL_ENERGY, 0);
           delete items.egg;
         } else if (!eggNeeds(cell, egg)) {
-          if (egg.remaining > 0) {
-            const cold = this.weather.at(cell).temperature < EGG_SLOW_TEMPERATURE;
-            egg.remaining = Math.max(0, egg.remaining - (cold ? 0.5 : 1));
-          }
-          if (egg.remaining === 0) {
-            if (totalThings < MAX_WORLD_THINGS) {
-              totalThings += 1;
-              cell.energy -= EGG_GROUND_ENERGY;
-              drawWater(cell, EGG_GROUND_WATER);
-              cell.things.push(egg.offspring);
-              cell.resonance = Math.max(cell.resonance, 0.52);
-              delete items.egg;
-            }
+          const { rate } = eggIncubation(cell, egg, this.weather.at(cell).temperature);
+          egg.remaining = Math.max(0, egg.remaining - rate);
+          if (rate > 0 && egg.remaining === 0 && totalThings < MAX_WORLD_THINGS) {
+            totalThings += 1;
+            cell.energy -= EGG_GROUND_ENERGY;
+            drawWater(cell, EGG_GROUND_WATER);
+            cell.things.push(egg.offspring);
+            cell.resonance = Math.max(cell.resonance, 0.52);
+            delete items.egg;
           }
         }
       }
@@ -1762,19 +1769,19 @@ export class Simulation {
     const fruit = items?.fruit;
     const { metabolism, spread } = thing.genome;
     const eaten = fruit?.energy ?? Math.min(cell.energy, 0.08 * metabolism);
-    const drinking =
-      fruit?.hydration ??
-      Math.min(
-        cell.surfaceWater + cell.hydration,
-        0.026 * metabolism * (1 - dormancyLevel(thing.genome.dormancy) * 0.4),
-      );
+    const fruitWater = fruit?.hydration ?? 0;
+    const waterNeed = 0.026 * metabolism * (1 - dormancyLevel(thing.genome.dormancy) * 0.4);
+    const drinking = Math.min(
+      cell.surfaceWater + cell.hydration,
+      Math.max(0, waterNeed - fruitWater),
+    );
     if (items && fruit) {
       delete items.fruit;
     } else {
       cell.energy -= eaten;
-      drawWater(cell, drinking);
     }
-    const eggCost = this.layEgg(cell, thing, eaten, drinking, Boolean(fruit));
+    drawWater(cell, drinking);
+    const eggCost = this.layEgg(cell, thing, eaten, fruitWater + drinking, Boolean(fruit));
     return (eaten - eggCost) * spread;
   }
 

@@ -772,6 +772,33 @@ describe("world items", () => {
     expect(start.items?.egg).toBeDefined();
   });
 
+  it("lets a roamer drink from a pool after eating dried fruit", () => {
+    const driedFruit = { energy: 0.1, hydration: 0.001, expiresAt: 80 };
+    const setup = (surfaceWater: number, acts: boolean) => {
+      const { world, start, form } = movementWorld(1, 0.8);
+      fixWeather(world, { sunlight: 0, vapor: 1 });
+      for (const cell of world.cells.values()) cell.hydration = 0;
+      start.surfaceWater = surfaceWater;
+      start.items = { fruit: { ...driedFruit } };
+      start.things[0] = {
+        ...form,
+        genome: { ...form.genome, dormancy: 0.4, spread: 0.58 },
+        nextBehaviorTick: acts ? 1 : 2,
+      };
+      world.advance(TICK_MS);
+      return start;
+    };
+
+    const dry = setup(0, true);
+    const wet = setup(0.12, true);
+    const untouched = setup(0.12, false);
+    expect(dry.items?.egg).toBeUndefined();
+    expect(wet.items?.egg).toBeDefined();
+    expect(wet.items?.fruit).toBeUndefined();
+    expect(wet.hydration).toBe(untouched.hydration);
+    expect(untouched.surfaceWater - wet.surfaceWater).toBeCloseTo(0.025);
+  });
+
   it("lets a roamer eat in place and leave a mutated egg that waits for water and room", () => {
     const { world, start, form } = movementWorld(1, 0.8);
     fixWeather(world, { temperature: 24 });
@@ -899,13 +926,52 @@ describe("world items", () => {
 
     world.advance(TICK_MS);
     expect(egg.remaining).toBe(1.5);
-    expect(world.eggStatus(nest)).toBe("Hatching · 25% · Slower in the cold");
+    expect(world.eggStatus(nest)).toBe("Incubating · 25% · Slower in the cold");
     for (const patch of world.weather.patches) patch.temperature = 24;
     world.advance(TICK_MS);
     expect(egg.remaining).toBe(0.5);
     world.advance(TICK_MS);
     expect(nest.things).toContain(offspring);
     expect(nest.items).toBeUndefined();
+  });
+
+  it("suspends exposed eggs in extreme heat while shelter and dormancy allow incubation", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const [exposed, dormant, ready] = buildableCells(world, 10).filter(({ landmark }) => !landmark);
+    const sheltered = [...world.cells.values()].find(({ landmark }) => landmark === "outcrop")!;
+    fixWeather(world, { temperature: 54, sunlight: 1 });
+
+    for (const [nest, dormancy, remaining] of [
+      [exposed!, 0.4, 2],
+      [sheltered, 0.4, 2],
+      [dormant!, 1.8, 2],
+      [ready!, 0.4, 0],
+    ] as const) {
+      world.seedCells([nest.key]);
+      const form = nest.things.pop()!;
+      const offspring = { ...form, genome: { ...form.genome, dormancy } };
+      nest.items = {
+        egg: { offspring, incubationTicks: 2, remaining, expiresAt: 40 },
+      };
+      nest.energy = 0.65;
+      nest.hydration = 0.65;
+    }
+
+    world.advance(TICK_MS);
+    expect(exposed!.items?.egg?.remaining).toBe(2);
+    expect(ready!.items?.egg?.remaining).toBe(0);
+    expect(ready!.things).toHaveLength(0);
+    expect(world.eggStatus(exposed!)).toBe("Waiting for the ground to cool");
+    for (const nest of [sheltered, dormant!]) {
+      expect(nest.items?.egg?.remaining).toBe(1.5);
+      expect(world.eggStatus(nest)).toBe("Incubating · 25% · Slower in the heat");
+    }
+
+    for (const patch of world.weather.patches) patch.temperature = 26;
+    world.advance(TICK_MS);
+    expect(exposed!.items?.egg?.remaining).toBe(1);
+    expect(ready!.things).toHaveLength(1);
+    expect(ready!.items).toBeUndefined();
   });
 
   it.each(["heavy rain", "runoff"])(
