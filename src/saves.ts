@@ -4,6 +4,7 @@ import type { SimulationSnapshot } from "./simulation";
 export const SAVE_SLOTS = [1, 2, 3] as const;
 export const AUTOSAVE_SLOT = 0;
 export type Slot = typeof AUTOSAVE_SLOT | (typeof SAVE_SLOTS)[number];
+const SAVE_SUMMARY_INDEX = "save-summary";
 
 export interface SavedGame {
   readonly simulation: SimulationSnapshot;
@@ -24,11 +25,33 @@ export interface SaveSummary {
   readonly samples: number;
 }
 
+type SaveSummaryKey = [slot: Slot, savedAt: number, seed: number, ticks: number, samples: number];
+
+function isSaveSummaryKey(key: IDBValidKey): key is SaveSummaryKey {
+  if (!Array.isArray(key) || key.length !== 5) return false;
+  const [slot, ...details] = key;
+  return (
+    (slot === AUTOSAVE_SLOT || SAVE_SLOTS.some((candidate) => candidate === slot)) &&
+    details.every((detail) => typeof detail === "number")
+  );
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("hexstrategy", 1);
-    request.addEventListener("upgradeneeded", () => {
-      request.result.createObjectStore("worlds", { keyPath: "slot" });
+    const request = indexedDB.open("hexstrategy", 2);
+    request.addEventListener("upgradeneeded", (event) => {
+      const store =
+        event.oldVersion === 0
+          ? request.result.createObjectStore("worlds", { keyPath: "slot" })
+          : request.transaction!.objectStore("worlds");
+      // Put every field the menu needs in the key so listing saves skips the world snapshots.
+      store.createIndex(SAVE_SUMMARY_INDEX, [
+        "slot",
+        "savedAt",
+        "simulation.seed",
+        "simulation.ticks",
+        "simulation.samples",
+      ]);
     });
     request.addEventListener("success", () => resolve(request.result));
     request.addEventListener("error", () => reject(request.error));
@@ -54,15 +77,22 @@ async function accessSaves<T>(
   }
 }
 
-export async function listSaves(): Promise<SaveSummary[]> {
-  const records: SaveRecord[] = await accessSaves("readonly", (store) => store.getAll());
-  return records.map(({ slot, savedAt, simulation }) => ({
-    slot,
-    savedAt,
-    seed: simulation.seed,
-    ticks: simulation.ticks,
-    samples: simulation.samples,
-  }));
+export function listSaves(): Promise<SaveSummary[]> {
+  return accessSaves("readonly", (store) => {
+    const summaries: SaveSummary[] = [];
+    const request = store.index(SAVE_SUMMARY_INDEX).openKeyCursor();
+    request.addEventListener("success", () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const key = cursor.key;
+      if (isSaveSummaryKey(key)) {
+        const [slot, savedAt, seed, ticks, samples] = key;
+        summaries.push({ slot, savedAt, seed, ticks, samples });
+      }
+      cursor.continue();
+    });
+    return { result: summaries };
+  });
 }
 
 export async function loadSave(
