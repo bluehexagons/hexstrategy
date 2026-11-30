@@ -1,6 +1,7 @@
 import { hexKey, type HexCoordinate } from "./hex";
 import { BoardRenderer, HYDRATION_COLORS, type Point } from "./renderer";
 import {
+  flightRange,
   formBehaviorLabel,
   maturePulseRemaining,
   Simulation,
@@ -181,7 +182,9 @@ function secondsForTicks(ticks: number): number {
 }
 
 function formMarkup(form: Thing): string {
-  const { phase, genome, generation, lineageNumber, storedEnergy, storedHydration } = form;
+  const { phase, genome, generation, lineageNumber, storedEnergy, storedHydration, lastMove } =
+    form;
+  const range = flightRange(genome);
   const phaseLabel = phase === "ready" ? "Ready" : phase === "growing" ? "Growing" : "Waiting";
   const pulseTicks = maturePulseRemaining(form, simulation.ticks);
   const reserves = [
@@ -205,6 +208,8 @@ function formMarkup(form: Thing): string {
       <div class="form-heading"><strong>${phaseLabel}</strong><span>Gen ${generation}</span></div>
       <p>${formBehaviorLabel(genome)} · ${progress}</p>
       <p>Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}</p>
+      ${range ? `<p>Can fly up to ${range} hexes</p>` : ""}
+      ${lastMove ? `<p>${lastMove.mode === "flight" ? "Flew" : "Walked"} ${plural(lastMove.distance, "hex", "hexes")} · Used ${Math.round(lastMove.cost * 100)}% energy</p>` : ""}
       ${reserves ? `<p>Stored ${reserves}</p>` : ""}
     </li>`;
 }

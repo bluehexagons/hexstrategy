@@ -337,7 +337,9 @@ export class BoardRenderer {
       if (cell.generator)
         this.drawGenerator(cell.generator, center, tickFraction, sourceRate, pulse);
       for (const imprint of cell.imprints) this.drawImprint(imprint, center);
-      if (cell.things.length > 0) this.drawThings(cell, center, tickFraction, pulse);
+      if (cell.things.length > 0) {
+        this.drawThings(cell, center, tickFraction, pulse, animate ? simulation.ticks : undefined);
+      }
     }
     this.drawMotes(simulation);
   }
@@ -868,6 +870,7 @@ export class BoardRenderer {
     center: Point,
     tickFraction: number,
     pulse: number,
+    animatedTick: number | undefined,
   ): void {
     const context = this.context;
     const thingCount = cell.things.length;
@@ -878,16 +881,29 @@ export class BoardRenderer {
       leadingProgress = Math.max(leadingProgress, progress);
       const angle = thingCount > 1 ? (index / thingCount) * Math.PI * 2 - Math.PI / 2 : 0;
       const offset = thingCount > 1 ? this.hexSize * 0.17 : 0;
-      this.drawThing(
-        thing,
-        {
-          x: center.x + Math.cos(angle) * offset,
-          y: center.y + Math.sin(angle) * offset,
-        },
-        progress,
-        thingCount > 1 ? 0.72 : 1,
-        pulse,
-      );
+      const position = {
+        x: center.x + Math.cos(angle) * offset,
+        y: center.y + Math.sin(angle) * offset,
+      };
+      const move = thing.lastMove;
+      if (move && move.tick === animatedTick) {
+        const from = this.center(move.from);
+        const remaining = 1 - tickFraction;
+        position.x += (from.x - position.x) * remaining;
+        position.y += (from.y - position.y) * remaining;
+        if (move.mode === "flight") {
+          position.y -= this.hexSize * 2.8 * Math.sin(tickFraction * Math.PI);
+          context.save();
+          context.strokeStyle = `rgba(158, 217, 249, ${remaining * 0.6})`;
+          context.lineWidth = Math.max(0.8, this.hexSize * 0.045);
+          context.beginPath();
+          context.moveTo(from.x, from.y);
+          context.lineTo(position.x, position.y);
+          context.stroke();
+          context.restore();
+        }
+      }
+      this.drawThing(thing, position, progress, thingCount > 1 ? 0.72 : 1, pulse);
     }
 
     if (

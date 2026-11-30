@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hexDistance, neighbors } from "./hex";
 import { WEATHER_PATCH_SIZE, sunlightPercent, weatherLabel } from "./weather";
 import {
@@ -8,6 +8,7 @@ import {
   ENERGY_PHASE_TICKS,
   Simulation,
   TICK_MS,
+  flightRange,
   formBehaviorLabel,
   generatorProgress,
   maturePulseRemaining,
@@ -61,6 +62,28 @@ function readyForm(world: Simulation, cell: SimulationCell, traits: Partial<Geno
   };
   cell.things[0] = form;
   return form;
+}
+
+function movementWorld(lift: number, energy = 0.4) {
+  const world = new Simulation(undefined, false, 91_117);
+  const start = world.cellAt("20,20")!;
+  const step = world.cellAt("21,20")!;
+  const landing = [...world.cells.values()].find(
+    (candidate) =>
+      candidate.buildable &&
+      candidate.column === start.column + 6 &&
+      hexDistance(start, candidate) === 6,
+  )!;
+  world.cells.clear();
+  for (const cell of [start, step, landing]) {
+    world.cells.set(cell.key, cell);
+    cell.hydration = 0.5;
+  }
+  start.energy = energy;
+  step.energy = 0.65;
+  landing.energy = 0.99;
+  const form = readyForm(world, start, { temperament: 0.9, lift, metabolism: 1, spread: 0.12 });
+  return { world, start, step, landing, form };
 }
 
 function maturityTiming(roll: number, traits: Partial<Genome>) {
@@ -660,7 +683,7 @@ describe("evolving ecology", () => {
     target.energy = 0.8;
     full.energy = 1;
     for (let index = 0; index < MAX_THINGS_PER_CELL; index += 1) world.seedCells([full.key]);
-    const form = readyForm(world, cell, { temperament: 0.9, metabolism: 1, spread: 0.5 });
+    const form = readyForm(world, cell, { temperament: 0.9, metabolism: 1, spread: 0.5, lift: 0 });
     const baseline = Simulation.restore(world.snapshot());
     baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = 2;
     world.advance(TICK_MS);
@@ -672,7 +695,10 @@ describe("evolving ecology", () => {
     expect(target.things[0]).toBe(form);
     expect(world.thingCount).toBe(baseline.thingCount);
     expect(eaten).toBeCloseTo(0.08);
-    expect(cell.energy - baseline.cellAt(cell.key)!.energy).toBeCloseTo(eaten * form.genome.spread);
+    expect(form.lastMove).toMatchObject({ mode: "walk", distance: 1, cost: 0.022 });
+    expect(cell.energy - baseline.cellAt(cell.key)!.energy).toBeCloseTo(
+      eaten * form.genome.spread - form.lastMove!.cost,
+    );
   });
 
   it("lets a roaming form seek water and drink even without an energy gradient", () => {
@@ -681,10 +707,15 @@ describe("evolving ecology", () => {
     const target = world.cellAt("21,20")!;
     for (const hex of world.cells.values()) {
       if (hex.buildable) hex.hydration = 0.2;
-      hex.energy = 0;
+      hex.energy = 0.08;
     }
     target.hydration = 0.85;
-    const form = readyForm(world, cell, { temperament: 0.9, metabolism: 1, dormancy: 0.5 });
+    const form = readyForm(world, cell, {
+      temperament: 0.9,
+      metabolism: 1,
+      dormancy: 0.5,
+      lift: 0,
+    });
     const baseline = Simulation.restore(world.snapshot());
     baseline.cellAt(cell.key)!.things[0]!.nextBehaviorTick = 2;
 
@@ -693,6 +724,96 @@ describe("evolving ecology", () => {
 
     expect(target.things[0]).toBe(form);
     expect(target.hydration).toBeLessThan(baseline.cellAt(target.key)!.hydration);
+  });
+
+  it("lets strong flyers cross gaps in one move and charges more energy than walking", () => {
+    const flyer = movementWorld(1);
+    const walker = movementWorld(0.35);
+    const shortRange = movementWorld(0.5);
+    for (const { world } of [flyer, walker, shortRange]) world.advance(TICK_MS);
+
+    expect(flightRange(flyer.form.genome)).toBe(6);
+    expect(flightRange(shortRange.form.genome)).toBe(2);
+    expect(flyer.landing.things).toContain(flyer.form);
+    expect(walker.step.things).toContain(walker.form);
+    expect(shortRange.step.things).toContain(shortRange.form);
+    expect(flyer.form.lastMove).toMatchObject({
+      from: { column: flyer.start.column, row: flyer.start.row },
+      tick: 1,
+      mode: "flight",
+      distance: 6,
+    });
+    expect(flyer.form.lastMove!.cost).toBeGreaterThan(walker.form.lastMove!.cost);
+    expect(flyer.start.energy).toBeLessThan(walker.start.energy);
+  });
+
+  it("keeps roaming forms in place when they cannot afford to leave", () => {
+    const { world, start, step, form } = movementWorld(1, 0);
+    step.energy = 0.08;
+    world.advance(TICK_MS);
+    expect(start.things).toContain(form);
+    expect(form.lastMove).toBeUndefined();
+  });
+
+  it.each(["takeoff", "landing"] as const)("grounds a flyer in heavy rain at %s", (storm) => {
+    const { world, start, landing, step, form } = movementWorld(1);
+    vi.spyOn(world.weather, "advance").mockImplementation(() => undefined);
+    const location = storm === "takeoff" ? start : landing;
+    const patch = world.weather.patches.find(
+      (candidate) => candidate === world.weather.at(location),
+    )!;
+    patch.rain = 0.015;
+    world.advance(TICK_MS);
+
+    expect(step.things).toContain(form);
+    expect(form.lastMove?.mode).toBe("walk");
+  });
+
+  it("charges more to fly in light rain and avoids full landing hexes", () => {
+    const dry = movementWorld(1);
+    const rainy = movementWorld(1);
+    const occupied = movementWorld(1);
+    vi.spyOn(rainy.world.weather, "advance").mockImplementation(() => undefined);
+    const patch = rainy.world.weather.patches.find(
+      (candidate) => candidate === rainy.world.weather.at(rainy.landing),
+    )!;
+    patch.rain = 0.005;
+    for (let index = 0; index < MAX_THINGS_PER_CELL; index += 1) {
+      occupied.world.seedCells([occupied.landing.key]);
+    }
+    for (const { world } of [dry, rainy, occupied]) world.advance(TICK_MS);
+
+    expect(rainy.form.lastMove?.mode).toBe("flight");
+    expect(rainy.form.lastMove!.cost).toBeGreaterThan(dry.form.lastMove!.cost);
+    expect(occupied.landing.things).toHaveLength(MAX_THINGS_PER_CELL);
+    expect(occupied.step.things).toContain(occupied.form);
+  });
+
+  it("preserves a flight in saves, mutates lift in descendants, and replants the archived trait", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const start = world.cellAt("20,20")!;
+    const landing = [...world.cells.values()].find(
+      (cell) => cell.buildable && hexDistance(start, cell) === 5,
+    )!;
+    start.energy = 0.45;
+    landing.energy = 1;
+    const form = readyForm(world, start, { temperament: 0.9, lift: 0.96, spread: 0.1 });
+    world.advance(TICK_MS);
+    expect(form.lastMove?.mode).toBe("flight");
+
+    const loaded = Simulation.restore(world.snapshot());
+    const saved = loaded.cellAt(landing.key)!;
+    expect(saved.things[0]?.lastMove).toEqual(form.lastMove);
+    loaded.selectCell(saved.key);
+    loaded.advance(TICK_MS);
+    const childLift = saved.things[0]!.genome.lift!;
+    expect(childLift).not.toBe(form.genome.lift);
+    expect(Math.abs(childLift - form.genome.lift!)).toBeLessThanOrEqual(0.25);
+    expect(loaded.seedCells([start.key], 1)).toBe(1);
+    expect(loaded.cellAt(start.key)!.things[0]).toMatchObject({
+      genome: form.genome,
+      lastMove: undefined,
+    });
   });
 
   it.each([

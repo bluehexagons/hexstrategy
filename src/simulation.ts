@@ -1,4 +1,4 @@
-import { hexKey, neighbors, type HexCoordinate } from "./hex";
+import { hexDistance, hexKey, neighbors, type HexCoordinate } from "./hex";
 import { clamp, hashNoise, valueNoise } from "./noise";
 import { Weather, type CloudState } from "./weather";
 
@@ -13,6 +13,8 @@ const LEGACY_MATURE_PULSE_TICKS = 48;
 const MAX_IMPRINTS_PER_CELL = 6;
 const MAX_WORLD_THINGS = 720;
 const MATURE_OUTPUT = 0.01;
+const FLIGHT_RAIN_LIMIT = 0.009;
+const BASE_LIFT = 0.3;
 const NEIGHBOR_KEYS: string[][] = [];
 const NEIGHBOR_INDICES: number[][] = [];
 for (let row = 0; row < MAP_ROWS; row += 1) {
@@ -59,6 +61,15 @@ export interface Genome {
   readonly metabolism: number;
   readonly spread: number;
   readonly temperament?: number;
+  readonly lift?: number;
+}
+
+export interface FormMove {
+  readonly from: HexCoordinate;
+  readonly tick: number;
+  readonly mode: "walk" | "flight";
+  readonly distance: number;
+  readonly cost: number;
 }
 
 export interface Thing {
@@ -81,6 +92,7 @@ export interface Thing {
   nextBehaviorTick?: number;
   storedEnergy?: number;
   storedHydration?: number;
+  lastMove?: FormMove;
 }
 
 function temperament(genome: Genome): number {
@@ -90,6 +102,13 @@ function temperament(genome: Genome): number {
 function formBehavior(genome: Genome): FormBehavior {
   const trait = temperament(genome);
   return trait < 0.22 ? "rooted" : trait > 0.78 ? "roaming" : "flux";
+}
+
+export function flightRange(genome: Genome): number {
+  const lift = genome.lift ?? BASE_LIFT;
+  return formBehavior(genome) !== "roaming" || lift < 0.5
+    ? 0
+    : 2 + Math.min(4, Math.floor((lift - 0.5) * 10));
 }
 
 function fluxChargePhase(genome: Genome): EnergyPhase {
@@ -672,6 +691,7 @@ export class Simulation {
         nextBehaviorTick: undefined,
         storedEnergy: undefined,
         storedHydration: undefined,
+        lastMove: undefined,
       });
       seeded += 1;
     }
@@ -1086,11 +1106,13 @@ export class Simulation {
   }
 
   private forage(cell: SimulationCell, thing: Thing, adjacent: readonly SimulationCell[]): void {
-    let target: SimulationCell | undefined;
-    let best = 0.045;
-    const waterPreference = 0.45 - dormancyLevel(thing) * 0.22;
-    for (const neighbor of adjacent) {
-      if (neighbor.things.length >= MAX_THINGS_PER_CELL) continue;
+    let target: { cell: SimulationCell; distance: number; cost: number } | undefined;
+    let best = 0.024;
+    const { metabolism, spread } = thing.genome;
+    const dormancy = dormancyLevel(thing);
+    const waterPreference = 0.45 - dormancy * 0.22;
+    const consider = (neighbor: SimulationCell, distance: number, cost: number): void => {
+      if (cost > cell.energy || neighbor.things.length >= MAX_THINGS_PER_CELL) return;
       const shelter =
         neighbor.terrain === "basin" ? 0.018 : neighbor.terrain === "ridge" ? -0.018 : 0;
       const score =
@@ -1098,20 +1120,59 @@ export class Simulation {
         cell.energy +
         (neighbor.hydration - cell.hydration) * waterPreference +
         shelter -
-        neighbor.things.length * 0.025;
-      if (score <= best) continue;
+        neighbor.things.length * 0.025 -
+        cost * 0.5;
+      if (score <= best) return;
       best = score;
-      target = neighbor;
+      target = { cell: neighbor, distance, cost };
+    };
+    const walkCost = 0.014 + metabolism * 0.008;
+    for (const neighbor of adjacent) consider(neighbor, 1, walkCost);
+
+    const range = flightRange(thing.genome);
+    const launchRain = this.weather.at(cell).rain;
+    const flightRate = (1.25 - (thing.genome.lift ?? BASE_LIFT) * 0.45) * (0.8 + metabolism * 0.2);
+    const flightCost = (distance: number, rain: number): number =>
+      (0.018 + distance * 0.011) * flightRate * (1 + rain * 45);
+    if (range > 0 && launchRain < FLIGHT_RAIN_LIMIT && cell.energy >= flightCost(2, launchRain)) {
+      for (
+        let row = Math.max(0, cell.row - range);
+        row <= Math.min(this.rows - 1, cell.row + range);
+        row += 1
+      ) {
+        for (
+          let column = Math.max(0, cell.column - range);
+          column <= Math.min(this.columns - 1, cell.column + range);
+          column += 1
+        ) {
+          const coordinate = { column, row };
+          const distance = hexDistance(cell, coordinate);
+          if (distance < 2 || distance > range) continue;
+          const landing = this.cellAt(coordinate);
+          if (!landing?.buildable) continue;
+          const rain = Math.max(launchRain, this.weather.at(landing).rain);
+          if (rain < FLIGHT_RAIN_LIMIT) consider(landing, distance, flightCost(distance, rain));
+        }
+      }
     }
     if (!target) return;
-    const eaten = Math.min(target.energy, 0.08 * thing.genome.metabolism);
-    target.energy -= eaten;
-    const drinking = 0.026 * thing.genome.metabolism * (1 - dormancyLevel(thing) * 0.4);
-    target.hydration = Math.max(0, target.hydration - drinking);
-    cell.energy = clamp(cell.energy + eaten * thing.genome.spread);
+    const { cell: destination, distance, cost } = target;
+    const eaten = Math.min(destination.energy, 0.08 * metabolism);
+    destination.energy -= eaten;
+    const drinking = 0.026 * metabolism * (1 - dormancy * 0.4);
+    destination.hydration = Math.max(0, destination.hydration - drinking);
+    cell.energy = clamp(cell.energy - cost + eaten * spread);
     cell.resonance = Math.max(cell.resonance, 0.55);
     cell.things.splice(cell.things.indexOf(thing), 1);
-    target.things.push(thing);
+    destination.things.push(thing);
+    thing.lastMove = {
+      from: { column: cell.column, row: cell.row },
+      tick: this.ticks,
+      mode: distance === 1 ? "walk" : "flight",
+      distance,
+      cost,
+    };
+    if (distance > 1) destination.resonance = Math.max(destination.resonance, 0.65);
   }
 
   private cycleStoredResources(
@@ -1340,6 +1401,8 @@ export class Simulation {
   private createThing(terrain: Terrain, generation: number, parent?: ParentTraits): Thing {
     const parentGenome = parent?.genome;
     const adaptation = terrain === "ridge" ? 0.1 : terrain === "basin" ? -0.08 : 0;
+    // Use a separate roll so adding lift leaves the existing mutation rolls in place.
+    const flightRoll = hashNoise(this.nextThingId, generation, this.seed + 51_507);
     const genome: Genome = parentGenome
       ? {
           hue: (parentGenome.hue + (this.random() - 0.5) * 54 + 360) % 360,
@@ -1350,6 +1413,7 @@ export class Simulation {
           metabolism: mutateValue(this.random, parentGenome.metabolism, 0.28, 0.45, 1.7),
           spread: mutateValue(this.random, parentGenome.spread, 0.16, 0.08, 0.58),
           temperament: mutateValue(this.random, temperament(parentGenome), 0.28, 0, 1),
+          lift: clamp((parentGenome.lift ?? BASE_LIFT) + (flightRoll - 0.5) * 0.5),
         }
       : {
           hue: this.random() * 360,
@@ -1358,6 +1422,7 @@ export class Simulation {
           metabolism: 0.65 + this.random() * 0.7,
           spread: 0.12 + this.random() * 0.32,
           temperament: this.random(),
+          lift: flightRoll,
         };
     const shape = this.mutateShape(parent?.shape);
     const hue = Math.round(genome.hue);
