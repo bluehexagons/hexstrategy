@@ -126,7 +126,7 @@ function temperament(genome: Genome): number {
   return genome.temperament ?? genome.hue / 360;
 }
 
-function formBehavior(genome: Genome): FormBehavior {
+export function formBehavior(genome: Genome): FormBehavior {
   const trait = temperament(genome);
   return trait < 0.22 ? "rooted" : trait > 0.78 ? "roaming" : "flux";
 }
@@ -170,6 +170,7 @@ interface MatureAction {
 
 export interface Imprint {
   readonly shape: readonly ShapePoint[];
+  readonly genome?: Genome;
   readonly stroke: string;
   readonly fill: string;
   readonly rotation: number;
@@ -390,25 +391,29 @@ export function thingProgress(thing: Thing, tickFraction = 0): number {
 }
 
 export function thingRotation(thing: Thing, progress: number): number {
+  const tilt = (thing.baseRotation / (Math.PI * 2) - 0.5) * 0.42;
+  const sway = Math.sin(progress * Math.PI) * 0.24;
   if (thing.animation === "spin-clockwise" || thing.animation === "spin-and-shrink-clockwise") {
-    return progress * Math.PI * 2;
+    return tilt + sway;
   }
   if (
     thing.animation === "spin-counterclockwise" ||
     thing.animation === "spin-and-shrink-counterclockwise"
   ) {
-    return progress * Math.PI * -2;
+    return tilt - sway;
   }
-  return 0;
+  return tilt;
 }
 
 export function thingScale(thing: Thing, progress: number): number {
-  return thing.animation === "shrink" ||
+  const start =
+    thing.animation === "shrink" ||
     thing.animation === "shrink-alt" ||
     thing.animation === "spin-and-shrink-clockwise" ||
     thing.animation === "spin-and-shrink-counterclockwise"
-    ? 1 - progress * 0.42
-    : 1;
+      ? 0.68
+      : 0.8;
+  return start + progress * (1 - start);
 }
 
 export function generatorProgress(generator: Generator, tickFraction = 0, rate = 1): number {
@@ -1623,10 +1628,11 @@ export class Simulation {
 
     cell.imprints.push({
       shape: thing.shape,
+      genome: thing.genome,
       stroke: thing.stroke,
       fill: thing.fill,
-      rotation: thing.baseRotation + thingRotation(thing, 1),
-      scale: thingScale(thing, 1),
+      rotation: thingRotation(thing, 1),
+      scale: 1,
     });
     if (cell.imprints.length > MAX_IMPRINTS_PER_CELL) cell.imprints.shift();
 

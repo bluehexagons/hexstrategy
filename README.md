@@ -19,6 +19,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 
 ### Ecology
 
+- Rooted forms have branching leaves, walkers have segmented shells, flyers have paired wings, and flux forms have four lobes. Inherited traits vary their proportions and color. Forms grow into their silhouettes and turn red when ready to collect.
 - Basins retain energy. Ridges lose it faster. Forms with low dormancy grow faster when energy is plentiful, while forms with high dormancy use less energy and grow better under scarcity. Descendants tend toward higher dormancy on ridges and lower dormancy in basins.
 - Water seeps between neighboring hexes as each hex gradually returns toward its terrain’s natural hydration. Basins tend to be wettest, fields sit in the middle, and ridges tend to be driest. Growing forms use water, and forms with higher dormancy need less of it and grow better in dry hexes.
 - Sources alternate between 16-second surges and lulls. They supply more energy and release motes more frequently during a surge. The HUD shows the current phase and the time until the next one.
@@ -70,7 +71,7 @@ Void cells cannot support forms. Cell 3.3 is always void, as it was in the origi
 
 - A realtime render loop with a separate 250 ms simulation tick
 - A large 96 × 64 linked map, expanding the original dynamic `HexMap` design while retaining its single authored void
-- Random polygon meshes, colors, delayed activation, progress bars, and six scale/rotation variants
+- Procedural silhouettes, inherited colors, delayed activation, and progress bars
 - Red completion highlights and selection-driven mutation picking
 - Multi-selection, Shift-add, Control-toggle, right-drag panning, pointer-centered zoom, and A/D actions
 - Native tap selection, one-finger panning, two-finger pinch zoom, coarse-pointer sizing, and a mobile action dock

@@ -2,12 +2,14 @@ import { BoardRenderer } from "./renderer";
 import type { HexCoordinate } from "./hex";
 import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
+import { paintSpecimen } from "./specimen-art";
 import {
   flightRange,
   formBehaviorLabel,
   Simulation,
   SPECIMEN_LIMIT,
   specimenLineage,
+  thingRotation,
   TICK_MS,
   type LineageHabitat,
   type Specimen,
@@ -37,19 +39,7 @@ function specimenGlyph({ form }: Specimen): HTMLCanvasElement {
   canvas.setAttribute("aria-hidden", "true");
   const context = canvas.getContext("2d");
   if (!context) return canvas;
-  context.translate(32, 32);
-  context.rotate(form.baseRotation);
-  context.beginPath();
-  for (const [index, { x, y }] of form.shape.entries()) {
-    if (index === 0) context.moveTo(x * 52, y * 52);
-    else context.lineTo(x * 52, y * 52);
-  }
-  context.closePath();
-  context.fillStyle = form.fill;
-  context.strokeStyle = form.stroke;
-  context.lineWidth = 2;
-  context.fill();
-  context.stroke();
+  paintSpecimen(context, form, { x: 32, y: 32 }, 51, thingRotation(form, 1), "portrait");
   return canvas;
 }
 

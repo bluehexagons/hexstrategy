@@ -276,8 +276,9 @@ describe("Simulation", () => {
 
     expect(thing.progressTicks).toBeGreaterThan(0);
     expect(thingProgress(thing)).toBeGreaterThan(0);
-    expect(thingRotation(thing, 0.5)).not.toBeNaN();
-    expect(thingScale(thing, 0.5)).toBeGreaterThan(0);
+    expect(Math.abs(thingRotation(thing, 0.5))).toBeLessThan(0.5);
+    expect(thingScale(thing, 0)).toBeLessThan(thingScale(thing, 0.5));
+    expect(thingScale(thing, 1)).toBe(1);
   });
 
   it("picks a mature thing, inherits its genome, and retains its imprint", () => {
@@ -294,6 +295,7 @@ describe("Simulation", () => {
 
     expect(simulation.samples).toBe(1);
     expect(cell.imprints).toHaveLength(1);
+    expect(cell.imprints[0]).toMatchObject({ genome: original.genome, shape: original.shape });
     expect(successor?.generation).toBe(2);
     expect(successor?.id).not.toBe(original.id);
     expect(successor?.genome.growthRate).toBeCloseTo(original.genome.growthRate);

@@ -9,10 +9,10 @@ import {
   type Simulation,
   type SimulationCell,
   type Terrain,
-  type Thing,
 } from "./simulation";
 import { hexKey, type HexCoordinate } from "./hex";
 import { hashNoise } from "./noise";
+import { paintSpecimen } from "./specimen-art";
 import { WEATHER_PATCH_SIZE } from "./weather";
 import { WORLD_ITEM_KINDS } from "./world-items";
 
@@ -48,6 +48,24 @@ const MAX_TERRAIN_MARGIN = 144;
 const ZOOM_SETTLE_MS = 120;
 const MAX_CACHED_ZOOM_SCALE = 1.28;
 const DETAIL_HEX_SIZE = 9;
+const SPECIMEN_LAYOUTS = [
+  { scale: 1, offsets: [{ x: 0, y: 0 }] },
+  {
+    scale: 0.55,
+    offsets: [
+      { x: -0.31, y: 0 },
+      { x: 0.31, y: 0 },
+    ],
+  },
+  {
+    scale: 0.49,
+    offsets: [
+      { x: 0, y: -0.34 },
+      { x: -0.3, y: 0.23 },
+      { x: 0.3, y: 0.23 },
+    ],
+  },
+] as const;
 const HEX_CORNERS = Array.from({ length: 6 }, (_, index) => {
   const angle = (Math.PI / 180) * (60 * index - 30);
   return { x: Math.cos(angle), y: Math.sin(angle) };
@@ -1025,19 +1043,14 @@ export class BoardRenderer {
   }
 
   private drawImprint(imprint: Imprint, center: Point): void {
-    const context = this.context;
-    context.save();
-    context.globalAlpha = 0.16;
-    context.translate(center.x, center.y);
-    context.rotate(imprint.rotation);
-    context.scale(imprint.scale, imprint.scale);
-    this.shapePath(imprint.shape, this.hexSize * 1.08);
-    context.fillStyle = imprint.fill;
-    context.fill();
-    context.strokeStyle = imprint.stroke;
-    context.lineWidth = Math.max(0.6, this.hexSize * 0.025);
-    context.stroke();
-    context.restore();
+    paintSpecimen(
+      this.context,
+      imprint,
+      center,
+      this.hexSize * 1.08 * imprint.scale,
+      imprint.rotation,
+      "imprint",
+    );
   }
 
   private drawThings(
@@ -1049,36 +1062,42 @@ export class BoardRenderer {
   ): void {
     const context = this.context;
     const thingCount = cell.things.length;
+    const layout = SPECIMEN_LAYOUTS[Math.min(thingCount, SPECIMEN_LAYOUTS.length) - 1]!;
     let leadingProgress = 0;
 
     for (const [index, thing] of cell.things.entries()) {
       const progress = thingProgress(thing, tickFraction);
       leadingProgress = Math.max(leadingProgress, progress);
-      const angle = thingCount > 1 ? (index / thingCount) * Math.PI * 2 - Math.PI / 2 : 0;
-      const offset = thingCount > 1 ? this.hexSize * 0.17 : 0;
+      const offset = layout.offsets[index % layout.offsets.length]!;
       const position = {
-        x: center.x + Math.cos(angle) * offset,
-        y: center.y + Math.sin(angle) * offset,
+        x: center.x + offset.x * this.hexSize,
+        y: center.y + offset.y * this.hexSize,
       };
+      let rotation = thingRotation(thing, animatedTick === undefined ? 1 : progress);
       const move = thing.lastMove;
-      if (move && move.tick === animatedTick) {
+      if (move) {
         const from = this.center(move.from);
-        const remaining = 1 - tickFraction;
-        position.x += (from.x - position.x) * remaining;
-        position.y += (from.y - position.y) * remaining;
-        if (move.mode === "flight") {
-          position.y -= this.hexSize * 2.8 * Math.sin(tickFraction * Math.PI);
-          context.save();
-          context.strokeStyle = `rgba(158, 217, 249, ${remaining * 0.6})`;
-          context.lineWidth = Math.max(0.8, this.hexSize * 0.045);
-          context.beginPath();
-          context.moveTo(from.x, from.y);
-          context.lineTo(position.x, position.y);
-          context.stroke();
-          context.restore();
+        rotation += Math.atan2(center.y - from.y, center.x - from.x) + Math.PI / 2;
+        if (move.tick === animatedTick) {
+          const remaining = 1 - tickFraction;
+          position.x += (from.x - position.x) * remaining;
+          position.y += (from.y - position.y) * remaining;
+          if (move.mode === "flight") {
+            position.y -= this.hexSize * 2.8 * Math.sin(tickFraction * Math.PI);
+            context.save();
+            context.strokeStyle = `rgba(158, 217, 249, ${remaining * 0.6})`;
+            context.lineWidth = Math.max(0.8, this.hexSize * 0.045);
+            context.beginPath();
+            context.moveTo(from.x, from.y);
+            context.lineTo(position.x, position.y);
+            context.stroke();
+            context.restore();
+          }
         }
       }
-      this.drawThing(thing, position, progress, thingCount > 1 ? 0.72 : 1, pulse);
+      const swell = thing.phase === "ready" && animatedTick !== undefined ? 1 + pulse * 0.035 : 1;
+      const size = this.hexSize * 1.08 * thingScale(thing, progress) * layout.scale * swell;
+      paintSpecimen(context, thing, position, size, rotation, thing.phase);
     }
 
     if (
@@ -1100,35 +1119,6 @@ export class BoardRenderer {
       context.strokeRect(startX, startY, barWidth, barHeight);
       context.restore();
     }
-  }
-
-  private drawThing(
-    thing: Thing,
-    center: Point,
-    progress: number,
-    layerScale: number,
-    pulse: number,
-  ): void {
-    const context = this.context;
-    const ready = thing.phase === "ready";
-    const waiting = thing.phase === "waiting";
-    const scale = thingScale(thing, progress) * layerScale * (ready ? 1 + pulse * 0.06 : 1);
-    context.save();
-    context.translate(center.x, center.y);
-    context.rotate(thing.baseRotation + thingRotation(thing, progress));
-    context.scale(scale, scale);
-    this.shapePath(thing.shape, this.hexSize * 1.08);
-    context.fillStyle = thing.fill;
-    context.globalAlpha = ready ? 0.6 : waiting ? 0.24 : 0.42;
-    context.fill();
-    context.globalAlpha = 1;
-    context.strokeStyle = ready ? "#ff6769" : thing.stroke;
-    context.lineWidth =
-      Math.max(0.75, this.hexSize * (ready ? 0.07 : 0.045)) / Math.max(scale, 0.2);
-    context.shadowColor = ready ? "rgba(255, 78, 81, 0.7)" : thing.stroke;
-    context.shadowBlur = ready ? this.hexSize * 0.26 : waiting ? 0 : this.hexSize * 0.1;
-    context.stroke();
-    context.restore();
   }
 
   private drawMotes(simulation: Simulation): void {
@@ -1171,18 +1161,6 @@ export class BoardRenderer {
       context.fillRect(-radius * 1.85, -radius * 0.26, radius * 0.52, radius * 0.52);
     }
     context.restore();
-  }
-
-  private shapePath(points: readonly Point[], scale: number): void {
-    const context = this.context;
-    context.beginPath();
-    for (const [index, point] of points.entries()) {
-      const x = point.x * scale;
-      const y = point.y * scale;
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    }
-    context.closePath();
   }
 
   private rawCenter({ column, row }: HexCoordinate): Point {
