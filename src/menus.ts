@@ -1,4 +1,3 @@
-import { BoardRenderer } from "./renderer";
 import type { HexCoordinate } from "./hex";
 import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
@@ -6,11 +5,9 @@ import { paintSpecimen } from "./specimen-art";
 import {
   flightRange,
   formBehaviorLabel,
-  Simulation,
   SPECIMEN_LIMIT,
   specimenLineage,
   thingRotation,
-  TICK_MS,
   type LineageHabitat,
   type Specimen,
 } from "./simulation";
@@ -60,7 +57,6 @@ export function setupMenus(actions: GameActions): void {
   const lineageSummary = dialog.querySelector<HTMLParagraphElement>("#lineage-summary")!;
   const lineageHabitats = dialog.querySelector<HTMLTableSectionElement>("#lineage-habitats")!;
   const confirmDescription = dialog.querySelector<HTMLParagraphElement>("#confirm-description")!;
-  const titleCanvas = dialog.querySelector<HTMLCanvasElement>("#title-canvas")!;
   const pages = [...dialog.querySelectorAll<HTMLElement>(".menu-page")];
   const button = (id: string) => dialog.querySelector<HTMLButtonElement>(`#${id}`)!;
   const continueButton = button("continue-button");
@@ -547,19 +543,6 @@ export function setupMenus(actions: GameActions): void {
 
   async function bootGame(): Promise<void> {
     await nextPaint();
-    const artWorld = new Simulation(undefined, true, 0x82cc8a);
-    const artRenderer = new BoardRenderer(titleCanvas);
-    artWorld.advance(20 * TICK_MS);
-    artWorld.pulseCells(["51,33", "53,35", "57,37", "56,34"]);
-    const drawTitle = () => {
-      if (titleCanvas.clientWidth === 0) return;
-      artRenderer.resize(artWorld);
-      artRenderer.resetCamera();
-      artRenderer.centerOn({ column: 49, row: 34 });
-      artRenderer.zoomAt(2.8, { x: titleCanvas.clientWidth / 2, y: titleCanvas.clientHeight / 2 });
-      artRenderer.draw(artWorld, "53,35", 0, false);
-    };
-    new ResizeObserver(drawTitle).observe(titleCanvas);
     home();
     boot.hidden = true;
     try {

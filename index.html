@@ -227,7 +227,10 @@
 
     <dialog id="game-menu" class="game-menu" aria-labelledby="menu-heading">
       <div class="menu-art" aria-hidden="true">
-        <canvas id="title-canvas"></canvas>
+        <picture>
+          <source media="(max-width: 560px)" srcset="./src/art/title-mobile.webp" />
+          <img src="./src/art/title-desktop.webp" width="1918" height="1800" alt="" />
+        </picture>
       </div>
       <section class="menu-panel">
         <div class="menu-heading">
