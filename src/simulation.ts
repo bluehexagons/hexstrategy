@@ -1,6 +1,13 @@
 import { hexDistance, hexKey, neighbors, type HexCoordinate } from "./hex";
 import { clamp, hashNoise, valueNoise } from "./noise";
-import { HEAVY_RAIN, Weather, type CloudState } from "./weather";
+import {
+  HEAVY_RAIN,
+  WEATHER_PATCH_SIZE,
+  Weather,
+  weatherCondition,
+  type CloudState,
+  type WeatherFindCondition,
+} from "./weather";
 import {
   HUSK_WATER_CAPACITY,
   WORLD_ITEM_KINDS,
@@ -709,6 +716,30 @@ export class Simulation {
           return Boolean(cell.items?.[kind]);
       }
     });
+  }
+
+  nextWeatherCell(after: HexCoordinate, kind: WeatherFindCondition): SimulationCell | undefined {
+    const { columns, patches } = this.weather;
+    const start = this.weather.patchIndex(after);
+    for (let offset = 1; offset <= patches.length; offset += 1) {
+      const index = (start + offset) % patches.length;
+      const condition = weatherCondition(patches[index]!);
+      if (kind !== condition && !(kind === "rain" && condition === "heavy-rain")) continue;
+
+      const left = (index % columns) * WEATHER_PATCH_SIZE;
+      const top = Math.floor(index / columns) * WEATHER_PATCH_SIZE;
+      const middle = Math.floor(WEATHER_PATCH_SIZE / 2);
+      const center = this.cellAt({ column: left + middle, row: top + middle });
+      if (center?.buildable) return center;
+
+      for (let row = top; row < top + WEATHER_PATCH_SIZE; row += 1) {
+        for (let column = left; column < left + WEATHER_PATCH_SIZE; column += 1) {
+          const cell = this.cellAt({ column, row });
+          if (cell?.buildable) return cell;
+        }
+      }
+    }
+    return undefined;
   }
 
   private nextMatchingCell(

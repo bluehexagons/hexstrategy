@@ -15,7 +15,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Open the selection inspector and choose **Deselect cells** to leave selected cells as they are.
 - Open the inspector to see a cell’s energy and hydration, plus each form’s stage, behavior, and pulse timer. Use **Find ready** beside the world stats to visit ready forms and choose which to collect.
 - The overview map jumps directly to distant parts of the world. On compact screens, open it with **Map** beside the zoom controls.
-- Choose **Hydration** in the overview or press **H** to shade the map by soil moisture. The legend runs from dry brown to wet blue, and the cell inspector gives an exact reading.
+- Choose the **Hydration** map layer in the overview or press **H** to shade the map by soil moisture. The legend runs from dry brown to wet blue, and the cell inspector gives an exact reading.
 
 ### Ecology
 
@@ -48,6 +48,7 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 ### Weather
 
 - Clouds drift east. Amber patches mark breaks where sunlight heats the ground. The densest patches block all light. Extreme heat and deep shade slow growth.
+- Choose the **Weather** map layer or press **W** to color the map by current conditions. The overview finder also jumps to live rain, heavy rain, dense cloud, or extreme heat. Use **Next match** to visit another region or **P** to hold the weather in place.
 - Pools and soil moisture evaporate into passing clouds. Sunny, dry air pulls more water from the ground, and ridges lose it faster than fields and basins at the same hydration. Clouds that gather enough water and energy release localized showers, with dry spells as they build up again. Diagonal blue marks show where rain is falling.
 - Select a hex to see its local temperature, light, cloud cover, and cloud water. Pausing freezes the weather, and saves preserve the clouds in place.
 

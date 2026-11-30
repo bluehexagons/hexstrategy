@@ -160,16 +160,11 @@
         <div class="overview-wrap" id="overview-panel">
           <div class="overview-heading">
             <span>Overview</span>
-            <button
-              class="hud-button"
-              id="hydration-view-button"
-              type="button"
-              aria-pressed="false"
-              aria-controls="game-canvas overview-canvas hydration-legend"
-              title="Show soil hydration (H)"
-            >
-              Hydration
-            </button>
+            <select id="map-layer" aria-label="Map layer">
+              <option value="terrain">Terrain</option>
+              <option value="hydration">Hydration</option>
+              <option value="weather">Weather</option>
+            </select>
           </div>
           <canvas
             id="overview-canvas"
@@ -177,15 +172,21 @@
             tabindex="0"
             aria-label="World overview. Tap or click to jump. Use arrow keys to pan and Enter to recenter."
           ></canvas>
+          <ul
+            id="weather-legend"
+            class="weather-legend"
+            aria-label="Weather map legend"
+            hidden
+          ></ul>
           <div class="object-finder">
-            <select id="object-type" aria-label="World object type">
+            <select id="object-type" aria-label="Find on map">
               <option value="">Any object</option>
             </select>
             <button
               class="hud-button"
               id="find-object-button"
               type="button"
-              aria-label="Find next object"
+              aria-label="Find next match"
             >
               Find
             </button>
@@ -343,8 +344,8 @@
                 soak into the soil and give roaming forms a place to drink.
               </dd>
               <dd>
-                Choose <strong>Hydration</strong> in the overview or press <kbd>H</kbd> to shade
-                cells by soil moisture. The inspector shows soil hydration and any surface pool.
+                Choose the <strong>Hydration</strong> map layer or press <kbd>H</kbd> to shade cells
+                by soil moisture. The inspector shows soil hydration and any surface pool.
               </dd>
             </div>
             <div>
@@ -384,7 +385,13 @@
               <dt>Weather</dt>
               <dd>
                 Amber patches show where direct sun heats the ground. Dense clouds can block all
-                light. Diagonal blue marks show rain. Select a hex to see its local conditions.
+                light. Diagonal blue marks show rain. Choose the <strong>Weather</strong> map layer
+                or press <kbd>W</kbd> for a clearer view of each region’s conditions.
+              </dd>
+              <dd>
+                In the overview finder, choose a weather condition and use <strong>Find</strong> to
+                inspect a matching region. <strong>Next match</strong> jumps to the next region, and
+                <kbd>P</kbd> pauses the weather.
               </dd>
             </div>
           </dl>

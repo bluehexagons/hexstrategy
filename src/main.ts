@@ -1,5 +1,11 @@
 import { hexKey, type HexCoordinate } from "./hex";
-import { BoardRenderer, HYDRATION_COLORS, type Point } from "./renderer";
+import {
+  BoardRenderer,
+  HYDRATION_COLORS,
+  WEATHER_SWATCHES,
+  type MapLayer,
+  type Point,
+} from "./renderer";
 import {
   flightRange,
   formBehaviorLabel,
@@ -18,7 +24,13 @@ import {
 } from "./simulation";
 import { setupMenus } from "./menus";
 import type { SavedGame } from "./saves";
-import { sunlightPercent, weatherLabel } from "./weather";
+import {
+  sunlightPercent,
+  weatherLabel,
+  WEATHER_FIND_OPTIONS,
+  WEATHER_LABELS,
+  type WeatherFindCondition,
+} from "./weather";
 import { HUSK_WATER_CAPACITY, WORLD_ITEM_KINDS, WORLD_ITEM_NAMES } from "./world-items";
 
 function element<T extends HTMLElement>(id: string, type: { new (): T }): T {
@@ -58,9 +70,10 @@ const overviewPanel = element("overview-panel", HTMLDivElement);
 const overviewToggle = element("overview-toggle", HTMLButtonElement);
 const objectTypeSelect = element("object-type", HTMLSelectElement);
 const findObjectButton = element("find-object-button", HTMLButtonElement);
-const hydrationViewButton = element("hydration-view-button", HTMLButtonElement);
+const mapLayerSelect = element("map-layer", HTMLSelectElement);
 const hydrationLegend = element("hydration-legend", HTMLDivElement);
 const hydrationScale = element("hydration-scale", HTMLDivElement);
+const weatherLegend = element("weather-legend", HTMLUListElement);
 const canvasWrap = element("canvas-wrap", HTMLDivElement);
 const sampleCount = element("sample-count", HTMLElement);
 const worldSeed = element("world-seed", HTMLElement);
@@ -113,7 +126,7 @@ let framesSinceSample = 0;
 let boardDirty = true;
 let overviewDirty = true;
 let lastReadyIndex: number | undefined;
-let lastObjectIndex: number | undefined;
+let lastFindCell: SimulationCell | undefined;
 let inspectedCell: SimulationCell | undefined;
 let lastSelectionMarkup = "";
 const renderer = new BoardRenderer(canvas);
@@ -429,15 +442,22 @@ function setOverviewOpen(open: boolean): void {
   }
 }
 
-function toggleHydrationView(): void {
-  const enabled = hydrationLegend.hidden === true;
-  hydrationLegend.hidden = !enabled;
-  hydrationViewButton.setAttribute("aria-pressed", String(enabled));
-  hydrationViewButton.title = enabled ? "Show normal map (H)" : "Show soil hydration (H)";
-  canvas.setAttribute("aria-describedby", enabled ? "map-help hydration-legend" : "map-help");
-  renderer.setHydrationView(enabled);
+function setMapLayer(layer: MapLayer): void {
+  mapLayerSelect.value = layer;
+  hydrationLegend.hidden = layer !== "hydration";
+  weatherLegend.hidden = layer !== "weather";
+  const legend =
+    layer === "weather" ? weatherLegend : layer === "hydration" ? hydrationLegend : null;
+  canvas.setAttribute("aria-describedby", legend ? `map-help ${legend.id}` : "map-help");
+  if (legend) overviewCanvas.setAttribute("aria-describedby", legend.id);
+  else overviewCanvas.removeAttribute("aria-describedby");
+  renderer.setMapLayer(layer);
   queueCameraRedraw();
-  showToast(enabled ? "Hydration view on." : "Hydration view off.");
+  showToast(`${mapLayerSelect.selectedOptions[0]!.text} view.`);
+}
+
+function toggleMapLayer(layer: "hydration" | "weather"): void {
+  setMapLayer(mapLayerSelect.value === layer ? "terrain" : layer);
 }
 
 function syncSelection(): void {
@@ -619,7 +639,7 @@ function startWorld(saved?: SavedGame): void {
   armSpecimen();
   hoveredKey = null;
   lastReadyIndex = undefined;
-  lastObjectIndex = undefined;
+  lastFindCell = undefined;
   inspectedCell = undefined;
   objectTypeSelect.value = "";
   keyboardMode = false;
@@ -997,7 +1017,7 @@ canvas.addEventListener("keydown", (event) => {
 window.addEventListener("keydown", (event) => {
   if (
     !gameActive ||
-    event.target === objectTypeSelect ||
+    event.target instanceof HTMLSelectElement ||
     event.ctrlKey ||
     event.metaKey ||
     event.altKey
@@ -1017,7 +1037,10 @@ window.addEventListener("keydown", (event) => {
       if (!event.repeat) togglePause();
       break;
     case "h":
-      if (!event.repeat) toggleHydrationView();
+      if (!event.repeat) toggleMapLayer("hydration");
+      break;
+    case "w":
+      if (!event.repeat) toggleMapLayer("weather");
       break;
     case "0":
       resetCamera();
@@ -1123,25 +1146,41 @@ function isWorldObjectKind(value: string): value is WorldObjectKind {
   return Object.hasOwn(WORLD_OBJECT_NAMES, value);
 }
 
-for (const [kind, name] of Object.entries(WORLD_OBJECT_NAMES)) {
-  objectTypeSelect.add(new Option(name, kind));
+function isWeatherFindCondition(value: string): value is WeatherFindCondition {
+  return Object.hasOwn(WEATHER_FIND_OPTIONS, value);
 }
+
+const objectsGroup = document.createElement("optgroup");
+objectsGroup.label = "Objects";
+for (const [kind, name] of Object.entries(WORLD_OBJECT_NAMES)) {
+  objectsGroup.append(new Option(name, kind));
+}
+const weatherGroup = document.createElement("optgroup");
+weatherGroup.label = "Weather";
+for (const [kind, name] of Object.entries(WEATHER_FIND_OPTIONS)) {
+  weatherGroup.append(new Option(name, kind));
+}
+objectTypeSelect.append(objectsGroup, weatherGroup);
 objectTypeSelect.addEventListener("change", () => {
-  lastObjectIndex = undefined;
+  lastFindCell = undefined;
 });
 
-function findNextObject(): void {
+function findNextMatch(): void {
   const value = objectTypeSelect.value;
-  const kind = isWorldObjectKind(value) ? value : undefined;
-  const cell = simulation.nextObjectCell(
-    lastObjectIndex ?? renderer.cellAtCenter(simulation).index,
-    kind,
-  );
+  const origin = lastFindCell ?? renderer.cellAtCenter(simulation);
+  const weather = isWeatherFindCondition(value) ? value : undefined;
+  const cell = weather
+    ? simulation.nextWeatherCell(origin, weather)
+    : simulation.nextObjectCell(origin.index, isWorldObjectKind(value) ? value : undefined);
   if (!cell) {
-    showToast("No matching objects right now.");
+    showToast(
+      weather
+        ? `No ${WEATHER_LABELS[weather].toLowerCase()} right now.`
+        : "No matching objects right now.",
+    );
     return;
   }
-  lastObjectIndex = cell.index;
+  lastFindCell = cell;
   inspectedCell = cell;
   centerOnCell(cell);
   inspector.open = true;
@@ -1149,11 +1188,14 @@ function findNextObject(): void {
   selectionContent.scrollTop = 0;
   if (compactCameraQuery.matches) setOverviewOpen(false);
   nextObjectButton.focus({ preventScroll: true });
-  mapAnnouncer.textContent = `Viewing cell ${cell.column + 1}.${cell.row + 1}.`;
+  const location = `cell ${cell.column + 1}.${cell.row + 1}`;
+  mapAnnouncer.textContent = weather
+    ? `${weatherLabel(simulation.weather.at(cell))} at ${location}.`
+    : `Viewing ${location}.`;
 }
 
-findObjectButton.addEventListener("click", findNextObject);
-nextObjectButton.addEventListener("click", findNextObject);
+findObjectButton.addEventListener("click", findNextMatch);
+nextObjectButton.addEventListener("click", findNextMatch);
 
 cameraResetButton.addEventListener("click", resetCamera);
 selectionModeButton.addEventListener("click", () => {
@@ -1168,7 +1210,17 @@ for (const color of HYDRATION_COLORS) {
   band.style.backgroundColor = color;
   hydrationScale.append(band);
 }
-hydrationViewButton.addEventListener("click", toggleHydrationView);
+for (const { label, color } of Object.values(WEATHER_SWATCHES)) {
+  const item = document.createElement("li");
+  const swatch = document.createElement("span");
+  swatch.style.backgroundColor = color;
+  item.append(swatch, label);
+  weatherLegend.append(item);
+}
+mapLayerSelect.addEventListener("change", () => {
+  const layer = mapLayerSelect.value;
+  if (layer === "terrain" || layer === "hydration" || layer === "weather") setMapLayer(layer);
+});
 compactCameraQuery.addEventListener("change", () => setOverviewOpen(!compactCameraQuery.matches));
 overviewToggle.addEventListener("click", () => {
   const open = overviewPanel.hidden === true;

@@ -756,7 +756,7 @@ button.primary:not(:disabled) {
   position: absolute;
   right: var(--edge-right);
   bottom: var(--controls-bottom);
-  width: 170px;
+  width: 188px;
 }
 
 .overview-wrap {
@@ -771,10 +771,34 @@ button.primary:not(:disabled) {
   margin-bottom: 6px;
 }
 
-.overview-heading .hud-button {
-  min-height: 28px;
-  padding-inline: 8px;
+.overview-heading select {
+  min-height: 30px;
   font-size: 11px;
+}
+
+.weather-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 6px;
+  margin: 7px 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.weather-legend li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.weather-legend li span {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border: 1px solid #c1ceca66;
+  border-radius: 2px;
 }
 
 .hydration-legend {
@@ -821,14 +845,18 @@ button.primary:not(:disabled) {
   font-size: 12px;
 }
 
+.overview-heading select,
 .object-finder select {
-  width: 100%;
   padding-inline: 5px;
   border: 1px solid var(--line);
   border-radius: 3px;
   color: var(--ink);
   background: #192322;
   font-family: inherit;
+}
+
+.object-finder select {
+  width: 100%;
 }
 
 .object-finder .hud-button {
@@ -1293,7 +1321,7 @@ button.primary:not(:disabled) {
     min-height: 44px;
   }
 
-  .overview-heading .hud-button,
+  .overview-heading select,
   .object-finder select,
   .object-finder .hud-button {
     min-height: 44px;
@@ -1368,6 +1396,37 @@ button.primary:not(:disabled) {
 }
 
 @media (max-height: 480px) and (orientation: landscape) {
+  .overview-wrap:has(.weather-legend:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 184px;
+    align-items: start;
+    gap: 6px 8px;
+    width: min(408px, calc(100vw - var(--edge-left) - var(--edge-right)));
+  }
+
+  .overview-wrap:has(.weather-legend:not([hidden])) .overview-heading {
+    margin: 0;
+  }
+
+  .overview-wrap:has(.weather-legend:not([hidden])) #overview-canvas {
+    grid-column: 1;
+    grid-row: 2;
+    height: clamp(55px, 20dvh, 91px);
+  }
+
+  .weather-legend {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 4px 0 0;
+  }
+
+  .overview-wrap:has(.weather-legend:not([hidden])) .object-finder {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: end;
+    margin: 0;
+  }
+
   .inspector:has(.viewing) .selection-panel {
     width: min(282px, max(216px, calc(50vw - var(--edge-left) - 20px)));
   }

@@ -14,7 +14,12 @@ import {
 import { hexKey, type HexCoordinate } from "./hex";
 import { hashNoise } from "./noise";
 import { paintSpecimen } from "./specimen-art";
-import { WEATHER_PATCH_SIZE } from "./weather";
+import {
+  WEATHER_LABELS,
+  WEATHER_PATCH_SIZE,
+  weatherCondition,
+  type WeatherCondition,
+} from "./weather";
 import { WORLD_ITEM_KINDS } from "./world-items";
 
 export interface Point {
@@ -82,6 +87,15 @@ const TERRAIN_COLORS: Readonly<
 const SELECTION_COLOR = "#c1e68a";
 const INSPECTION_COLOR = "#91d8d0";
 export const HYDRATION_COLORS = ["#4a3024", "#574638", "#435963", "#386e87", "#549ab0"] as const;
+export const WEATHER_SWATCHES = {
+  "extreme-heat": { label: WEATHER_LABELS["extreme-heat"], color: "#935832" },
+  "broken-cloud": { label: WEATHER_LABELS["broken-cloud"], color: "#505447" },
+  cloudy: { label: WEATHER_LABELS.cloudy, color: "#364954" },
+  "dense-cloud": { label: WEATHER_LABELS["dense-cloud"], color: "#252a35" },
+  rain: { label: WEATHER_LABELS.rain, color: "#2b6587" },
+  "heavy-rain": { label: WEATHER_LABELS["heavy-rain"], color: "#498fb3" },
+} as const satisfies Record<WeatherCondition, { label: string; color: string }>;
+export type MapLayer = "terrain" | "hydration" | "weather";
 
 type ObjectMarker =
   | NonNullable<SimulationCell["landmark"]>
@@ -302,7 +316,7 @@ export class BoardRenderer {
   private initialized = false;
   private readonly terrainLayer = document.createElement("canvas");
   private readonly groundLayer = document.createElement("canvas");
-  private hydrationView = false;
+  private mapLayer: MapLayer = "terrain";
   private readonly weatherLayer = document.createElement("canvas");
   private weatherPixels: ImageData | null = null;
   private weatherWorld: Simulation | null = null;
@@ -376,9 +390,9 @@ export class BoardRenderer {
     this.overviewWorld = null;
   }
 
-  setHydrationView(enabled: boolean): void {
-    if (this.hydrationView === enabled) return;
-    this.hydrationView = enabled;
+  setMapLayer(layer: MapLayer): void {
+    if (this.mapLayer === layer) return;
+    this.mapLayer = layer;
     this.invalidateWorld();
   }
 
@@ -570,7 +584,7 @@ export class BoardRenderer {
 
     const cellWidth = width / simulation.columns;
     const cellHeight = height / simulation.rows;
-    if (this.hydrationView) {
+    if (this.mapLayer === "hydration") {
       const bands = HYDRATION_COLORS.map(() => new Path2D());
       for (const cell of simulation.cells.values()) {
         if (!cell.buildable) continue;
@@ -582,6 +596,20 @@ export class BoardRenderer {
         );
       }
       fillHydration(context, bands);
+    } else if (this.mapLayer === "weather") {
+      const { columns, patches } = simulation.weather;
+      const patchWidth = cellWidth * WEATHER_PATCH_SIZE;
+      const patchHeight = cellHeight * WEATHER_PATCH_SIZE;
+      for (const [index, patch] of patches.entries()) {
+        context.fillStyle = WEATHER_SWATCHES[weatherCondition(patch)].color;
+        const column = index % columns;
+        const row = Math.floor(index / columns);
+        const x = Math.round(column * patchWidth);
+        const y = Math.round(row * patchHeight);
+        const right = Math.round((column + 1) * patchWidth);
+        const bottom = Math.round((row + 1) * patchHeight);
+        context.fillRect(x, y, right - x, bottom - y);
+      }
     } else {
       this.paintOverviewTerrain(context, simulation, width, height);
     }
@@ -776,7 +804,7 @@ export class BoardRenderer {
     const links: RenderScene["links"][number][] = [];
     for (const tile of terrain.tiles) {
       const { cell, center } = tile;
-      if (!this.hydrationView && cell.buildable && cell.energy > 0.08) energized.push(tile);
+      if (this.mapLayer === "terrain" && cell.buildable && cell.energy > 0.08) energized.push(tile);
       if (cell.surfaceWater >= VISIBLE_SURFACE_WATER) {
         const radius = terrain.hexSize * 0.58;
         pools ??= new Path2D();
@@ -821,13 +849,29 @@ export class BoardRenderer {
 
     // Inset the tint by half a stroke at the hex edge to leave the grid lines clear.
     const radius = terrain.hexSize * 0.98 - terrainLineWidth(terrain.hexSize) / SQRT_THREE;
-    if (this.hydrationView) {
+    if (this.mapLayer === "hydration") {
       const bands = HYDRATION_COLORS.map(() => new Path2D());
       for (const { cell, center } of terrain.tiles) {
         if (!cell.buildable) continue;
         this.traceHex(bands[hydrationBand(cell.hydration)]!, center, radius);
       }
       fillHydration(context, bands);
+    } else if (this.mapLayer === "weather") {
+      const bands = new Map<WeatherCondition, Path2D>();
+      for (const { cell, center } of terrain.tiles) {
+        if (!cell.buildable) continue;
+        const condition = weatherCondition(terrain.world.weather.at(cell));
+        let band = bands.get(condition);
+        if (!band) {
+          band = new Path2D();
+          bands.set(condition, band);
+        }
+        this.traceHex(band, center, radius);
+      }
+      for (const [condition, band] of bands) {
+        context.fillStyle = WEATHER_SWATCHES[condition].color;
+        context.fill(band);
+      }
     } else {
       for (const { cell, center } of energized) {
         this.hexPath(context, center, radius);

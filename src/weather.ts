@@ -3,6 +3,24 @@ import { clamp, valueNoise } from "./noise";
 
 export const WEATHER_PATCH_SIZE = 4;
 export const HEAVY_RAIN = 0.009;
+export const WEATHER_LABELS = {
+  "extreme-heat": "Extreme heat",
+  "broken-cloud": "Broken cloud",
+  cloudy: "Cloudy",
+  "dense-cloud": "Dense cloud",
+  rain: "Rain",
+  "heavy-rain": "Heavy rain",
+} as const;
+export type WeatherCondition = keyof typeof WEATHER_LABELS;
+
+export const WEATHER_FIND_OPTIONS = {
+  rain: "Rain (any)",
+  "heavy-rain": WEATHER_LABELS["heavy-rain"],
+  "dense-cloud": WEATHER_LABELS["dense-cloud"],
+  "extreme-heat": WEATHER_LABELS["extreme-heat"],
+} as const;
+export type WeatherFindCondition = keyof typeof WEATHER_FIND_OPTIONS;
+
 const WIND_SPEED = 0.04; // Fraction of a patch carried east each tick.
 const SHOWER_START = 0.006;
 const SHOWER_END = 0.0035;
@@ -48,13 +66,17 @@ export function sunlightPercent(sunlight: number): number {
   return sunlight === 0 ? 0 : Math.max(1, Math.round(sunlight * 100));
 }
 
-export function weatherLabel({ rain, sunlight, temperature }: WeatherPatch): string {
-  if (rain >= HEAVY_RAIN) return "Heavy rain";
-  if (rain > 0) return "Rain";
-  if (sunlight === 0) return "Dense cloud";
-  if (temperature >= 46) return "Extreme heat";
-  if (sunlight >= 0.62) return "Broken cloud";
-  return "Cloudy";
+export function weatherCondition({ rain, sunlight, temperature }: WeatherPatch): WeatherCondition {
+  if (rain >= HEAVY_RAIN) return "heavy-rain";
+  if (rain > 0) return "rain";
+  if (sunlight === 0) return "dense-cloud";
+  if (temperature >= 46) return "extreme-heat";
+  if (sunlight >= 0.62) return "broken-cloud";
+  return "cloudy";
+}
+
+export function weatherLabel(patch: WeatherPatch): string {
+  return WEATHER_LABELS[weatherCondition(patch)];
 }
 
 export class Weather {
@@ -163,7 +185,7 @@ export class Weather {
     }
   }
 
-  private patchIndex({ column, row }: HexCoordinate): number {
+  patchIndex({ column, row }: HexCoordinate): number {
     return (
       Math.floor(row / WEATHER_PATCH_SIZE) * this.columns + Math.floor(column / WEATHER_PATCH_SIZE)
     );

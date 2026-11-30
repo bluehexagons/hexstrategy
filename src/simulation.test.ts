@@ -1018,6 +1018,33 @@ describe("world items", () => {
 });
 
 describe("weather", () => {
+  it("finds matching weather one region at a time, wrapping past void and empty regions", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const voidCenter = world.cellAt("2,2")!;
+    const first = [...world.cells.values()].find(
+      (cell) => cell.buildable && world.weather.patchIndex(cell) === 0,
+    )!;
+    const second = world.cellAt("6,2")!;
+    world.cells.clear();
+    for (const cell of [voidCenter, first, second]) world.cells.set(cell.key, cell);
+    fixWeather(world, { temperature: 24, sunlight: 0.4, rain: 0 });
+    world.weather.patches[0]!.rain = HEAVY_RAIN - 0.001;
+    world.weather.patches[1]!.rain = HEAVY_RAIN;
+    world.weather.patches[2]!.rain = HEAVY_RAIN + 0.001;
+    world.selectCell(first.key);
+
+    expect(world.nextWeatherCell(first, "rain")).toBe(second);
+    expect(world.nextWeatherCell(second, "rain")).toBe(first);
+    expect(world.nextWeatherCell(first, "heavy-rain")).toBe(second);
+    expect(world.nextWeatherCell(second, "heavy-rain")).toBe(second);
+    expect(world.nextWeatherCell(second, "extreme-heat")).toBeUndefined();
+    expect([...world.selectedKeys]).toEqual([first.key]);
+
+    world.weather.patches[0]!.rain = 0;
+    world.weather.patches[0]!.sunlight = 0;
+    expect(world.nextWeatherCell(second, "dense-cloud")).toBe(first);
+  });
+
   it("uses a zero-percent sunlight reading only for complete shade", () => {
     expect(sunlightPercent(0)).toBe(0);
     expect(sunlightPercent(0.0001)).toBe(1);
