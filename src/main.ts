@@ -11,6 +11,7 @@ import {
   formBehaviorLabel,
   LANDMARK_NAMES,
   MAX_SURFACE_WATER,
+  MAX_WORLD_THINGS,
   maturePulseRemaining,
   Simulation,
   thingProgress,
@@ -604,18 +605,20 @@ function runSeedAction(): void {
   if (keys.length === 0) return;
   const specimen = armedSpecimen;
   const seeded = simulation.seedCells(keys, specimen);
-  if (seeded > 0) {
-    armSpecimen();
-    renderer.invalidateWorld();
+  const limit = seeded < keys.length && simulation.thingCount >= MAX_WORLD_THINGS;
+  if (seeded === 0) {
+    syncInterface();
+    showToast(limit ? "World population limit reached." : "No room to plant in these cells.");
+    return;
   }
+  armSpecimen();
+  renderer.invalidateWorld();
   syncInterface();
-  showToast(
-    seeded === 0
-      ? "No room to plant in these cells."
-      : specimen === undefined
-        ? `Seeded ${plural(seeded, "form")}.`
-        : `Planted specimen ${specimen} in ${plural(seeded, "cell")}.`,
-  );
+  const result =
+    specimen === undefined
+      ? `Seeded ${plural(seeded, "form")}.`
+      : `Planted specimen ${specimen} in ${plural(seeded, "cell")}.`;
+  showToast(limit ? `${result} World population limit reached.` : result);
 }
 
 function runClearAction(): void {

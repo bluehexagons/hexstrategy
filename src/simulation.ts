@@ -28,7 +28,7 @@ export const SPECIMEN_LIMIT = 12;
 export const ENERGY_PHASE_TICKS = 64;
 const LEGACY_MATURE_PULSE_TICKS = 48;
 const MAX_IMPRINTS_PER_CELL = 6;
-const MAX_WORLD_THINGS = 720;
+export const MAX_WORLD_THINGS = 720;
 const MATURE_OUTPUT = 0.01;
 const BASE_LIFT = 0.3;
 const MAX_CACHE_ENERGY = 0.22;
@@ -37,6 +37,7 @@ export const VISIBLE_SURFACE_WATER = 0.008;
 const POD_RUNOFF = 0.003;
 const POD_ENERGY = 0.016;
 const POD_WATER = 0.012;
+const LITTER_RUNOFF = 0.003;
 const EGG_MEAL_ENERGY = 0.025;
 const EGG_GROUND_ENERGY = 0.035;
 const EGG_GROUND_WATER = 0.012;
@@ -359,14 +360,27 @@ function affinity(first: number, second: number): number {
   return clamp(1 - hueDistance(first, second) / 72);
 }
 
-function dormancyLevel(thing: Thing): number {
-  return clamp((thing.genome.dormancy - 0.4) / 1.4);
+function dormancyLevel(dormancy: number): number {
+  return clamp((dormancy - 0.4) / 1.4);
+}
+
+function seedbedQuality(cell: SimulationCell, dormancy: number): number {
+  const tolerance = dormancyLevel(dormancy);
+  const waterNeed = 0.45 - tolerance * 0.22;
+  const water = cell.hydration + Math.min(cell.surfaceWater, DEEP_POOL_WATER);
+  const dry = 1 - clamp(water / waterNeed);
+  const flooded = clamp((cell.surfaceWater - DEEP_POOL_WATER) / 0.085);
+  const salt = cell.items?.saltCrust ? 0.28 * (1 - tolerance) : 0;
+  return (1 - dry * 0.65) * (1 - flooded * 0.65) * (1 - salt);
 }
 
 function eggNeeds(cell: SimulationCell, egg: Egg): string | undefined {
   if (cell.things.length >= MAX_THINGS_PER_CELL) return "Waiting for room";
   if (cell.surfaceWater >= DEEP_POOL_WATER) return "Waiting for pool to drain";
-  if (cell.hydration + cell.surfaceWater < 0.39 - dormancyLevel(egg.offspring) * 0.19) {
+  if (
+    cell.hydration + cell.surfaceWater <
+    0.39 - dormancyLevel(egg.offspring.genome.dormancy) * 0.19
+  ) {
     return "Waiting for water";
   }
   if (cell.energy < 0.11) return "Waiting for energy";
@@ -406,7 +420,8 @@ function growthDemand(cell: SimulationCell): number {
   return cell.things.reduce(
     (demand, thing) =>
       thing.phase === "growing"
-        ? demand + thing.genome.metabolism * 0.006 * (1 - dormancyLevel(thing) * 0.5)
+        ? demand +
+          thing.genome.metabolism * 0.006 * (1 - dormancyLevel(thing.genome.dormancy) * 0.5)
         : demand,
     0,
   );
@@ -491,6 +506,9 @@ export class Simulation {
   private readonly nextHydration = new Float32Array(MAP_COLUMNS * MAP_ROWS);
   private readonly nextSurfaceWater = new Float64Array(MAP_COLUMNS * MAP_ROWS);
   private readonly runoff = new Float32Array(MAP_COLUMNS * MAP_ROWS);
+  private readonly runoffTarget = new Int16Array(MAP_COLUMNS * MAP_ROWS);
+  private readonly litterTransfers: { target: SimulationCell; energy: number; water: number }[] =
+    [];
   private readonly itemCells: SimulationCell[] = [];
   private readonly resourceCells: (SimulationCell | undefined)[] = Array.from(
     { length: MAP_COLUMNS * MAP_ROWS },
@@ -894,8 +912,11 @@ export class Simulation {
   seedCells(keys: Iterable<string>, specimenNumber?: number): number {
     const specimen = this.specimens.find(({ number }) => number === specimenNumber);
     if (specimenNumber !== undefined && !specimen) return 0;
+    const available = MAX_WORLD_THINGS - this.thingCount;
+    if (available <= 0) return 0;
     let seeded = 0;
     for (const key of new Set(keys)) {
+      if (seeded >= available) break;
       const cell = this.cellAt(key);
       if (!specimen) {
         if (this.addThing(cell, 1)) seeded += 1;
@@ -1116,8 +1137,8 @@ export class Simulation {
     this.balanceResources();
     this.tickGenerators();
     this.distributeMatureEnergy();
-    const matureActions = this.tickThings();
-    let totalThings = this.tickWorldItems(this.thingCount);
+    const { matureActions, population } = this.tickThings();
+    let totalThings = this.tickWorldItems(population);
     totalThings = this.tickMotes(totalThings);
 
     for (const key of this.selectedKeys) {
@@ -1135,6 +1156,7 @@ export class Simulation {
     const nextSurfaceWater = this.nextSurfaceWater;
     nextSurfaceWater.fill(0);
     this.runoff.fill(0);
+    this.runoffTarget.fill(-1);
     this.itemCells.length = 0;
     // Index the live map before reading any neighbors, including after cells are removed.
     activeCells.fill(undefined);
@@ -1209,6 +1231,7 @@ export class Simulation {
         // Incoming runoff soaks in or flows on the following tick, independent of map order.
         nextSurfaceWater[cell.index] = nextSurfaceWater[cell.index]! + remaining - runoff;
       }
+      if (downhill) this.runoffTarget[cell.index] = downhill.index;
     }
 
     for (const cell of this.cells.values()) {
@@ -1232,10 +1255,14 @@ export class Simulation {
   }
 
   private tickWorldItems(totalThings: number): number {
+    this.litterTransfers.length = 0;
     for (const cell of this.itemCells) {
       const items = cell.items!;
       const { fruit, egg, pod, husk, saltCrust, litter } = items;
-      if (litter && this.advanceLitter(cell, litter)) delete items.litter;
+      if (litter) {
+        if (this.advanceLitter(cell, litter)) delete items.litter;
+        else this.washLitter(cell, litter);
+      }
       if (fruit) {
         if (this.ticks >= fruit.expiresAt) {
           addLitter(cell, fruit.energy * 0.6, fruit.hydration * 0.8);
@@ -1286,7 +1313,23 @@ export class Simulation {
         cell.items = undefined;
       }
     }
+    // Transport follows this tick's runoff. Incoming litter starts decaying on the next tick.
+    for (const { target, energy, water } of this.litterTransfers) addLitter(target, energy, water);
     return totalThings;
+  }
+
+  private washLitter(cell: SimulationCell, litter: OrganicLitter): void {
+    const runoff = this.runoff[cell.index]!;
+    if (runoff < LITTER_RUNOFF) return;
+    const target = this.resourceCells[this.runoffTarget[cell.index]!];
+    if (!target) return;
+    const fraction = Math.min(0.32, runoff * 8);
+    const energy = litter.energy * fraction;
+    const water = litter.water * fraction;
+    if (energy + water < 0.0008) return;
+    litter.energy -= energy;
+    litter.water -= water;
+    this.litterTransfers.push({ target, energy, water });
   }
 
   private advanceLitter(cell: SimulationCell, litter: OrganicLitter): boolean {
@@ -1342,13 +1385,8 @@ export class Simulation {
     ) {
       return false;
     }
-    let downhill: SimulationCell | undefined;
-    for (const key of NEIGHBOR_KEYS[cell.index]!) {
-      const neighbor = this.cells.get(key);
-      if (!neighbor?.buildable || neighbor.items?.pod) continue;
-      if (neighbor.elevation < (downhill ?? cell).elevation) downhill = neighbor;
-    }
-    if (!downhill) return false;
+    const downhill = this.resourceCells[this.runoffTarget[cell.index]!];
+    if (!downhill || downhill.items?.pod) return false;
     pod.nextDriftTick = this.ticks + 4;
     (downhill.items ??= {}).pod = pod;
     return true;
@@ -1383,10 +1421,12 @@ export class Simulation {
     }
   }
 
-  private tickThings(): MatureAction[] {
+  private tickThings(): { matureActions: MatureAction[]; population: number } {
     const matureActions: MatureAction[] = [];
+    let population = 0;
     for (const cell of this.cells.values()) {
       if (cell.things.length === 0) continue;
+      population += cell.things.length;
       const energy = cell.energy;
       const demand = growthDemand(cell);
       const coverage = growthCoverage(energy, demand);
@@ -1412,7 +1452,7 @@ export class Simulation {
           if (thing.waitedTicks >= thing.waitTicks) thing.phase = "growing";
           continue;
         }
-        const dormancy = dormancyLevel(thing);
+        const dormancy = dormancyLevel(thing.genome.dormancy);
         const availableEnergy = (0.44 + energy * 1.16) * (0.35 + coverage * 0.65);
         const exposure = cell.terrain === "ridge" ? 1 : cell.terrain === "basin" ? 0.25 : 0.5;
         const scarcity = exposure * clamp((0.23 - energy) / 0.23);
@@ -1437,7 +1477,7 @@ export class Simulation {
       cell.energy = clamp(energy - demand * coverage);
       cell.hydration = Math.max(0, cell.hydration - waterUsed);
     }
-    return matureActions;
+    return { matureActions, population };
   }
 
   private beginMaturity(thing: Thing): void {
@@ -1451,7 +1491,9 @@ export class Simulation {
 
   private matureLifetime(thing: Thing): number {
     const exertion = (thing.genome.metabolism - 1) * 60;
-    return Math.round(360 + dormancyLevel(thing) * 240 - exertion + this.random() * 140);
+    return Math.round(
+      360 + dormancyLevel(thing.genome.dormancy) * 240 - exertion + this.random() * 140,
+    );
   }
 
   private behaviorDelay({ dormancy, growthRate, spread }: Genome): number {
@@ -1468,7 +1510,7 @@ export class Simulation {
         addLitter(
           cell,
           0.07 + thing.genome.metabolism * 0.02 + (thing.storedEnergy ?? 0),
-          0.025 * (1 - dormancyLevel(thing) * 0.45) + (thing.storedHydration ?? 0),
+          0.025 * (1 - dormancyLevel(thing.genome.dormancy) * 0.45) + (thing.storedHydration ?? 0),
         );
         cell.things.splice(index, 1);
         totalThings -= 1;
@@ -1557,7 +1599,7 @@ export class Simulation {
     (cell.items ??= {}).fruit = {
       energy,
       hydration,
-      expiresAt: this.ticks + Math.round(70 + dormancyLevel(thing) * 45),
+      expiresAt: this.ticks + Math.round(70 + dormancyLevel(thing.genome.dormancy) * 45),
     };
   }
 
@@ -1570,11 +1612,12 @@ export class Simulation {
   ): number {
     const wellFed = ateFruit ? mealEnergy >= 0.06 : mealEnergy >= 0.072 && cell.energy >= 0.13;
     if (cell.items?.egg || mealWater < 0.012 || !wellFed) return 0;
-    if (hashNoise(cell.index, this.ticks, this.seed + 34_179) >= thing.genome.spread * 1.1) {
+    const chance = thing.genome.spread * (ateFruit ? 1.1 : 0.55);
+    if (hashNoise(cell.index, this.ticks, this.seed + 34_179) >= chance) {
       return 0;
     }
     const offspring = this.createThing(cell.terrain, thing.generation + 1, thing);
-    const dormancy = dormancyLevel(offspring);
+    const dormancy = dormancyLevel(offspring.genome.dormancy);
     const incubationTicks = Math.round(16 + dormancy * 12);
     (cell.items ??= {}).egg = {
       offspring,
@@ -1595,8 +1638,12 @@ export class Simulation {
     let target: { cell: SimulationCell; distance: number; cost: number } | undefined;
     let best = 0.024;
     const { metabolism } = thing.genome;
-    const dormancy = dormancyLevel(thing);
-    const waterPreference = 0.45 - dormancy * 0.22;
+    const dormancy = dormancyLevel(thing.genome.dormancy);
+    const waterPreference = 0.55 - dormancy * 0.3;
+    const waterNeed = 0.53 - dormancy * 0.22;
+    const accessibleWater = (site: SimulationCell): number =>
+      Math.min(waterNeed, site.hydration + site.surfaceWater * 2);
+    const localWater = accessibleWater(cell);
     const consider = (neighbor: SimulationCell, distance: number, cost: number): void => {
       if (cost > cell.energy || neighbor.things.length >= MAX_THINGS_PER_CELL) return;
       const shelter =
@@ -1605,11 +1652,11 @@ export class Simulation {
       const score =
         neighbor.energy -
         cell.energy +
-        (neighbor.hydration - cell.hydration) * waterPreference +
+        (accessibleWater(neighbor) - localWater) * waterPreference +
         shelter -
         neighbor.things.length * 0.025 -
         cost * 0.5 +
-        (fruit ? 0.11 + fruit.energy : 0);
+        (fruit ? 0.11 + fruit.energy + fruit.hydration * 0.5 : 0);
       if (score <= best) return;
       best = score;
       target = { cell: neighbor, distance, cost };
@@ -1680,7 +1727,7 @@ export class Simulation {
       fruit?.hydration ??
       Math.min(
         cell.surfaceWater + cell.hydration,
-        0.026 * metabolism * (1 - dormancyLevel(thing) * 0.4),
+        0.026 * metabolism * (1 - dormancyLevel(thing.genome.dormancy) * 0.4),
       );
     if (items && fruit) {
       delete items.fruit;
@@ -1792,7 +1839,11 @@ export class Simulation {
         destination.cell.things.length === 0 &&
         mote.age > 8 &&
         destination.cell.energy > 0.14;
-      if (canColonize && this.random() < 0.012 + destination.cell.moisture * 0.012) {
+      const dormancy = mote.carriedDormancy ?? 1;
+      if (
+        canColonize &&
+        this.random() < 0.005 + seedbedQuality(destination.cell, dormancy) * 0.014
+      ) {
         const thing = this.addThing(destination.cell, 1, {
           genome: {
             hue: mote.hue,
@@ -1824,22 +1875,19 @@ export class Simulation {
     let best: { readonly cell: SimulationCell; readonly direction: number } | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
     const keys = NEIGHBOR_KEYS[cell.index]!;
+    const dormancy = mote.carriedDormancy ?? 1;
     for (let direction = 0; direction < keys.length; direction += 1) {
       const candidate = this.cells.get(keys[direction]!);
       if (!candidate?.buildable) continue;
-      const emptyBonus = candidate.things.length === 0 ? 0.12 : 0;
       const momentum = direction === mote.direction ? 0.2 : 0;
       const energyGradient = (1 - candidate.energy) * 0.28;
-      const basinAffinity = candidate.moisture * 0.16;
-      const donor = nearestFormByHue(candidate, mote.hue);
-      const formAffinity = donor ? 0.32 * affinity(mote.hue, donor.genome.hue) : 0;
-      const score =
-        emptyBonus +
-        momentum +
-        energyGradient +
-        basinAffinity +
-        formAffinity +
-        this.random() * 0.24;
+      let score = momentum + energyGradient + this.random() * 0.24;
+      if (candidate.things.length === 0) {
+        score += 0.12 + seedbedQuality(candidate, dormancy) * 0.11;
+      } else {
+        const donor = nearestFormByHue(candidate, mote.hue);
+        if (donor) score += 0.32 * affinity(mote.hue, donor.genome.hue);
+      }
       if (score > bestScore) {
         best = { cell: candidate, direction };
         bestScore = score;
@@ -1892,12 +1940,24 @@ export class Simulation {
   }
 
   private spreadToNeighbor(cell: SimulationCell, parent: Thing): SimulationCell | undefined {
-    const openNeighbors = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
-      (candidate): candidate is SimulationCell =>
-        Boolean(candidate?.buildable && candidate.things.length === 0),
-    );
-    const target = openNeighbors[Math.floor(this.random() * openNeighbors.length)];
-    if (target && this.addThing(target, parent.generation + 1, parent)) return target;
+    const sites: { candidate: SimulationCell; weight: number }[] = [];
+    let totalWeight = 0;
+    for (const key of NEIGHBOR_KEYS[cell.index]!) {
+      const candidate = this.cells.get(key);
+      if (!candidate?.buildable || candidate.things.length > 0) continue;
+      const weight =
+        seedbedQuality(candidate, parent.genome.dormancy) * (0.4 + Math.min(candidate.energy, 0.6));
+      sites.push({ candidate, weight });
+      totalWeight += weight;
+    }
+    let roll = this.random() * totalWeight;
+    for (const { candidate, weight } of sites) {
+      roll -= weight;
+      if (roll < 0) {
+        this.addThing(candidate, parent.generation + 1, parent);
+        return candidate;
+      }
+    }
     return undefined;
   }
 

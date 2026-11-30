@@ -13,6 +13,7 @@ import {
   MAP_ROWS,
   MAX_THINGS_PER_CELL,
   MAX_SURFACE_WATER,
+  MAX_WORLD_THINGS,
   ENERGY_PHASE_TICKS,
   Simulation,
   TICK_MS,
@@ -309,6 +310,27 @@ describe("Simulation", () => {
 
     expect(cell.things).toHaveLength(MAX_THINGS_PER_CELL);
     expect(simulation.seedCells([cell.key, "2,2"])).toBe(0);
+  });
+
+  it("limits batch seeding and specimen planting to the remaining world capacity", () => {
+    const world = new Simulation(() => 0.5, false, 91_117);
+    const [sample, ...sites] = buildableCells(world, MAX_WORLD_THINGS + 2);
+    readyForm(world, sample!, { spread: 0 });
+    world.selectCell(sample!.key);
+    world.advance(TICK_MS);
+    const specimen = world.specimens[0]!;
+    const keys = sites.map(({ key }) => key);
+
+    expect(world.seedCells(keys)).toBe(MAX_WORLD_THINGS - 1);
+    expect(world.thingCount).toBe(MAX_WORLD_THINGS);
+    const open = keys.slice(MAX_WORLD_THINGS - 1);
+    expect(world.seedCells(open, specimen.number)).toBe(0);
+
+    world.clearCells([sample!.key]);
+    expect(world.seedCells(open, specimen.number)).toBe(1);
+    expect(world.cellAt(open[0]!)!.things[0]!.genome).toEqual(specimen.form.genome);
+    expect(world.cellAt(open[1]!)!.things).toHaveLength(0);
+    expect(world.thingCount).toBe(MAX_WORLD_THINGS);
   });
 
   it("waits, then advances energy-dependent growth on the 250 millisecond world tick", () => {
@@ -734,14 +756,20 @@ describe("world items", () => {
     expect(start.things).toHaveLength(0);
   });
 
-  it("lets a roamer stay to feed and lay an egg on rich ground", () => {
+  it("lets a roamer stay to feed and sometimes lay an egg on rich ground", () => {
     const { world, start, step, form } = movementWorld(0, 0.65);
     step.energy = 0.26;
-    start.things[0] = { ...form, genome: { ...form.genome, spread: 0.58 } };
+    const parent = { ...form, genome: { ...form.genome, spread: 0.58 } };
+    start.things[0] = parent;
     world.advance(TICK_MS);
-    expect(start.things[0].lastMove).toBeUndefined();
-    expect(start.items?.egg).toBeDefined();
+    expect(parent.lastMove).toBeUndefined();
+    expect(start.items?.egg).toBeUndefined();
     expect(start.hydration).toBeLessThan(step.hydration);
+
+    world.ticks = 10;
+    parent.nextBehaviorTick = 11;
+    world.advance(TICK_MS);
+    expect(start.items?.egg).toBeDefined();
   });
 
   it("lets a roamer eat in place and leave a mutated egg that waits for water and room", () => {
@@ -1024,6 +1052,38 @@ describe("world items", () => {
 });
 
 describe("decomposition", () => {
+  it.each([false, true])(
+    "washes litter one step downhill per tick (reversed map %s)",
+    (reverse) => {
+      const world = new Simulation(undefined, false, 91_117);
+      const origin = { ...world.cellAt("20,20")!, terrain: "ridge" as const, elevation: 0.78 };
+      const slope = { ...world.cellAt("21,20")!, terrain: "field" as const, elevation: 0.65 };
+      const basin = { ...world.cellAt("22,20")!, terrain: "basin" as const, elevation: 0.54 };
+      world.cells.clear();
+      for (const cell of reverse ? [basin, slope, origin] : [origin, slope, basin]) {
+        cell.hydration = 0.6;
+        world.cells.set(cell.key, cell);
+      }
+      fixWeather(world, { sunlight: 0, vapor: 1 });
+      origin.surfaceWater = 0.15;
+      origin.items = { litter: { energy: 0.08, water: 0.04 } };
+      slope.surfaceWater = 0.1;
+      slope.items = { saltCrust: 0.2 };
+
+      world.advance(TICK_MS);
+      const upstream = origin.items.litter!;
+      const downstream = slope.items.litter!;
+      expect(downstream.energy).toBeGreaterThan(0);
+      expect(downstream.water).toBeGreaterThan(0);
+      expect(upstream.energy + downstream.energy).toBeCloseTo(0.08 * 0.99, 8);
+      expect(upstream.water + downstream.water).toBeCloseTo(0.04 * 0.99, 8);
+      expect(basin.items?.litter).toBeUndefined();
+
+      world.advance(TICK_MS);
+      expect(basin.items!.litter!.energy).toBeGreaterThan(0);
+    },
+  );
+
   it("recycles litter faster in warm, damp soil than in cold, dry, or flooded soil", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
@@ -1042,7 +1102,9 @@ describe("decomposition", () => {
       soil.surfaceWater = pool;
       fixWeather(map, { temperature, vapor: 1 });
       map.advance(TICK_MS);
-      return 0.08 - soil.items!.litter!.energy;
+      let remaining = 0;
+      for (const hex of map.cells.values()) remaining += hex.items?.litter?.energy ?? 0;
+      return 0.08 - remaining;
     });
 
     expect(released[0]).toBeGreaterThan(0);
@@ -1349,6 +1411,32 @@ describe("evolving ecology", () => {
     expect(world.thingCount).toBe(2);
   });
 
+  it("favors a moist seedbed more strongly when the parent has low dormancy", () => {
+    for (const dormancy of [0.4, 1.8]) {
+      const world = new Simulation(() => 0.43, false, 91_117);
+      const parentCell = world.cellAt("20,20")!;
+      const [dry, wet] = neighbors(parentCell)
+        .map((coordinate) => world.cellAt(coordinate)!)
+        .filter((cell) => cell.buildable);
+      world.cells.clear();
+      for (const cell of [parentCell, dry!, wet!]) {
+        cell.energy = 0.35;
+        world.cells.set(cell.key, cell);
+      }
+      fixWeather(world, { sunlight: 0, vapor: 1 });
+      dry!.hydration = 0.18;
+      wet!.hydration = 0.6;
+      const parent = readyForm(world, parentCell, { dormancy, spread: 0.58 });
+      parent.maturePulseAt = 1;
+      parent.nextBehaviorTick = 2;
+
+      world.advance(TICK_MS);
+
+      expect(world.thingCount).toBe(2);
+      expect((dormancy < 1 ? wet : dry)!.things[0]!.generation).toBe(2);
+    }
+  });
+
   it("collects a selected form before its automatic pulse and resets the clock when replanting", () => {
     const world = new Simulation(() => 0.5, false, 91_117);
     const cell = world.cellAt("20,20")!;
@@ -1505,6 +1593,31 @@ describe("evolving ecology", () => {
       }
     },
   );
+
+  it("draws a thirsty roamer to a pool even when the soil is equally dry", () => {
+    for (const surfaceWater of [0, 0.15]) {
+      const world = new Simulation(undefined, false, 91_117);
+      const start = { ...world.cellAt("20,20")!, elevation: 0.65 };
+      const target = { ...world.cellAt("21,20")!, elevation: 0.65, surfaceWater };
+      world.cells.clear();
+      for (const cell of [start, target]) {
+        cell.energy = 0.1;
+        cell.hydration = 0.18;
+        world.cells.set(cell.key, cell);
+      }
+      const form = readyForm(world, start, {
+        temperament: 0.9,
+        metabolism: 1,
+        dormancy: 0.5,
+        lift: 0,
+      });
+      fixWeather(world, { sunlight: 0, vapor: 1 });
+
+      world.advance(TICK_MS);
+
+      expect((surfaceWater > 0 ? target : start).things[0]).toBe(form);
+    }
+  });
 
   it("lets strong flyers cross gaps in one move and charges more energy than walking", () => {
     const flyer = movementWorld(1);
@@ -1833,6 +1946,38 @@ describe("evolving ecology", () => {
     world.advance(TICK_MS);
     expect(world.motes).toHaveLength(0);
     expect(target.things[0]!.genome.dormancy).toBe(mote.carriedDormancy);
+  });
+
+  it("uses carried dormancy when a mote settles dry ground", () => {
+    for (const carriedDormancy of [0.4, 1.8]) {
+      const world = new Simulation(() => 0.014, false, 91_117);
+      const start = world.cellAt("20,20")!;
+      const target = world.cellAt("21,20")!;
+      world.cells.clear();
+      for (const cell of [start, target]) {
+        cell.energy = 0.35;
+        cell.hydration = 0.16;
+        world.cells.set(cell.key, cell);
+      }
+      fixWeather(world, { sunlight: 0, vapor: 1 });
+      world.motes.push({
+        id: "settling-mote",
+        hue: 180,
+        payload: 1,
+        moveEvery: 1,
+        lifespan: 30,
+        age: 8,
+        direction: 0,
+        moveTimer: 0,
+        key: start.key,
+        previousKey: start.key,
+        carriedDormancy,
+      });
+
+      world.advance(TICK_MS);
+
+      expect(target.things).toHaveLength(carriedDormancy > 1 ? 1 : 0);
+    }
   });
 
   it("steers motes toward a matching hue and boosts the closest grower", () => {
