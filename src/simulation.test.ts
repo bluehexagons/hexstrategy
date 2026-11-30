@@ -121,7 +121,11 @@ function maturityTiming(roll: number, traits: Partial<Genome>) {
   cell.things[0] = form;
   world.advance(TICK_MS);
   expect(form.phase).toBe("ready");
-  return { pulse: form.maturePulseAt! - world.ticks, action: form.nextBehaviorTick! - world.ticks };
+  return {
+    pulse: form.maturePulseAt! - world.ticks,
+    action: form.nextBehaviorTick! - world.ticks,
+    lifespan: form.decaysAt! - world.ticks,
+  };
 }
 
 describe("Simulation", () => {
@@ -480,6 +484,7 @@ describe("saved worlds", () => {
       egg: { offspring, incubationTicks: 20, remaining: 8, expiresAt: 150 },
       pod: { hue: 90, dormancy: 1.1, nextDriftTick: 9, expiresAt: 90 },
       husk: { energy: 0.03, expiresAt: 72, water: 0.02 },
+      litter: { energy: 0.04, water: 0.02 },
       saltCrust: 0.02,
     };
     const snapshot = original.snapshot();
@@ -668,7 +673,7 @@ describe("world items", () => {
     expect(cell.things).toHaveLength(0);
   });
 
-  it("spends soil resources to grow fruit and returns some when it decays", () => {
+  it("spends soil resources to grow fruit and deposits its recyclable share as litter", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
     cell.energy = 0.55;
@@ -690,11 +695,11 @@ describe("world items", () => {
       map.ticks = fruit.expiresAt - 1;
       map.advance(TICK_MS);
     }
-    expect(cell.items).toBeUndefined();
-    expect(cell.energy - beforeDecay.cellAt(cell.key)!.energy).toBeCloseTo(fruit.energy * 0.6);
-    expect(cell.hydration - beforeDecay.cellAt(cell.key)!.hydration).toBeCloseTo(
-      fruit.hydration * 0.8,
-    );
+    expect(cell.items).toEqual({
+      litter: { energy: fruit.energy * 0.6, water: fruit.hydration * 0.8 },
+    });
+    expect(cell.energy).toBe(beforeDecay.cellAt(cell.key)!.energy);
+    expect(cell.hydration).toBe(beforeDecay.cellAt(cell.key)!.hydration);
   });
 
   it("dries fruit faster in the sun and returns its lost water to the cloud above", () => {
@@ -793,7 +798,7 @@ describe("world items", () => {
     world.advance(2 * TICK_MS);
     expect(start.things).toHaveLength(2);
     expect(step.things).toHaveLength(0);
-    expect(step.items).toBeUndefined();
+    expect(step.items).toEqual({ litter: { energy: 0.025, water: 0 } });
   });
 
   it("pauses a flooded egg and draws from a shallow pool when it hatches", () => {
@@ -914,7 +919,7 @@ describe("world items", () => {
     },
   );
 
-  it("leaves a husk after a dormant specimen pulses and returns energy as the husk breaks down", () => {
+  it("preserves soil water under a pulse husk and converts the husk to litter at expiry", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
     const parent = readyForm(world, cell, { dormancy: 1.45, spread: 0.12 });
@@ -932,8 +937,8 @@ describe("world items", () => {
       map.ticks = husk.expiresAt - 1;
       map.advance(TICK_MS);
     }
-    expect(cell.items).toBeUndefined();
-    expect(cell.energy - bare.energy).toBeCloseTo(husk.energy);
+    expect(cell.items).toEqual({ litter: { energy: husk.energy, water: 0 } });
+    expect(cell.energy).toBe(bare.energy);
     expect(cell.hydration).toBeGreaterThan(bare.hydration);
   });
 
@@ -970,19 +975,20 @@ describe("world items", () => {
     expect(cell.hydration - dryCell.hydration).toBeCloseTo(released, 8);
   });
 
-  it("returns water from a decaying husk to the pool if the soil cannot hold it", () => {
+  it("carries an expired husk's remaining water and an unopened pod's resources into litter", () => {
     const world = new Simulation(undefined, false, 91_117);
     const cell = world.cellAt("20,20")!;
-    cell.hydration = 1;
-    cell.items = { husk: { energy: 0.03, expiresAt: 1, water: HUSK_WATER_CAPACITY } };
-    fixWeather(world, { sunlight: 0, vapor: 1 });
+    cell.items = {
+      husk: { energy: 0.03, expiresAt: 1, water: HUSK_WATER_CAPACITY },
+      pod: { hue: 90, dormancy: 1, expiresAt: 1, nextDriftTick: 4 },
+    };
 
     world.advance(TICK_MS);
 
-    expect(cell.hydration).toBe(1);
-    expect(cell.surfaceWater).toBeGreaterThan(0);
-    expect(cell.surfaceWater).toBeLessThan(HUSK_WATER_CAPACITY);
-    expect(cell.items).toBeUndefined();
+    expect(cell.items).toEqual({
+      litter: { energy: 0.03 + 0.016, water: HUSK_WATER_CAPACITY + 0.012 },
+    });
+    expect(world.motes).toHaveLength(0);
   });
 
   it("forms a salt crust in a hot drying basin, slows growth, and dissolves it in rain or pooled water", () => {
@@ -1014,6 +1020,100 @@ describe("world items", () => {
     basin.surfaceWater = 0.05;
     world.advance(TICK_MS);
     expect(basin.items?.saltCrust).toBeUndefined();
+  });
+});
+
+describe("decomposition", () => {
+  it("recycles litter faster in warm, damp soil than in cold, dry, or flooded soil", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    cell.energy = 0.2;
+    cell.items = { litter: { energy: 0.08, water: 0.04 } };
+    const snapshot = world.snapshot();
+    const released = [
+      { hydration: 0.6, temperature: 30, pool: 0 },
+      { hydration: 0.6, temperature: 12, pool: 0 },
+      { hydration: 0.1, temperature: 30, pool: 0 },
+      { hydration: 0.6, temperature: 30, pool: 0.15 },
+    ].map(({ hydration, temperature, pool }) => {
+      const map = Simulation.restore(snapshot);
+      const soil = map.cellAt(cell.key)!;
+      soil.hydration = hydration;
+      soil.surfaceWater = pool;
+      fixWeather(map, { temperature, vapor: 1 });
+      map.advance(TICK_MS);
+      return 0.08 - soil.items!.litter!.energy;
+    });
+
+    expect(released[0]).toBeGreaterThan(0);
+    for (const slow of released.slice(1)) {
+      expect(slow).toBeGreaterThan(0);
+      expect(released[0]).toBeGreaterThan(slow);
+    }
+  });
+
+  it("returns the last traces to the soil and removes the empty litter from the finder", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    cell.energy = 0.2;
+    cell.hydration = 0.6;
+    cell.items = { litter: { energy: 0.0004, water: 0.0003 } };
+    const clean = Simulation.restore(world.snapshot());
+    const bare = clean.cellAt(cell.key)!;
+    bare.items = undefined;
+    expect(world.nextObjectCell(-1, "litter")).toBe(cell);
+    for (const map of [world, clean]) {
+      fixWeather(map, { temperature: 30, vapor: 1 });
+      map.advance(TICK_MS);
+    }
+
+    expect(cell.energy - bare.energy).toBeCloseTo(0.0004, 8);
+    expect(cell.hydration - bare.hydration).toBeCloseTo(0.0003, 8);
+    expect(cell.items).toBeUndefined();
+    expect(world.nextObjectCell(-1, "litter")).toBeUndefined();
+  });
+
+  it("routes water to the surface when litter releases more than the soil can hold", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const cell = world.cellAt("20,20")!;
+    cell.hydration = 1;
+    for (const neighbor of neighbors(cell)) world.cellAt(neighbor)!.hydration = 1;
+    cell.items = { litter: { energy: 0, water: 1 } };
+    const clean = Simulation.restore(world.snapshot());
+    const bare = clean.cellAt(cell.key)!;
+    bare.items = undefined;
+    for (const map of [world, clean]) {
+      fixWeather(map, { sunlight: 0, vapor: 1 });
+      map.advance(TICK_MS);
+    }
+
+    const released = 1 - cell.items.litter!.water;
+    expect(cell.hydration).toBeCloseTo(1, 8);
+    expect(cell.surfaceWater).toBeGreaterThan(0);
+    expect(cell.hydration - bare.hydration + cell.surfaceWater).toBeCloseTo(released, 8);
+  });
+
+  it("leaves a mature form's reserves as litter while allowing collection on its last tick", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const [expired, collected] = buildableCells(world, 2);
+    const form = readyForm(world, expired!, { spread: 0, dormancy: 1.3 });
+    form.decaysAt = 1;
+    form.maturePulseAt = 1;
+    form.storedEnergy = 0.14;
+    form.storedHydration = 0.08;
+    const saved = readyForm(world, collected!, { spread: 0 });
+    saved.decaysAt = 1;
+    world.selectCell(collected!.key);
+
+    world.advance(TICK_MS);
+
+    expect(expired!.things).toHaveLength(0);
+    expect(expired!.items?.husk).toBeUndefined();
+    expect(expired!.items!.litter!.energy).toBeGreaterThan(0.14);
+    expect(expired!.items!.litter!.water).toBeGreaterThan(0.08);
+    expect(world.samples).toBe(1);
+    expect(collected!.things[0]!.phase).toBe("waiting");
+    expect(collected!.items?.litter).toBeUndefined();
   });
 });
 
@@ -1196,7 +1296,7 @@ describe("evolving ecology", () => {
     expect(cell.hydration).toBeCloseTo(0.85);
   });
 
-  it("varies the pulse and first action timers with inherited traits and random rolls", () => {
+  it("varies the pulse, first action, and lifespan with inherited traits and random rolls", () => {
     const fast = { dormancy: 0.75, growthRate: 1.3, spread: 0.4 };
     const slow = { dormancy: 1.35, growthRate: 0.7, spread: 0.16 };
     const early = maturityTiming(0.2, fast);
@@ -1207,6 +1307,8 @@ describe("evolving ecology", () => {
     expect(early.action).toBeLessThan(late.action);
     expect(early.pulse).toBeLessThan(dormant.pulse);
     expect(early.action).toBeLessThan(dormant.action);
+    expect(early.lifespan).toBeLessThan(late.lifespan);
+    expect(early.lifespan).toBeLessThan(dormant.lifespan);
   });
 
   it("pulses once on its scheduled tick and can spread while still ready to collect", () => {
@@ -1283,6 +1385,8 @@ describe("evolving ecology", () => {
     const snapshot = world.snapshot();
     const resumed = Simulation.restore(snapshot);
     const savedForm = snapshot.cells[cell.index]!.things[0]!;
+    expect(resumed.cellAt(cell.key)!.things[0]!.decaysAt).toBe(savedForm.decaysAt);
+    delete savedForm.decaysAt;
     delete savedForm.maturePulseAt;
     const legacy = Simulation.restore(snapshot);
     delete savedForm.readySinceTick;
@@ -1296,6 +1400,7 @@ describe("evolving ecology", () => {
     legacy.advance(TICK_MS);
     expect(resumed.cellAt(cell.key)!.resonance).toBe(1);
     expect(maturePulseRemaining(legacy.cellAt(cell.key)!.things[0]!, legacy.ticks)).toBe(46);
+    expect(legacy.cellAt(cell.key)!.things[0]!.decaysAt).toBeGreaterThan(legacy.ticks);
     legacy.advance(46 * TICK_MS);
     expect(legacy.cellAt(cell.key)!.resonance).toBe(1);
     legacy.advance(20 * TICK_MS);

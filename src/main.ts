@@ -258,12 +258,15 @@ function objectsMarkup(cell: SimulationCell): string {
   if (items) {
     const notes = {
       fruit: items.fruit
-        ? `${resourcePercent(items.fruit.hydration)} water · Dries in sunlight · Decays in ${secondsForTicks(items.fruit.expiresAt - simulation.ticks)}s`
+        ? `${resourcePercent(items.fruit.hydration)} water · Dries in sunlight · Spoils in ${secondsForTicks(items.fruit.expiresAt - simulation.ticks)}s`
         : "",
       egg: items.egg ? `Gen ${items.egg.offspring.generation} · ${simulation.eggStatus(cell)}` : "",
       pod: "Drifts downhill in heavy rain or runoff. Opens in a wet basin.",
       husk: items.husk
         ? `${resourcePercent((items.husk.water ?? 0) / HUSK_WATER_CAPACITY)} full · Holds water and moistens dry soil`
+        : "",
+      litter: items.litter
+        ? `${simulation.decompositionStatus(cell)} · ${resourcePercent(items.litter.energy)} energy and ${resourcePercent(items.litter.water)} water left`
         : "",
       saltCrust: "Slows growth in forms with low dormancy. Dissolves in rain or pools.",
     };
@@ -277,8 +280,16 @@ function objectsMarkup(cell: SimulationCell): string {
 }
 
 function formMarkup(form: Thing): string {
-  const { phase, genome, generation, lineageNumber, storedEnergy, storedHydration, lastMove } =
-    form;
+  const {
+    phase,
+    genome,
+    generation,
+    lineageNumber,
+    storedEnergy,
+    storedHydration,
+    lastMove,
+    decaysAt,
+  } = form;
   const range = flightRange(genome);
   const phaseLabel = phase === "ready" ? "Ready" : phase === "growing" ? "Growing" : "Waiting";
   const pulseTicks = maturePulseRemaining(form, simulation.ticks);
@@ -302,6 +313,7 @@ function formMarkup(form: Thing): string {
     <li class="selection-form" data-phase="${phase}">
       <div class="form-heading"><strong>${phaseLabel}</strong><span>Gen ${generation}</span></div>
       <p>${formBehaviorLabel(genome)} · ${progress}</p>
+      ${phase === "ready" && decaysAt !== undefined ? `<p>Dies in ${secondsForTicks(decaysAt - simulation.ticks)}s if uncollected</p>` : ""}
       <p>Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}</p>
       ${range ? `<p>Can fly up to ${range} hexes</p>` : ""}
       ${lastMove ? `<p>${lastMove.mode === "flight" ? "Flew" : "Walked"} ${plural(lastMove.distance, "hex", "hexes")} · Used ${Math.round(lastMove.cost * 100)}% energy</p>` : ""}

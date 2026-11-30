@@ -26,6 +26,11 @@ export interface Husk {
   water?: number;
 }
 
+export interface OrganicLitter {
+  energy: number;
+  water: number;
+}
+
 export const HUSK_WATER_CAPACITY = 0.04;
 
 export interface WorldItems {
@@ -33,6 +38,7 @@ export interface WorldItems {
   egg?: Egg;
   pod?: FloatingPod;
   husk?: Husk;
+  litter?: OrganicLitter;
   saltCrust?: number;
 }
 
@@ -41,6 +47,7 @@ export const WORLD_ITEM_NAMES = {
   egg: "Egg",
   pod: "Floating pod",
   husk: "Husk",
+  litter: "Organic litter",
   saltCrust: "Salt crust",
 } as const satisfies Record<keyof WorldItems, string>;
 
@@ -49,5 +56,6 @@ export const WORLD_ITEM_KINDS = [
   "egg",
   "pod",
   "husk",
+  "litter",
   "saltCrust",
 ] as const satisfies readonly (keyof WorldItems)[];

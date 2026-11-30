@@ -15,6 +15,7 @@ import {
   type Egg,
   type FloatingPod,
   type Husk,
+  type OrganicLitter,
   type WorldItems,
 } from "./world-items";
 
@@ -39,7 +40,7 @@ const POD_WATER = 0.012;
 const EGG_MEAL_ENERGY = 0.025;
 const EGG_GROUND_ENERGY = 0.035;
 const EGG_GROUND_WATER = 0.012;
-const EGG_FLOOD_DEPTH = 0.024;
+const DEEP_POOL_WATER = 0.024;
 const EGG_SLOW_TEMPERATURE = 18;
 const SALT_DRYNESS = 0.6;
 const NEIGHBOR_KEYS: string[][] = [];
@@ -130,6 +131,7 @@ export interface Thing {
   readySinceTick?: number;
   maturePulseAt?: number;
   nextBehaviorTick?: number;
+  decaysAt?: number;
   storedEnergy?: number;
   storedHydration?: number;
   lastMove?: FormMove;
@@ -363,12 +365,35 @@ function dormancyLevel(thing: Thing): number {
 
 function eggNeeds(cell: SimulationCell, egg: Egg): string | undefined {
   if (cell.things.length >= MAX_THINGS_PER_CELL) return "Waiting for room";
-  if (cell.surfaceWater >= EGG_FLOOD_DEPTH) return "Waiting for pool to drain";
+  if (cell.surfaceWater >= DEEP_POOL_WATER) return "Waiting for pool to drain";
   if (cell.hydration + cell.surfaceWater < 0.39 - dormancyLevel(egg.offspring) * 0.19) {
     return "Waiting for water";
   }
   if (cell.energy < 0.11) return "Waiting for energy";
   return undefined;
+}
+
+const DECOMPOSITION = {
+  flooded: { rate: 0.01, description: "Waterlogged soil slows decay" },
+  dry: { rate: 0.007, description: "Dry soil slows decay" },
+  cold: { rate: 0.012, description: "Cold slows decay" },
+  damp: { rate: 0.044, description: "Decays quickly in warm, damp soil" },
+  mild: { rate: 0.024, description: "Slowly releases energy and water" },
+} as const;
+
+function decompositionAt(cell: SimulationCell, temperature: number) {
+  if (cell.surfaceWater >= DEEP_POOL_WATER || cell.hydration >= 0.88) return DECOMPOSITION.flooded;
+  if (cell.hydration < 0.28) return DECOMPOSITION.dry;
+  if (temperature < 18) return DECOMPOSITION.cold;
+  if (cell.hydration >= 0.45 && temperature >= 24 && temperature <= 42) return DECOMPOSITION.damp;
+  return DECOMPOSITION.mild;
+}
+
+function addLitter(cell: SimulationCell, energy: number, water: number): void {
+  const items = (cell.items ??= {});
+  const litter = (items.litter ??= { energy: 0, water: 0 });
+  litter.energy += energy;
+  litter.water += water;
 }
 
 function drawWater(cell: SimulationCell, amount: number): void {
@@ -587,9 +612,14 @@ export class Simulation {
       cell.generator = saved.generator;
       if (cell.buildable) {
         cell.items = saved.items;
-        const husk = cell.items?.husk;
+        const { husk, litter } = cell.items ?? {};
         if (husk?.water !== undefined) {
           husk.water = Number.isFinite(husk.water) ? clamp(husk.water, 0, HUSK_WATER_CAPACITY) : 0;
+        }
+        if (litter) {
+          litter.energy = Number.isFinite(litter.energy) ? Math.max(0, litter.energy) : 0;
+          litter.water = Number.isFinite(litter.water) ? Math.max(0, litter.water) : 0;
+          if (!litter.energy && !litter.water) delete cell.items?.litter;
         }
       }
       cell.things.push(...saved.things);
@@ -600,6 +630,10 @@ export class Simulation {
 
   get seedLabel(): string {
     return this.seed.toString(16).padStart(8, "0").toUpperCase();
+  }
+
+  decompositionStatus(cell: SimulationCell): string {
+    return decompositionAt(cell, this.weather.at(cell).temperature).description;
   }
 
   eggStatus(cell: SimulationCell): string {
@@ -878,6 +912,7 @@ export class Simulation {
         readySinceTick: undefined,
         maturePulseAt: undefined,
         nextBehaviorTick: undefined,
+        decaysAt: undefined,
         storedEnergy: undefined,
         storedHydration: undefined,
         lastMove: undefined,
@@ -1199,11 +1234,11 @@ export class Simulation {
   private tickWorldItems(totalThings: number): number {
     for (const cell of this.itemCells) {
       const items = cell.items!;
-      const { fruit, egg, pod, husk, saltCrust } = items;
+      const { fruit, egg, pod, husk, saltCrust, litter } = items;
+      if (litter && this.advanceLitter(cell, litter)) delete items.litter;
       if (fruit) {
         if (this.ticks >= fruit.expiresAt) {
-          cell.energy = clamp(cell.energy + fruit.energy * 0.6);
-          cell.hydration = clamp(cell.hydration + fruit.hydration * 0.8);
+          addLitter(cell, fruit.energy * 0.6, fruit.hydration * 0.8);
           delete items.fruit;
         } else {
           const exposure = cell.landmark === "outcrop" ? OUTCROP_EXPOSURE : 1;
@@ -1220,6 +1255,7 @@ export class Simulation {
       if (pod && this.advancePod(cell, pod)) delete items.pod;
       if (egg) {
         if (this.ticks >= egg.expiresAt) {
+          addLitter(cell, EGG_MEAL_ENERGY, 0);
           delete items.egg;
         } else if (!eggNeeds(cell, egg)) {
           if (egg.remaining > 0) {
@@ -1239,20 +1275,43 @@ export class Simulation {
         }
       }
       if (husk && this.advanceHusk(cell, husk)) delete items.husk;
-      if (!items.fruit && !items.egg && !items.pod && !items.husk && !items.saltCrust) {
+      if (
+        !items.fruit &&
+        !items.egg &&
+        !items.pod &&
+        !items.husk &&
+        !items.saltCrust &&
+        !items.litter
+      ) {
         cell.items = undefined;
       }
     }
     return totalThings;
   }
 
+  private advanceLitter(cell: SimulationCell, litter: OrganicLitter): boolean {
+    const { rate } = decompositionAt(cell, this.weather.at(cell).temperature);
+    // A minimum release at each rate lets even small deposits finish breaking down.
+    const energy = Math.min(litter.energy, Math.max(litter.energy, 0.014) * rate, 1 - cell.energy);
+    const soilRoom = 1 - cell.hydration;
+    const water = Math.min(
+      litter.water,
+      Math.max(litter.water, 0.014) * rate,
+      soilRoom + (MAX_SURFACE_WATER - cell.surfaceWater),
+    );
+    const soilWater = Math.min(water, soilRoom);
+    litter.energy -= energy;
+    litter.water -= water;
+    cell.energy += energy;
+    cell.hydration += soilWater;
+    cell.surfaceWater += water - soilWater;
+    return litter.energy === 0 && litter.water === 0;
+  }
+
   private advanceHusk(cell: SimulationCell, husk: Husk): boolean {
     const stored = husk.water ?? 0;
     if (this.ticks >= husk.expiresAt) {
-      const released = Math.min(stored, 1 - cell.hydration);
-      cell.energy = clamp(cell.energy + husk.energy);
-      cell.hydration += released;
-      cell.surfaceWater = Math.min(cell.surfaceWater + stored - released, MAX_SURFACE_WATER);
+      addLitter(cell, husk.energy, stored);
       return true;
     }
 
@@ -1266,10 +1325,13 @@ export class Simulation {
   }
 
   private advancePod(cell: SimulationCell, pod: FloatingPod): boolean {
-    const expired = this.ticks >= pod.expiresAt;
-    if (!expired && this.ticks < pod.nextDriftTick) return false;
+    if (this.ticks >= pod.expiresAt) {
+      addLitter(cell, POD_ENERGY, POD_WATER);
+      return true;
+    }
+    if (this.ticks < pod.nextDriftTick) return false;
     const canOpen = cell.terrain === "basin" && cell.hydration >= 0.49;
-    if (expired || (canOpen && this.addMote(cell, pod.hue, pod.dormancy))) {
+    if (canOpen && this.addMote(cell, pod.hue, pod.dormancy)) {
       cell.energy = clamp(cell.energy + POD_ENERGY);
       cell.hydration = clamp(cell.hydration + POD_WATER);
       return true;
@@ -1338,9 +1400,11 @@ export class Simulation {
         if (thing.phase === "ready") {
           if (thing.readySinceTick === undefined) this.beginMaturity(thing);
           thing.nextBehaviorTick ??= this.ticks + this.behaviorDelay(thing.genome);
+          thing.decaysAt ??= this.ticks + this.matureLifetime(thing);
           const pulse = maturePulseRemaining(thing, this.ticks) === 0;
           const act = this.ticks >= thing.nextBehaviorTick;
-          if (pulse || act) matureActions.push({ cell, thing, pulse, act });
+          if (pulse || act || this.ticks >= thing.decaysAt)
+            matureActions.push({ cell, thing, pulse, act });
           continue;
         }
         if (thing.phase === "waiting") {
@@ -1382,6 +1446,12 @@ export class Simulation {
     thing.readySinceTick = this.ticks;
     thing.maturePulseAt = this.ticks + Math.round(clamp(delay, 20, 72));
     thing.nextBehaviorTick = this.ticks + this.behaviorDelay(thing.genome);
+    thing.decaysAt = this.ticks + this.matureLifetime(thing);
+  }
+
+  private matureLifetime(thing: Thing): number {
+    const exertion = (thing.genome.metabolism - 1) * 60;
+    return Math.round(360 + dormancyLevel(thing) * 240 - exertion + this.random() * 140);
   }
 
   private behaviorDelay({ dormancy, growthRate, spread }: Genome): number {
@@ -1392,7 +1462,18 @@ export class Simulation {
   private runMatureActions(actions: readonly MatureAction[], totalThings: number): void {
     for (const { cell, thing, pulse, act } of actions) {
       // A form collected on the same tick has already been replaced.
-      if (!cell.things.includes(thing)) continue;
+      const index = cell.things.indexOf(thing);
+      if (index < 0) continue;
+      if (thing.decaysAt !== undefined && this.ticks >= thing.decaysAt) {
+        addLitter(
+          cell,
+          0.07 + thing.genome.metabolism * 0.02 + (thing.storedEnergy ?? 0),
+          0.025 * (1 - dormancyLevel(thing) * 0.45) + (thing.storedHydration ?? 0),
+        );
+        cell.things.splice(index, 1);
+        totalThings -= 1;
+        continue;
+      }
       if (pulse) {
         totalThings += this.pulseMatureForm(cell, thing, totalThings < MAX_WORLD_THINGS);
       }
