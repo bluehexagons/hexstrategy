@@ -30,6 +30,13 @@ Hex Strategy is a real-time simulation based on a canvas prototype from 2008–2
 - Growing forms in the same hex draw from a shared energy budget. High metabolism increases demand, so crowded hexes with little energy grow more slowly. The cell inspector shows active energy links and competition.
 - Motes favor similar hues when choosing where to move and give closer matches a larger growth boost. A visiting mote picks up dormancy from the closest hue match if it does not already carry the trait. A pale tail marks a mote that can pass dormancy to a new colony.
 
+### World objects
+
+- Stone outcrops reduce evaporation and shelter growing forms from extreme heat. Look for gray rocks on ridges and in some fields.
+- Seep stones keep their hex wetter. Look for teal diamonds in basins and in some fields.
+- Flyers can leave gold energy caches at takeoff. Forms with higher spread leave more energy after feeding. A cache gradually releases its energy into the hex, where it can feed growing forms.
+- Select an object’s hex to inspect it. Landmarks follow the map seed, and saves keep any energy left in caches.
+
 ### Weather
 
 - Clouds drift east. Amber patches mark breaks where sunlight heats the ground. The densest patches block all light. Extreme heat and deep shade slow growth.

@@ -602,11 +602,13 @@ export class BoardRenderer {
     if (previous?.terrain === terrain && previous.tick === world.ticks) return previous;
 
     const energized: TerrainView["tiles"][number][] = [];
+    const objects: TerrainView["tiles"][number][] = [];
     const features: SimulationCell[] = [];
     const links: RenderScene["links"][number][] = [];
     for (const tile of terrain.tiles) {
       const { cell } = tile;
       if (!this.hydrationView && cell.buildable && cell.energy > 0.08) energized.push(tile);
+      if (cell.landmark || cell.cachedEnergy > 0) objects.push(tile);
       if (cell.generator || cell.resonance > 0.02 || cell.things.length || cell.imprints.length) {
         features.push(cell);
       }
@@ -617,14 +619,18 @@ export class BoardRenderer {
     this.scene = {
       terrain,
       tick: world.ticks,
-      ground: this.paintGround(terrain, energized),
+      ground: this.paintGround(terrain, energized, objects),
       features,
       links,
     };
     return this.scene;
   }
 
-  private paintGround(terrain: TerrainView, energized: TerrainView["tiles"]): HTMLCanvasElement {
+  private paintGround(
+    terrain: TerrainView,
+    energized: TerrainView["tiles"],
+    objects: TerrainView["tiles"],
+  ): HTMLCanvasElement {
     const context = this.prepareGround(this.groundLayer, terrain.surface);
     context.save();
     context.resetTransform();
@@ -640,16 +646,66 @@ export class BoardRenderer {
         this.traceHex(bands[hydrationBand(cell.hydration)]!, center, radius);
       }
       fillHydration(context, bands);
-      return this.groundLayer;
+    } else {
+      for (const { cell, center } of energized) {
+        this.hexPath(context, center, radius);
+        context.fillStyle = `rgba(110, 198, 174, ${(cell.energy - 0.08) * 0.21})`;
+        context.fill();
+      }
+      this.paintWeather(context, terrain);
     }
-
-    for (const { cell, center } of energized) {
-      this.hexPath(context, center, radius);
-      context.fillStyle = `rgba(110, 198, 174, ${(cell.energy - 0.08) * 0.21})`;
-      context.fill();
-    }
-    this.paintWeather(context, terrain);
+    if (objects.length) this.paintObjects(context, objects, terrain.hexSize);
     return this.groundLayer;
+  }
+
+  private paintObjects(
+    context: CanvasRenderingContext2D,
+    objects: TerrainView["tiles"],
+    hexSize: number,
+  ): void {
+    const outcrops = new Path2D();
+    const seepStones = new Path2D();
+    const caches = new Path2D();
+    const size = hexSize * 0.2;
+    for (const { cell, center } of objects) {
+      const x = center.x - hexSize * 0.43;
+      const y = center.y + hexSize * 0.3;
+      if (cell.landmark === "outcrop") {
+        outcrops.moveTo(x - size, y + size * 0.65);
+        outcrops.lineTo(x - size * 0.55, y - size * 0.35);
+        outcrops.lineTo(x + size * 0.25, y - size);
+        outcrops.lineTo(x + size, y + size * 0.15);
+        outcrops.lineTo(x + size * 0.65, y + size * 0.65);
+        outcrops.closePath();
+      } else if (cell.landmark === "seep-stone") {
+        seepStones.moveTo(x, y - size);
+        seepStones.lineTo(x + size * 0.8, y);
+        seepStones.lineTo(x, y + size);
+        seepStones.lineTo(x - size * 0.8, y);
+        seepStones.closePath();
+      }
+      if (cell.cachedEnergy > 0) {
+        const cacheX = center.x + hexSize * 0.43;
+        caches.moveTo(cacheX - size, y);
+        caches.lineTo(cacheX - size * 0.5, y - size * 0.62);
+        caches.lineTo(cacheX + size * 0.5, y - size * 0.62);
+        caches.lineTo(cacheX + size, y);
+        caches.lineTo(cacheX + size * 0.5, y + size * 0.62);
+        caches.lineTo(cacheX - size * 0.5, y + size * 0.62);
+        caches.closePath();
+      }
+    }
+    context.lineWidth = Math.max(0.7, hexSize * 0.042);
+    context.strokeStyle = "#18201f";
+    for (const [color, path] of [
+      ["#b0a69c", outcrops],
+      ["#83d6c9", seepStones],
+      ["#f3cd70", caches],
+    ] as const) {
+      context.fillStyle = color;
+      context.stroke(path);
+      context.fill(path, "nonzero");
+    }
   }
 
   private weatherTint(world: Simulation): HTMLCanvasElement {

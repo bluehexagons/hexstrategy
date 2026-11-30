@@ -3,6 +3,7 @@ import { BoardRenderer, HYDRATION_COLORS, type Point } from "./renderer";
 import {
   flightRange,
   formBehaviorLabel,
+  LANDMARK_NAMES,
   maturePulseRemaining,
   Simulation,
   thingProgress,
@@ -143,11 +144,13 @@ function describeCell(cell: SimulationCell): string {
   const waiting = cell.things.length - ready - growing;
   const contents =
     cell.things.length === 0
-      ? "empty"
+      ? "no forms"
       : `${plural(waiting, "waiting form")}, ${plural(growing, "growing form")}, ${plural(ready, "ready form")}`;
   const source = cell.generator ? " Energy source." : "";
+  const landmark = cell.landmark ? ` ${LANDMARK_NAMES[cell.landmark]}.` : "";
+  const cache = cell.cachedEnergy > 0 ? " Energy cache." : "";
   const weather = simulation.weather.at(cell);
-  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${source}`;
+  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${source}${landmark}${cache}`;
 }
 
 function cursorStartingKey(): string {
@@ -210,6 +213,7 @@ function formMarkup(form: Thing): string {
       <p>Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}</p>
       ${range ? `<p>Can fly up to ${range} hexes</p>` : ""}
       ${lastMove ? `<p>${lastMove.mode === "flight" ? "Flew" : "Walked"} ${plural(lastMove.distance, "hex", "hexes")} · Used ${Math.round(lastMove.cost * 100)}% energy</p>` : ""}
+      ${lastMove?.droppedEnergy ? `<p>Left an energy cache at ${lastMove.from.column + 1}.${lastMove.from.row + 1}</p>` : ""}
       ${reserves ? `<p>Stored ${reserves}</p>` : ""}
     </li>`;
 }
@@ -217,7 +221,7 @@ function formMarkup(form: Thing): string {
 function selectionMarkup(): string {
   const cells = selectedCells();
   if (cells.length === 0) {
-    return `<p>Select a hex to see its energy, hydration, and forms. Red forms are ready to collect.</p>`;
+    return `<p>Select a hex to see its resources, objects, and forms. Red forms are ready to collect.</p>`;
   }
 
   const things = cells.reduce((total, cell) => total + cell.things.length, 0);
@@ -277,6 +281,8 @@ function selectionMarkup(): string {
 
   const ecology = `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`;
   const weather = simulation.weather.at(singleCell);
+  const { landmark, cachedEnergy } = singleCell;
+  const cachePercent = Math.round(cachedEnergy * 100);
   const { sending, receiving, contested } = simulation.inspectInteractions(singleCell);
   const links = [
     sending ? `Sending energy to ${plural(sending, "hex", "hexes")}` : "",
@@ -298,6 +304,8 @@ function selectionMarkup(): string {
     </div>
     ${resourceMarkup}
     <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${sunlightPercent(weather.sunlight)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water</p>
+    ${landmark ? `<p><strong>${LANDMARK_NAMES[landmark]}</strong> · ${landmark === "outcrop" ? "Shields forms from heat and slows evaporation." : "Keeps the ground wetter."}</p>` : ""}
+    ${cachedEnergy > 0 ? `<p><strong>Energy cache</strong> · ${cachePercent ? `${cachePercent}%` : "&lt;1%"} energy left to release into this hex.</p>` : ""}
     ${things ? `<ul class="selection-forms" aria-label="Forms">${singleCell.things.map(formMarkup).join("")}</ul>` : ""}
     ${hint ? `<p>${hint}</p>` : ""}
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}
@@ -573,16 +581,18 @@ function updateHover(point: Point): void {
   hoveredKey = nextKey;
   canvas.classList.toggle("interactive", hoveredKey !== null && !spacePressed);
   const cell = hoveredKey ? simulation.cellAt(hoveredKey) : undefined;
-  const contents = cell?.things.some(({ phase }) => phase === "ready")
-    ? "ready"
-    : cell?.generator
-      ? "source"
-      : cell?.things.length
-        ? "form"
-        : "empty";
-  cellHint.textContent = cell
-    ? `Cell ${cell.column + 1}.${cell.row + 1} · ${cell.terrain}${cell.buildable ? ` · ${contents}` : ""}`
-    : "";
+  if (cell) {
+    const details = [`Cell ${cell.column + 1}.${cell.row + 1}`, cell.terrain];
+    if (cell.things.some(({ phase }) => phase === "ready")) details.push("ready");
+    else if (cell.generator) details.push("source");
+    else if (cell.things.length) details.push("form");
+    if (cell.landmark) details.push(LANDMARK_NAMES[cell.landmark]);
+    if (cell.cachedEnergy > 0) details.push("Energy cache");
+    if (cell.buildable && details.length === 2) details.push("empty");
+    cellHint.textContent = details.join(" · ");
+  } else {
+    cellHint.textContent = "";
+  }
   cellHint.classList.toggle("visible", Boolean(cell));
   if (boardDirty) queueFrame();
 }

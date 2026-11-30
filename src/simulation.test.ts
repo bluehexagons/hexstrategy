@@ -25,6 +25,12 @@ function buildableCells(simulation: Simulation, count: number): SimulationCell[]
   return [...simulation.cells.values()].filter(({ buildable }) => buildable).slice(0, count);
 }
 
+function landmarks(world: Simulation) {
+  return [...world.cells.values()]
+    .filter(({ landmark }) => landmark !== null)
+    .map(({ key, terrain, landmark }) => ({ key, terrain, landmark }));
+}
+
 function growthWithPeer(peerMetabolism: number, reverse = false) {
   const world = new Simulation(() => 0.5, false, 91_117);
   const cell = world.cellAt("20,20")!;
@@ -134,6 +140,47 @@ describe("Simulation", () => {
     expect([...first.cells.values()].map(({ terrain }) => terrain)).toEqual(
       [...second.cells.values()].map(({ terrain }) => terrain),
     );
+  });
+
+  it("places landmarks by terrain and map seed", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const objects = landmarks(world);
+    const outcrops = objects.filter(({ landmark }) => landmark === "outcrop");
+    const seeps = objects.filter(({ landmark }) => landmark === "seep-stone");
+
+    expect(outcrops.some(({ terrain }) => terrain === "ridge")).toBe(true);
+    expect(seeps.some(({ terrain }) => terrain === "basin")).toBe(true);
+    expect(outcrops.every(({ terrain }) => terrain === "ridge" || terrain === "field")).toBe(true);
+    expect(seeps.every(({ terrain }) => terrain === "basin" || terrain === "field")).toBe(true);
+    expect(landmarks(Simulation.restore(world.snapshot()))).toEqual(objects);
+    expect(landmarks(new Simulation(undefined, false, 91_118))).not.toEqual(objects);
+  });
+
+  it("retains more water at seeps and shelters growing forms at outcrops", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const outcrop = [...world.cells.values()].find(({ landmark }) => landmark === "outcrop")!;
+    const seep = [...world.cells.values()].find(({ landmark }) => landmark === "seep-stone")!;
+    world.seedCells([outcrop.key]);
+    const growing = outcrop.things[0]!;
+    growing.phase = "growing";
+    outcrop.hydration = 0.6;
+    outcrop.energy = 0.5;
+    const exposed = Simulation.restore(world.snapshot());
+    const bareOutcrop = { ...exposed.cellAt(outcrop.key)!, landmark: null };
+    const bareSeep = { ...exposed.cellAt(seep.key)!, landmark: null };
+    exposed.cells.set(outcrop.key, bareOutcrop);
+    exposed.cells.set(seep.key, bareSeep);
+
+    for (const map of [world, exposed]) {
+      const patch = map.weather.patches.find((candidate) => candidate === map.weather.at(outcrop))!;
+      Object.assign(patch, { temperature: 56, sunlight: 1, rain: 0, vapor: 0.25 });
+      vi.spyOn(map.weather, "advance").mockImplementation(() => undefined);
+      map.advance(TICK_MS);
+    }
+
+    expect(seep.hydration).toBeGreaterThan(bareSeep.hydration);
+    expect(outcrop.hydration).toBeGreaterThan(bareOutcrop.hydration);
+    expect(growing.progressTicks).toBeGreaterThan(bareOutcrop.things[0]!.progressTicks);
   });
 
   it("slowly balances hydration toward terrain and exchanges it with neighboring hexes", () => {
@@ -358,6 +405,27 @@ describe("saved worlds", () => {
 
     for (const saved of snapshot.cells) delete saved.hydration;
     expect(Simulation.restore(snapshot).cellAt(cell.key)!.hydration).toBe(terrainHydration);
+  });
+
+  it("restores energy caches and releases only the energy removed from the cache", () => {
+    const original = new Simulation(undefined, false, 91_117);
+    const cell = original.cellAt("20,20")!;
+    cell.cachedEnergy = 0.1;
+    const snapshot = original.snapshot();
+    const loaded = Simulation.restore(snapshot);
+    delete snapshot.cells[cell.index]!.cachedEnergy;
+    const legacy = Simulation.restore(snapshot);
+    const cached = loaded.cellAt(cell.key)!;
+    const bare = legacy.cellAt(cell.key)!;
+    expect(cached.cachedEnergy).toBe(0.1);
+    expect(bare.cachedEnergy).toBe(0);
+
+    loaded.advance(TICK_MS);
+    legacy.advance(TICK_MS);
+    expect(cached.energy).toBeGreaterThan(bare.energy);
+    expect(cached.energy - bare.energy).toBeCloseTo(0.1 - cached.cachedEnergy, 6);
+    loaded.advance(300 * TICK_MS);
+    expect(cached.cachedEnergy).toBe(0);
   });
 
   it("restores a detached snapshot and continues the same procedural timeline", () => {
@@ -745,6 +813,9 @@ describe("evolving ecology", () => {
     });
     expect(flyer.form.lastMove!.cost).toBeGreaterThan(walker.form.lastMove!.cost);
     expect(flyer.start.energy).toBeLessThan(walker.start.energy);
+    expect(flyer.start.cachedEnergy).toBeCloseTo(0.08 * flyer.form.genome.spread, 6);
+    expect(flyer.form.lastMove!.droppedEnergy).toBe(flyer.start.cachedEnergy);
+    expect(walker.start.cachedEnergy).toBe(0);
   });
 
   it("keeps roaming forms in place when they cannot afford to leave", () => {

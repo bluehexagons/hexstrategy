@@ -15,6 +15,7 @@ const MAX_WORLD_THINGS = 720;
 const MATURE_OUTPUT = 0.01;
 const FLIGHT_RAIN_LIMIT = 0.009;
 const BASE_LIFT = 0.3;
+const MAX_CACHE_ENERGY = 0.22;
 const NEIGHBOR_KEYS: string[][] = [];
 const NEIGHBOR_INDICES: number[][] = [];
 for (let row = 0; row < MAP_ROWS; row += 1) {
@@ -45,6 +46,11 @@ export type ThingAnimation =
   | "spin-and-shrink-counterclockwise";
 export type SelectionMode = "replace" | "add" | "toggle";
 export type Terrain = "field" | "basin" | "ridge" | "void";
+export const LANDMARK_NAMES = {
+  outcrop: "Stone outcrop",
+  "seep-stone": "Seep stone",
+} as const;
+type Landmark = keyof typeof LANDMARK_NAMES;
 export type EnergyPhase = "surge" | "lull";
 type FormBehavior = "rooted" | "roaming" | "flux";
 const HABITATS = ["basin", "ridge", "field"] as const;
@@ -70,6 +76,7 @@ export interface FormMove {
   readonly mode: "walk" | "flight";
   readonly distance: number;
   readonly cost: number;
+  readonly droppedEnergy?: number;
 }
 
 export interface Thing {
@@ -204,9 +211,11 @@ export interface SimulationCell extends HexCoordinate {
   readonly terrain: Terrain;
   readonly elevation: number;
   readonly moisture: number;
+  readonly landmark: Landmark | null;
   readonly things: Thing[];
   readonly imprints: Imprint[];
   energy: number;
+  cachedEnergy: number;
   hydration: number;
   resonance: number;
   generator: Generator | null;
@@ -220,7 +229,7 @@ interface EnergyLink {
 type CellSnapshot = Pick<
   SimulationCell,
   "energy" | "resonance" | "generator" | "things" | "imprints"
-> & { hydration?: number };
+> & { hydration?: number; cachedEnergy?: number };
 
 export interface SimulationSnapshot {
   readonly seed: number;
@@ -251,8 +260,21 @@ const ANIMATIONS: readonly ThingAnimation[] = [
 const TERRAIN_HYDRATION = { basin: 0.75, field: 0.48, ridge: 0.24, void: 0 } as const;
 const TERRAIN_EVAPORATION = { basin: 0.006, field: 0.009, ridge: 0.014, void: 0 } as const;
 
-function terrainHydration(terrain: Terrain, moisture: number): number {
-  return terrain === "void" ? 0 : TERRAIN_HYDRATION[terrain] + (moisture - 0.5) * 0.14;
+function terrainHydration(terrain: Terrain, moisture: number, landmark: Landmark | null): number {
+  if (terrain === "void") return 0;
+  return (
+    TERRAIN_HYDRATION[terrain] + (moisture - 0.5) * 0.14 + (landmark === "seep-stone" ? 0.12 : 0)
+  );
+}
+
+function terrainLandmark(terrain: Terrain, roll: number): Landmark | null {
+  if (terrain === "ridge" && roll < 0.05) return "outcrop";
+  if (terrain === "basin" && roll < 0.06) return "seep-stone";
+  if (terrain === "field") {
+    if (roll < 0.008) return "outcrop";
+    if (roll < 0.016) return "seep-stone";
+  }
+  return null;
 }
 
 const INITIAL_OFFSETS: readonly HexCoordinate[] = [
@@ -431,8 +453,9 @@ export class Simulation {
       nextThingId: this.nextThingId,
       nextMoteId: this.nextMoteId,
       cells: [...this.cells.values()].map(
-        ({ energy, hydration, resonance, generator, things, imprints }) => ({
+        ({ energy, cachedEnergy, hydration, resonance, generator, things, imprints }) => ({
           energy,
+          cachedEnergy: cachedEnergy || undefined,
           hydration,
           resonance,
           generator,
@@ -471,6 +494,13 @@ export class Simulation {
       cell.energy = saved.energy;
       if (cell.buildable && saved.hydration !== undefined && Number.isFinite(saved.hydration)) {
         cell.hydration = clamp(saved.hydration);
+      }
+      if (
+        cell.buildable &&
+        saved.cachedEnergy !== undefined &&
+        Number.isFinite(saved.cachedEnergy)
+      ) {
+        cell.cachedEnergy = clamp(saved.cachedEnergy, 0, MAX_CACHE_ENERGY);
       }
       cell.resonance = saved.resonance;
       cell.generator = saved.generator;
@@ -786,6 +816,7 @@ export class Simulation {
                 ? "basin"
                 : "field";
         const buildable = terrain !== "void";
+        const landmark = terrainLandmark(terrain, hashNoise(column, row, this.seed + 97_043));
         this.cells.set(key, {
           ...coordinate,
           index,
@@ -794,8 +825,10 @@ export class Simulation {
           terrain,
           elevation,
           moisture,
+          landmark,
           energy: buildable ? clamp(moisture * 0.12 + (terrain === "basin" ? 0.06 : 0)) : 0,
-          hydration: terrainHydration(terrain, moisture),
+          cachedEnergy: 0,
+          hydration: terrainHydration(terrain, moisture, landmark),
           resonance: 0,
           generator: null,
           things: [],
@@ -924,16 +957,26 @@ export class Simulation {
       const generated = (cell.generator?.output ?? 0) * sourceOutput;
       const retention = cell.terrain === "basin" ? 0.94 : cell.terrain === "ridge" ? 0.85 : 0.9;
       const diffusion = cell.terrain === "ridge" ? 0.115 : 0.975 - retention;
-      this.nextEnergy[cell.index] = clamp(
+      let energy = clamp(
         cell.energy * retention + neighboringEnergy * diffusion + ambient + generated,
       );
-      const terrainTarget = terrainHydration(cell.terrain, cell.moisture);
+      if (cell.cachedEnergy > 0) {
+        const release = Math.min(
+          cell.cachedEnergy,
+          Math.max(0.00016, cell.cachedEnergy * 0.025),
+          1 - energy,
+        );
+        cell.cachedEnergy -= release;
+        energy += release;
+      }
+      this.nextEnergy[cell.index] = energy;
+      const terrainTarget = terrainHydration(cell.terrain, cell.moisture, cell.landmark);
       const seepage = (adjacentHydration - cell.hydration * adjacentCount) * 0.003;
       const hydration = cell.hydration + (terrainTarget - cell.hydration) * 0.018 + seepage;
       this.nextHydration[cell.index] = this.weather.exchangeWithGround(
         cell,
         hydration,
-        TERRAIN_EVAPORATION[cell.terrain],
+        TERRAIN_EVAPORATION[cell.terrain] * (cell.landmark === "outcrop" ? 0.65 : 1),
       );
     }
 
@@ -980,7 +1023,8 @@ export class Simulation {
       const demand = growthDemand(cell);
       const coverage = growthCoverage(energy, demand);
       const { temperature, sunlight } = this.weather.at(cell);
-      const heatStress = clamp((temperature - 45) / 11) * 0.3;
+      const heatStress =
+        clamp((temperature - 45) / 11) * (cell.landmark === "outcrop" ? 0.15 : 0.3);
       const shadeStress = (1 - clamp(sunlight / 0.2)) * 0.16;
       const weatherGrowth = 1 - heatStress - shadeStress;
       let waterUsed = 0;
@@ -1161,7 +1205,11 @@ export class Simulation {
     destination.energy -= eaten;
     const drinking = 0.026 * metabolism * (1 - dormancy * 0.4);
     destination.hydration = Math.max(0, destination.hydration - drinking);
-    cell.energy = clamp(cell.energy - cost + eaten * spread);
+    const returned = eaten * spread;
+    const droppedEnergy =
+      distance > 1 ? Math.min(returned, MAX_CACHE_ENERGY - cell.cachedEnergy) : 0;
+    cell.cachedEnergy += droppedEnergy;
+    cell.energy = clamp(cell.energy - cost + returned - droppedEnergy);
     cell.resonance = Math.max(cell.resonance, 0.55);
     cell.things.splice(cell.things.indexOf(thing), 1);
     destination.things.push(thing);
@@ -1171,6 +1219,7 @@ export class Simulation {
       mode: distance === 1 ? "walk" : "flight",
       distance,
       cost,
+      ...(droppedEnergy > 0 ? { droppedEnergy } : {}),
     };
     if (distance > 1) destination.resonance = Math.max(destination.resonance, 0.65);
   }
