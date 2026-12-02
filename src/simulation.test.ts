@@ -130,6 +130,31 @@ function maturityTiming(roll: number, traits: Partial<Genome>) {
 }
 
 describe("Simulation", () => {
+  it("emits one mark per successful action target, including while paused", () => {
+    const world = new Simulation(undefined, false, 91_117);
+    const [cell] = buildableCells(world, 1);
+    const targets = [cell!.key, "2,2", cell!.key];
+    const onEvent = vi.fn();
+    world.onEvent = onEvent;
+    world.setPaused(true);
+
+    expect(world.seedCells(targets)).toBe(1);
+    expect(world.pulseCells(targets)).toBe(1);
+    expect(world.clearCells(targets)).toBe(1);
+    expect(world.clearCells(targets)).toBe(0);
+    cell!.cachedEnergy = 0.03;
+    expect(world.releaseCaches(targets)).toBe(1);
+    expect(world.releaseCaches(targets)).toBe(0);
+    expect(onEvent.mock.calls).toEqual([
+      ["seed", cell],
+      ["pulse", cell],
+      ["clear", cell],
+      ["cache", cell],
+    ]);
+    expect(world.ticks).toBe(0);
+    expect(Simulation.restore(world.snapshot()).onEvent).toBeUndefined();
+  });
+
   it("finds the next ready cell and wraps while leaving selection and collection alone", () => {
     const world = new Simulation(undefined, false, 91_117);
     const [first, waiting, last] = buildableCells(world, 3);
@@ -906,10 +931,13 @@ describe("world items", () => {
     nest.surfaceWater = 0.15;
     const shade = { sunlight: 0, vapor: 1 };
     fixWeather(world, shade);
+    const onEvent = vi.fn();
+    world.onEvent = onEvent;
 
     world.advance(TICK_MS);
     expect(egg.remaining).toBe(1);
     expect(world.eggStatus(nest)).toBe("Waiting for pool to drain");
+    expect(onEvent).not.toHaveBeenCalled();
 
     nest.hydration = 0.365;
     nest.surfaceWater = 0.022;
@@ -925,6 +953,7 @@ describe("world items", () => {
     expect(nest.hydration).toBe(bare.hydration);
     expect(nest.things).toContain(offspring);
     expect(nest.items).toBeUndefined();
+    expect(onEvent.mock.calls).toEqual([["hatch", nest]]);
   });
 
   it("holds a hatch at the world population cap and resumes when space opens", () => {

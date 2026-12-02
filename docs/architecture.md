@@ -57,6 +57,10 @@ remains valid. Animated forms and motes draw separately from the terrain backing
 culling limits board work, and the overview uses its own cached layers. Camera movement changes
 the map projection. The page stays fullscreen without scrolling the board.
 
+The simulation emits events for completed actions and ecology changes. The renderer uses them
+for short-lived marks anchored to map coordinates. Event marks use the display clock, including
+while the world clock is paused. They have no effect on simulation time or saves.
+
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains
 rules using the simulation’s status and interaction methods. Cell Actions uses the simulation’s

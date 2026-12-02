@@ -844,6 +844,9 @@ function togglePause(): void {
 
 function startWorld(saved?: SavedGame): void {
   simulation = saved ? Simulation.restore(saved.simulation) : new Simulation();
+  renderer.clearEvents();
+  simulation.onEvent = (kind, cell, target) =>
+    renderer.showEvent(kind, cell, performance.now(), target);
   armSpecimen();
   hoveredKey = null;
   lastReadyIndex = undefined;
@@ -1485,6 +1488,10 @@ mapLayerSelect.addEventListener("change", () => {
   if (layer === "terrain" || layer === "hydration" || layer === "weather") setMapLayer(layer);
 });
 compactCameraQuery.addEventListener("change", () => setOverviewOpen(!compactCameraQuery.matches));
+reducedMotionQuery.addEventListener("change", () => {
+  boardDirty = true;
+  queueFrame();
+});
 overviewToggle.addEventListener("click", () => {
   const open = overviewPanel.hidden === true;
   if (open) inspector.open = false;
@@ -1544,7 +1551,15 @@ function drawWorld(
   time: number,
   animate = !reducedMotionQuery.matches && !simulation.paused,
 ): void {
-  renderer.draw(simulation, hoveredKey, time, animate, inspectedCell?.key, inspectedUnit?.entity);
+  renderer.draw(
+    simulation,
+    hoveredKey,
+    time,
+    animate,
+    inspectedCell?.key,
+    inspectedUnit?.entity,
+    reducedMotionQuery.matches,
+  );
   boardDirty = false;
   if (overviewDirty) updateOverview();
 }
@@ -1556,7 +1571,12 @@ function frame(time: number): void {
   const processedTicks = simulation.advance(elapsed);
   if (processedTicks > 0) syncInterface();
   const animate = !simulation.paused && !reducedMotionQuery.matches;
-  const redraw = animate || boardDirty || overviewDirty || renderer.needsZoomRedraw(time);
+  const redraw =
+    animate ||
+    boardDirty ||
+    overviewDirty ||
+    renderer.needsZoomRedraw(time) ||
+    renderer.effectsNeedRedraw(time, reducedMotionQuery.matches);
   if (redraw) drawWorld(time, animate);
   if (!simulation.paused) {
     if (redraw) framesSinceSample += 1;
@@ -1567,7 +1587,8 @@ function frame(time: number): void {
       fpsStart = time;
     }
   }
-  if (!simulation.paused || renderer.hasPendingZoomRedraw) queueFrame();
+  if (!simulation.paused || renderer.hasPendingZoomRedraw || renderer.hasPendingEffects)
+    queueFrame();
 }
 
 setupMenus({

@@ -277,6 +277,20 @@ export interface SimulationCell extends HexCoordinate {
   generator: Generator | null;
 }
 
+export type WorldEventKind =
+  | "seed"
+  | "clear"
+  | "collect"
+  | "cache"
+  | "pulse"
+  | "mature"
+  | "hatch"
+  | "pod"
+  | "fruit"
+  | "decay"
+  | "energy-flow"
+  | "water-flow";
+
 interface EnergyLink {
   readonly target: SimulationCell;
   readonly amount: number;
@@ -533,6 +547,7 @@ export class Simulation {
   readonly selectedKeys = new Set<string>();
   readonly motes: Mote[] = [];
   readonly specimens: Specimen[] = [];
+  onEvent?: (kind: WorldEventKind, cell: SimulationCell, target?: SimulationCell) => void;
   activity: string[];
   samples = 0;
   ticks = 0;
@@ -989,7 +1004,10 @@ export class Simulation {
       if (seeded >= available) break;
       const cell = this.cellAt(key);
       if (!specimen) {
-        if (this.addThing(cell, 1)) seeded += 1;
+        if (cell && this.addThing(cell, 1)) {
+          seeded += 1;
+          this.onEvent?.("seed", cell);
+        }
         continue;
       }
       if (!cell || !canSeedCell(cell)) continue;
@@ -1009,6 +1027,7 @@ export class Simulation {
         lastMove: undefined,
       });
       seeded += 1;
+      this.onEvent?.("seed", cell);
     }
     if (seeded > 0) {
       this.log(
@@ -1038,6 +1057,7 @@ export class Simulation {
       }
       this.selectedKeys.delete(key);
       cleared += 1;
+      this.onEvent?.("clear", cell);
     }
     if (cleared > 0) this.log(`Cleared ${cleared} ${cleared === 1 ? "cell" : "cells"}.`);
     return cleared;
@@ -1053,6 +1073,7 @@ export class Simulation {
       if (!form) continue;
       population += this.pickThing(cell, form, population < MAX_WORLD_THINGS);
       collected += 1;
+      this.onEvent?.("collect", cell);
     }
     return collected;
   }
@@ -1067,6 +1088,7 @@ export class Simulation {
       cell.cachedEnergy -= energy;
       cell.energy += energy;
       released += 1;
+      this.onEvent?.("cache", cell);
     }
     return released;
   }
@@ -1086,6 +1108,7 @@ export class Simulation {
         neighbor.resonance = Math.max(neighbor.resonance, 0.6);
       }
       if (cell.generator) this.addMote(cell, cell.generator.hue);
+      this.onEvent?.("pulse", cell);
     }
     if (pulsed > 0)
       this.log(`Pulsed ${pulsed} ${pulsed === 1 ? "cell" : "cells"}; adjacent cells echoed.`);
@@ -1396,6 +1419,7 @@ export class Simulation {
             cell.things.push(egg.offspring);
             cell.resonance = Math.max(cell.resonance, 0.52);
             delete items.egg;
+            this.onEvent?.("hatch", cell);
           }
         }
       }
@@ -1475,6 +1499,7 @@ export class Simulation {
     if (canOpen && this.addMote(cell, pod.hue, pod.dormancy)) {
       cell.energy = clamp(cell.energy + POD_ENERGY);
       returnGroundWater(cell, POD_WATER);
+      this.onEvent?.("pod", cell);
       return true;
     }
     if (
@@ -1591,6 +1616,7 @@ export class Simulation {
           thing.progressTicks = thing.growthTicks;
           thing.phase = "ready";
           this.beginMaturity(thing);
+          this.onEvent?.("mature", cell);
         }
       }
       cell.energy = clamp(energy - demand * coverage);
@@ -1632,6 +1658,7 @@ export class Simulation {
         );
         cell.things.splice(index, 1);
         totalThings -= 1;
+        this.onEvent?.("decay", cell);
         continue;
       }
       if (pulse) {
@@ -1656,10 +1683,12 @@ export class Simulation {
     }
     cell.energy = clamp(cell.energy + pulse);
     cell.resonance = 1;
+    this.onEvent?.("pulse", cell);
     if (!canSpread || this.random() >= thing.genome.spread) return 0;
     const target = this.spreadToNeighbor(cell, thing);
     if (!target) return 0;
     target.resonance = Math.max(target.resonance, 0.65);
+    this.onEvent?.("seed", target);
     this.log(
       `Generation ${thing.generation + 1} sprouted at ${target.column + 1}.${target.row + 1}.`,
     );
@@ -1683,6 +1712,7 @@ export class Simulation {
         if (uptake >= 0.01) {
           energySource.energy -= uptake;
           cell.energy += uptake;
+          this.onEvent?.("energy-flow", energySource, cell);
         }
         const localWater = cell.hydration + cell.surfaceWater;
         let waterSource = cell;
@@ -1700,6 +1730,7 @@ export class Simulation {
         );
         drawWater(waterSource, waterUptake);
         cell.hydration += waterUptake;
+        if (waterUptake >= 0.01) this.onEvent?.("water-flow", waterSource, cell);
         if (uptake >= 0.01 || waterUptake >= 0.01) cell.resonance = Math.max(cell.resonance, 0.45);
         this.growFruit(cell, thing);
         return;
@@ -1725,6 +1756,7 @@ export class Simulation {
       hydration,
       expiresAt: this.ticks + Math.round(70 + dormancyLevel(thing.genome.dormancy) * 45),
     };
+    this.onEvent?.("fruit", cell);
   }
 
   private layEgg(
@@ -1840,6 +1872,7 @@ export class Simulation {
       ...(droppedEnergy > 0 ? { droppedEnergy } : {}),
     };
     if (distance > 1) destination.resonance = Math.max(destination.resonance, 0.65);
+    if (droppedEnergy > 0) this.onEvent?.("cache", cell);
   }
 
   private feed(cell: SimulationCell, thing: Thing): number {
@@ -1855,6 +1888,7 @@ export class Simulation {
     );
     if (items && fruit) {
       delete items.fruit;
+      this.onEvent?.("fruit", cell);
     } else {
       cell.energy -= eaten;
     }
@@ -1922,6 +1956,9 @@ export class Simulation {
     thing.storedHydration = waterStored - waterReleased;
     if (released + waterReleased > 0) {
       target.resonance = Math.max(target.resonance, clamp((released + waterReleased) * 4));
+      if (target !== cell && released + waterReleased >= 0.02) {
+        this.onEvent?.(waterReleased > released ? "water-flow" : "energy-flow", cell, target);
+      }
     }
   }
 
@@ -1981,6 +2018,7 @@ export class Simulation {
         if (thing) {
           totalThings += 1;
           this.motes.splice(index, 1);
+          this.onEvent?.("seed", destination.cell);
           if (this.ticks % 8 === 0) {
             this.log(
               `A mote colonized ${destination.cell.column + 1}.${destination.cell.row + 1}.`,
@@ -2053,6 +2091,7 @@ export class Simulation {
     if (canSpread && shouldSpread) {
       const target = this.spreadToNeighbor(cell, parent);
       if (target) {
+        this.onEvent?.("seed", target);
         this.log(
           `Generation ${thing.generation + 1} echoed into ${target.column + 1}.${target.row + 1}.`,
         );

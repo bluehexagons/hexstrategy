@@ -13,6 +13,7 @@ import {
   type SimulationCell,
   type Terrain,
   type Thing,
+  type WorldEventKind,
 } from "./simulation";
 import { hexKey, type HexCoordinate } from "./hex";
 import { hashNoise } from "./noise";
@@ -89,6 +90,30 @@ const TERRAIN_COLORS: Readonly<
 };
 const SELECTION_COLOR = "#c1e68a";
 const INSPECTION_COLOR = "#91d8d0";
+const EVENT_DURATION_MS = 720;
+const MAX_EVENT_EFFECTS = 96;
+const EVENT_STYLES = {
+  seed: { color: "#b8df8c", shape: "rise" },
+  collect: { color: "#b4def4", shape: "rise" },
+  clear: { color: "#d5a899", shape: "sink" },
+  cache: { color: "#f4cc78", shape: "burst" },
+  pulse: { color: "#91e8de", shape: "wave" },
+  mature: { color: "#dde59c", shape: "burst" },
+  hatch: { color: "#e6bbea", shape: "rise" },
+  pod: { color: "#a6d6ed", shape: "burst" },
+  fruit: { color: "#edad7c", shape: "burst" },
+  decay: { color: "#b39778", shape: "sink" },
+  "energy-flow": { color: "#a1dce1", shape: "flow" },
+  "water-flow": { color: "#8ec4f4", shape: "flow" },
+} as const satisfies Record<WorldEventKind, { color: string; shape: string }>;
+
+interface EventEffect {
+  readonly kind: WorldEventKind;
+  readonly cell: HexCoordinate;
+  readonly target?: HexCoordinate;
+  readonly startedAt: number;
+}
+
 export const HYDRATION_COLORS = ["#4a3024", "#574638", "#435963", "#386e87", "#549ab0"] as const;
 export const WEATHER_SWATCHES = {
   "extreme-heat": { label: WEATHER_LABELS["extreme-heat"], color: "#935832" },
@@ -339,6 +364,7 @@ export class BoardRenderer {
   private weatherTick = -1;
   private terrainView: TerrainView | null = null;
   private scene: RenderScene | null = null;
+  private readonly eventEffects = new Map<string, EventEffect>();
   private overviewTerrain: HTMLCanvasElement | null = null;
   private overviewSeed = -1;
   private readonly overviewLayer = document.createElement("canvas");
@@ -497,6 +523,30 @@ export class BoardRenderer {
     return this.terrainView !== null && this.terrainView.hexSize !== this.hexSize;
   }
 
+  showEvent(kind: WorldEventKind, cell: HexCoordinate, time: number, target?: HexCoordinate): void {
+    if (!this.isVisible(this.center(cell)) && !(target && this.isVisible(this.center(target))))
+      return;
+    const key = `${kind}:${hexKey(cell)}${target ? `>${hexKey(target)}` : ""}`;
+    this.eventEffects.delete(key);
+    if (this.eventEffects.size >= MAX_EVENT_EFFECTS) {
+      this.eventEffects.delete(this.eventEffects.keys().next().value!);
+    }
+    this.eventEffects.set(key, { kind, cell, target, startedAt: time });
+  }
+
+  clearEvents(): void {
+    this.eventEffects.clear();
+  }
+
+  get hasPendingEffects(): boolean {
+    return this.eventEffects.size > 0;
+  }
+
+  effectsNeedRedraw(time: number, reducedMotion: boolean): boolean {
+    const oldest = this.eventEffects.values().next().value;
+    return Boolean(oldest && (!reducedMotion || time >= oldest.startedAt + EVENT_DURATION_MS));
+  }
+
   draw(
     simulation: Simulation,
     hoveredKey: string | null,
@@ -504,6 +554,7 @@ export class BoardRenderer {
     animate = true,
     inspectedKey?: string,
     inspectedUnit?: Thing | Mote,
+    reducedMotion = false,
   ): void {
     const context = this.context;
     context.clearRect(0, 0, this.width, this.height);
@@ -567,6 +618,7 @@ export class BoardRenderer {
     }
     this.drawMotes(simulation, animate ? tickFraction : 1, inspectedUnit);
     if (scene.objectPaths.size > 0) this.drawObjectMarkers(scene, scale);
+    this.drawEventEffects(time, reducedMotion);
   }
 
   drawOverview(overview: HTMLCanvasElement, simulation: Simulation): void {
@@ -1063,6 +1115,57 @@ export class BoardRenderer {
       context.lineWidth = Math.min(1.5, Math.max(0.85, this.hexSize * 0.035));
       context.stroke();
     }
+  }
+
+  private drawEventEffects(time: number, reducedMotion: boolean): void {
+    if (!this.hasPendingEffects) return;
+    const context = this.context;
+    const size = Math.max(7, this.hexSize);
+    context.save();
+    context.lineCap = "round";
+    context.lineWidth = Math.min(2, Math.max(1.15, size * 0.07));
+    for (const [key, { kind, cell, target, startedAt }] of this.eventEffects) {
+      const elapsed = Math.max(0, (time - startedAt) / EVENT_DURATION_MS);
+      if (elapsed >= 1) {
+        this.eventEffects.delete(key);
+        continue;
+      }
+      const position = this.center(cell);
+      const to = target && this.center(target);
+      if (!this.isVisible(position) && !(to && this.isVisible(to))) continue;
+      const progress = reducedMotion ? 0.4 : 1 - (1 - elapsed) ** 2;
+      const { color, shape } = EVENT_STYLES[kind];
+      context.globalAlpha = reducedMotion ? 0.72 : 0.92 * (1 - elapsed);
+      context.strokeStyle = color;
+      if (shape === "flow" && to) {
+        const dx = to.x - position.x;
+        const dy = to.y - position.y;
+        const head = 0.22 + progress * 0.56;
+        const tail = reducedMotion ? 0.22 : head - 0.18;
+        context.beginPath();
+        context.moveTo(position.x + dx * tail, position.y + dy * tail);
+        context.lineTo(position.x + dx * head, position.y + dy * head);
+        context.stroke();
+      } else if (shape === "wave") {
+        this.hexPath(context, position, size * (0.45 + progress * 0.9));
+        context.stroke();
+      } else {
+        const { x, y } = position;
+        const lift = shape === "rise" ? -progress * 0.64 : shape === "sink" ? progress * 0.44 : 0;
+        const spread = size * (shape === "sink" ? 0.48 - progress * 0.26 : 0.22 + progress * 0.57);
+        const length = size * (0.18 - progress * 0.07);
+        context.beginPath();
+        for (let index = 0; index < HEX_CORNERS.length; index += 2) {
+          const direction = HEX_CORNERS[index]!;
+          const sx = x + direction.x * spread;
+          const sy = y + direction.y * spread + size * lift;
+          context.moveTo(sx, sy);
+          context.lineTo(sx + direction.x * length, sy + direction.y * length);
+        }
+        context.stroke();
+      }
+    }
+    context.restore();
   }
 
   private drawCellFocus(center: Point, kind: "selected" | "inspected" | "hovered"): void {
