@@ -49,6 +49,12 @@ A result opens the inspector in **Viewing only** mode. Use **Next match** to kee
 **Find mature** jumps to a hex with a mature form. When using a keyboard, press Enter again to
 select it and make **Collect** available.
 
+To inspect a moving unit, choose **Roaming specimen** or **Mote** in the overview finder and
+press **Find**. You can also select a hex, open its inspector, and choose a unit under
+**Inspect a unit**. The details and board marker follow the same unit as it moves. Use
+**Locate** to center the camera on its current hex, or **Next match** to view another unit
+of the same kind. **Select hex** makes the unit’s current hex available for Cell Actions.
+
 ## Habitats and forms
 
 - **Basins** retain energy and water. **Ridges** dry faster and retain less energy. **Fields** sit

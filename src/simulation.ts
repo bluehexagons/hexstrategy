@@ -790,6 +790,30 @@ export class Simulation {
     return this.nextMatchingCell(afterIndex, (cell) => Boolean(collectibleForm(cell)));
   }
 
+  locateForm(form: Thing, previous: SimulationCell): SimulationCell | undefined {
+    if (this.cells.get(previous.key) === previous && previous.things.includes(form))
+      return previous;
+    for (const cell of this.cells.values()) {
+      if (cell.things.includes(form)) return cell;
+    }
+    return undefined;
+  }
+
+  nextRoamingForm(
+    origin: SimulationCell,
+    after?: Thing,
+  ): { cell: SimulationCell; form: Thing } | undefined {
+    const isRoaming = (form: Thing): boolean => formBehavior(form.genome) === "roaming";
+    const start = after ? origin.things.indexOf(after) : -1;
+    const local = origin.things.find((form, index) => index > start && isRoaming(form));
+    if (local) return { cell: origin, form: local };
+    const cell = this.nextMatchingCell(origin.index, (candidate) =>
+      candidate.things.some(isRoaming),
+    );
+    const form = cell?.things.find(isRoaming);
+    return cell && form ? { cell, form } : undefined;
+  }
+
   nextObjectCell(afterIndex: number, kind?: WorldObjectKind): SimulationCell | undefined {
     return this.nextMatchingCell(afterIndex, (cell) => {
       switch (kind) {

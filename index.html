@@ -91,13 +91,20 @@
             id="selection-content"
             class="selection-content"
             role="region"
-            aria-label="Cell details"
+            aria-label="Inspector details"
             tabindex="0"
-          ></div>
+          >
+            <div id="cell-units" class="cell-units" hidden>
+              <h2>Inspect a unit</h2>
+              <ul id="cell-unit-list"></ul>
+            </div>
+            <div id="selection-details"></div>
+          </div>
           <div class="selection-actions">
             <button class="hud-button" id="next-object-button" type="button" hidden>
               Next match
             </button>
+            <button class="hud-button" id="locate-unit-button" type="button" hidden>Locate</button>
             <button class="hud-button" id="select-inspected-button" type="button" hidden>
               Select hex
             </button>
@@ -400,8 +407,12 @@
               <dd>
                 Roaming forms spend energy to walk. Some inherit enough lift to fly several hexes in
                 one move, even across voids. Flights cost more than walking, and heavy rain at
-                takeoff or landing grounds them. Check a form in the inspector to see its range and
-                last trip.
+                takeoff or landing grounds them.
+              </dd>
+              <dd>
+                Choose <strong>Roaming specimen</strong> or <strong>Mote</strong> in the overview
+                finder, or open the inspector for a hex that contains one. Check the unit’s details
+                as it moves and use <strong>Locate</strong> to center the camera on its current hex.
               </dd>
             </div>
             <div>

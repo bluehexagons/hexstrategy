@@ -1912,6 +1912,23 @@ describe("evolving ecology", () => {
     expect(form.lastMove).toBeUndefined();
   });
 
+  it("finds individual roamers in the same hex and tracks a flyer after departure", () => {
+    const { world, start, landing, form } = movementWorld(1);
+    const peer: Thing = { ...form, id: "peer", phase: "waiting", waitedTicks: 0 };
+    start.things.push(peer);
+    expect(world.nextRoamingForm(start)).toEqual({ cell: start, form });
+    expect(world.nextRoamingForm(start, form)).toEqual({ cell: start, form: peer });
+    expect(world.nextRoamingForm(start, peer)).toEqual({ cell: start, form });
+
+    world.advance(TICK_MS);
+    expect(world.locateForm(form, start)).toBe(landing);
+    expect(world.nextRoamingForm(start, peer)).toEqual({ cell: landing, form });
+    expect(world.nextRoamingForm(landing, form)).toEqual({ cell: start, form: peer });
+
+    world.clearCells([landing.key]);
+    expect(world.locateForm(form, landing)).toBeUndefined();
+  });
+
   it.each(["takeoff", "landing"] as const)("grounds a flyer in heavy rain at %s", (storm) => {
     const { world, start, landing, step, form } = movementWorld(1);
     vi.spyOn(world.weather, "advance").mockImplementation(() => undefined);

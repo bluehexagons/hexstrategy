@@ -1,4 +1,4 @@
-import { hexKey, type HexCoordinate } from "./hex";
+import { hexDistance, hexKey, type HexCoordinate } from "./hex";
 import {
   BoardRenderer,
   HYDRATION_COLORS,
@@ -11,6 +11,7 @@ import {
   canSeedCell,
   collectibleForm,
   flightRange,
+  formBehavior,
   formBehaviorLabel,
   LANDMARK_NAMES,
   MAX_SURFACE_WATER,
@@ -22,6 +23,7 @@ import {
   TICK_MS,
   VISIBLE_SURFACE_WATER,
   WORLD_OBJECT_NAMES,
+  type Mote,
   type SelectionMode,
   type SimulationCell,
   type Thing,
@@ -66,6 +68,10 @@ interface PinchGesture {
   readonly distance: number;
 }
 
+type MovingUnit =
+  | { readonly kind: "roamer"; readonly entity: Thing }
+  | { readonly kind: "mote"; readonly entity: Mote };
+
 const game = element("game", HTMLElement);
 const inspector = element("inspector", HTMLDetailsElement);
 const inspectorSummary = inspector.querySelector("summary")!;
@@ -96,7 +102,11 @@ const clockLabel = element("clock-label", HTMLSpanElement);
 const zoomValue = element("zoom-value", HTMLSpanElement);
 const selectionStatus = element("selection-status", HTMLSpanElement);
 const selectionContent = element("selection-content", HTMLDivElement);
+const selectionDetails = element("selection-details", HTMLDivElement);
+const cellUnits = element("cell-units", HTMLDivElement);
+const cellUnitList = element("cell-unit-list", HTMLUListElement);
 const nextObjectButton = element("next-object-button", HTMLButtonElement);
+const locateUnitButton = element("locate-unit-button", HTMLButtonElement);
 const selectInspectedButton = element("select-inspected-button", HTMLButtonElement);
 const deselectButton = element("deselect-button", HTMLButtonElement);
 const cellHint = element("cell-hint", HTMLDivElement);
@@ -156,6 +166,8 @@ let overviewDirty = true;
 let lastReadyIndex: number | undefined;
 let lastFindCell: SimulationCell | undefined;
 let inspectedCell: SimulationCell | undefined;
+let inspectedUnit: MovingUnit | undefined;
+let listedUnits: MovingUnit[] = [];
 let lastSelectionMarkup = "";
 const renderer = new BoardRenderer(canvas);
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -181,6 +193,15 @@ function selectedCells(): SimulationCell[] {
   return [...simulation.selectedKeys]
     .map((key) => simulation.cellAt(key))
     .filter((cell): cell is SimulationCell => Boolean(cell));
+}
+
+function inspectorCell(): SimulationCell | undefined {
+  return (
+    inspectedCell ??
+    (simulation.selectedKeys.size === 1
+      ? simulation.cellAt(simulation.selectedKeys.values().next().value!)
+      : undefined)
+  );
 }
 
 function actionKeys(): string[] {
@@ -442,10 +463,86 @@ function selectionMarkup(): string {
   `;
 }
 
+function unitTitle({ kind, entity }: MovingUnit): string {
+  const serial = Number(entity.id.split("-").at(-1));
+  const name = kind === "roamer" ? "Roamer" : "Mote";
+  return serial > 0 ? `${name} #${serial}` : name;
+}
+
+function unitMarkup(target: MovingUnit, cell: SimulationCell): string {
+  const location = `Hex ${cell.column + 1}.${cell.row + 1}`;
+  const heading = `<div class="selection-profile"><h2>${unitTitle(target)}</h2><span>${location}</span></div>`;
+  if (target.kind === "roamer") {
+    const { entity: form } = target;
+    const { growthRate, metabolism, spread } = form.genome;
+    return `${heading}
+      <ul class="selection-forms" aria-label="Specimen details">${formMarkup(form)}</ul>
+      <dl class="selection-stats">
+        <div><dt>Growth rate</dt><dd>${growthRate.toFixed(2)}</dd></div>
+        <div><dt>Metabolism</dt><dd>${metabolism.toFixed(2)}</dd></div>
+        <div><dt>Spread</dt><dd>${Math.round(spread * 100)}%</dd></div>
+      </dl>`;
+  }
+  const { hue, age, lifespan, payload, moveEvery, carriedDormancy } = target.entity;
+  return `${heading}
+    <dl class="selection-stats mote-stats">
+      <div><dt>Time left</dt><dd>${secondsForTicks(lifespan - age)}s</dd></div>
+      <div><dt>Hue</dt><dd>${Math.round(hue)}°</dd></div>
+      <div><dt>Energy strength</dt><dd>${payload.toFixed(2)}</dd></div>
+      <div><dt>Hop interval</dt><dd>${(moveEvery * TICK_MS) / 1000}s</dd></div>
+    </dl>
+    <p>${carriedDormancy === undefined ? "Can pick up dormancy from a form it visits." : `Carries dormancy ${carriedDormancy.toFixed(2)}.`}</p>`;
+}
+
+function renderCellUnits(cell?: SimulationCell): void {
+  const units: MovingUnit[] = [];
+  if (cell) {
+    for (const form of cell.things) {
+      if (formBehavior(form.genome) === "roaming") units.push({ kind: "roamer", entity: form });
+    }
+    for (const mote of simulation.motes) {
+      if (mote.key === cell.key) units.push({ kind: "mote", entity: mote });
+    }
+  }
+  if (
+    units.length === listedUnits.length &&
+    units.every(({ entity }, index) => entity === listedUnits[index]?.entity)
+  )
+    return;
+  const focusIndex = Array.from(cellUnitList.children).findIndex((item) =>
+    item.contains(document.activeElement),
+  );
+  const focusedUnit = listedUnits[focusIndex]?.entity;
+  const buttons = units.map((unit) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.className = "hud-button";
+    button.type = "button";
+    button.textContent = unitTitle(unit);
+    button.setAttribute("aria-label", `Inspect ${button.textContent}`);
+    button.addEventListener("click", () => {
+      const current = inspectorCell();
+      if (current) openInspection(current, unit);
+    });
+    item.append(button);
+    return item;
+  });
+  listedUnits = units;
+  cellUnitList.replaceChildren(...buttons);
+  cellUnits.hidden = units.length === 0;
+  if (focusedUnit) {
+    const index = units.findIndex(({ entity }) => entity === focusedUnit);
+    const focusTarget = buttons[index]?.querySelector("button") ?? selectionContent;
+    focusTarget.focus({ preventScroll: true });
+  }
+}
+
 function renderSelection(): void {
-  const markup = selectionMarkup();
+  const cell = inspectorCell();
+  renderCellUnits(inspectedUnit ? undefined : cell);
+  const markup = inspectedUnit && cell ? unitMarkup(inspectedUnit, cell) : selectionMarkup();
   if (markup === lastSelectionMarkup) return;
-  selectionContent.innerHTML = markup;
+  selectionDetails.innerHTML = markup;
   lastSelectionMarkup = markup;
 }
 
@@ -528,24 +625,40 @@ function syncCellActions(population?: number): void {
 }
 
 function syncSelection(population?: number): void {
+  if (inspectedUnit && inspectedCell) {
+    const { kind, entity } = inspectedUnit;
+    inspectedCell =
+      kind === "roamer"
+        ? simulation.locateForm(entity, inspectedCell)
+        : simulation.motes.includes(entity)
+          ? simulation.cellAt(entity.key)
+          : undefined;
+    if (!inspectedCell) {
+      showToast(`${unitTitle(inspectedUnit)} left the world.`);
+      mapAnnouncer.textContent = statusToast.textContent;
+      inspectedUnit = undefined;
+      hoveredKey = keyboardMode ? cursorStartingKey() : null;
+    }
+  }
   const count = simulation.selectedKeys.size;
-  const cell =
-    inspectedCell ??
-    (count === 1 ? simulation.cellAt(simulation.selectedKeys.values().next().value!) : undefined);
-  const label = cell
-    ? `${inspectedCell ? "Viewing" : "Cell"} ${cell.column + 1}.${cell.row + 1}`
-    : count === 0
-      ? "No selection"
-      : `${plural(count, "cell")} selected`;
+  const cell = inspectorCell();
+  const label = inspectedUnit
+    ? `Viewing ${unitTitle(inspectedUnit)}`
+    : cell
+      ? `${inspectedCell ? "Viewing" : "Cell"} ${cell.column + 1}.${cell.row + 1}`
+      : count === 0
+        ? "No selection"
+        : `${plural(count, "cell")} selected`;
   if (selectionStatus.textContent !== label) selectionStatus.textContent = label;
   selectionStatus.classList.toggle("armed", !inspectedCell && count > 0);
   selectionStatus.classList.toggle("viewing", Boolean(inspectedCell));
   const active = document.activeElement;
   if (
-    !inspectedCell &&
-    (active === nextObjectButton ||
-      active === selectInspectedButton ||
-      (count === 0 && active === deselectButton))
+    (!inspectedCell &&
+      (active === nextObjectButton ||
+        active === selectInspectedButton ||
+        (count === 0 && active === deselectButton))) ||
+    (!inspectedUnit && active === locateUnitButton)
   ) {
     inspectorSummary.focus({ preventScroll: true });
   }
@@ -553,6 +666,7 @@ function syncSelection(population?: number): void {
   if (deselectButton.textContent !== dismissLabel) deselectButton.textContent = dismissLabel;
   deselectButton.hidden = !inspectedCell && count === 0;
   nextObjectButton.hidden = !inspectedCell;
+  locateUnitButton.hidden = !inspectedUnit;
   selectInspectedButton.hidden = !inspectedCell;
   if (inspector.open) renderSelection();
   syncCellActions(population);
@@ -599,26 +713,29 @@ function showToast(message: string): void {
 
 function selectCell(cell: SimulationCell, mode: SelectionMode): void {
   inspectedCell = undefined;
+  inspectedUnit = undefined;
   simulation.selectCell(cell.key, mode);
   syncSelection();
 }
 
 function deselectCells(): void {
   inspectedCell = undefined;
+  inspectedUnit = undefined;
   simulation.clearSelection();
   syncSelection();
 }
 
-function stopViewingObject(): void {
+function stopViewing(): void {
   if (!inspectedCell) return;
   inspectedCell = undefined;
+  inspectedUnit = undefined;
   hoveredKey = null;
   syncSelection();
 }
 
 function moveKeyboardCursor(key: keyof typeof arrowDirections, pan: boolean): void {
   const startingKey = inspectedCell?.key;
-  stopViewingObject();
+  stopViewing();
   const [horizontal, vertical] = arrowDirections[key];
   keyboardMode = true;
   if (pan) {
@@ -732,6 +849,7 @@ function startWorld(saved?: SavedGame): void {
   lastReadyIndex = undefined;
   lastFindCell = undefined;
   inspectedCell = undefined;
+  inspectedUnit = undefined;
   objectTypeSelect.value = "";
   keyboardMode = false;
   multiSelectMode = false;
@@ -1166,7 +1284,7 @@ document.addEventListener("visibilitychange", () => {
 });
 inspector.addEventListener("toggle", () => {
   if (!inspector.open) {
-    stopViewingObject();
+    stopViewing();
     return;
   }
   if (compactCameraQuery.matches) setOverviewOpen(false);
@@ -1187,7 +1305,7 @@ for (const { button, run } of cellActions) {
   button.addEventListener("click", () => run(actionKeys()));
 }
 deselectButton.addEventListener("click", () => {
-  if (inspectedCell) stopViewingObject();
+  if (inspectedCell) stopViewing();
   else deselectCells();
 });
 selectInspectedButton.addEventListener("click", () => {
@@ -1208,7 +1326,7 @@ function zoomFromCenter(factor: number): void {
 zoomOutButton.addEventListener("click", () => zoomFromCenter(0.82));
 zoomInButton.addEventListener("click", () => zoomFromCenter(1.22));
 function resetCamera(): void {
-  stopViewingObject();
+  stopViewing();
   renderer.resetCamera();
   hoveredKey = keyboardMode ? cursorStartingKey() : null;
   queueCameraRedraw();
@@ -1227,7 +1345,7 @@ function centerOnCell(coordinate: HexCoordinate): void {
 findReadyButton.addEventListener("click", (event) => {
   const cell = simulation.nextReadyCell(lastReadyIndex ?? renderer.cellAtCenter(simulation).index);
   if (!cell) return;
-  stopViewingObject();
+  stopViewing();
   lastReadyIndex = cell.index;
   if (compactCameraQuery.matches) inspector.open = false;
   if (event.detail === 0) {
@@ -1256,13 +1374,63 @@ weatherGroup.label = "Weather";
 for (const [kind, name] of Object.entries(WEATHER_FIND_OPTIONS)) {
   weatherGroup.append(new Option(name, kind));
 }
-objectTypeSelect.append(objectsGroup, weatherGroup);
+const unitsGroup = document.createElement("optgroup");
+unitsGroup.label = "Moving units";
+unitsGroup.append(new Option("Roaming specimen", "roamer"), new Option("Mote", "mote"));
+objectTypeSelect.append(unitsGroup, objectsGroup, weatherGroup);
 objectTypeSelect.addEventListener("change", () => {
   lastFindCell = undefined;
 });
 
-function findNextMatch(): void {
-  const value = objectTypeSelect.value;
+function openInspection(cell: SimulationCell, unit?: MovingUnit): void {
+  inspectedCell = cell;
+  inspectedUnit = unit;
+  centerOnCell(cell);
+  inspector.open = true;
+  syncSelection();
+  if (!inspectedCell) return;
+  selectionContent.scrollTop = 0;
+  if (compactCameraQuery.matches) setOverviewOpen(false);
+  nextObjectButton.focus({ preventScroll: true });
+  mapAnnouncer.textContent = `Viewing ${unit ? `${unitTitle(unit)} at ` : ""}cell ${cell.column + 1}.${cell.row + 1}.`;
+}
+
+function findNextUnit(kind: MovingUnit["kind"]): void {
+  const origin = inspectedCell ?? renderer.cellAtCenter(simulation);
+  if (kind === "roamer") {
+    const previous = inspectedUnit?.kind === "roamer" ? inspectedUnit.entity : undefined;
+    const match = simulation.nextRoamingForm(origin, previous);
+    if (match) openInspection(match.cell, { kind, entity: match.form });
+    else showToast("No roaming specimens right now.");
+    return;
+  }
+  const previous =
+    inspectedUnit?.kind === "mote" ? simulation.motes.indexOf(inspectedUnit.entity) : -1;
+  if (previous >= 0) {
+    const mote = simulation.motes[(previous + 1) % simulation.motes.length]!;
+    const cell = simulation.cellAt(mote.key);
+    if (cell) openInspection(cell, { kind, entity: mote });
+    return;
+  }
+  let closest: { cell: SimulationCell; mote: Mote } | undefined;
+  let distance = Infinity;
+  for (const mote of simulation.motes) {
+    const cell = simulation.cellAt(mote.key);
+    if (!cell) continue;
+    const candidate = hexDistance(origin, cell);
+    if (candidate >= distance) continue;
+    closest = { cell, mote };
+    distance = candidate;
+  }
+  if (closest) openInspection(closest.cell, { kind, entity: closest.mote });
+  else showToast("No motes right now.");
+}
+
+function findNextMatch(value: string): void {
+  if (value === "roamer" || value === "mote") {
+    findNextUnit(value);
+    return;
+  }
   const origin = lastFindCell ?? renderer.cellAtCenter(simulation);
   const weather = isWeatherFindCondition(value) ? value : undefined;
   const cell = weather
@@ -1277,21 +1445,20 @@ function findNextMatch(): void {
     return;
   }
   lastFindCell = cell;
-  inspectedCell = cell;
-  centerOnCell(cell);
-  inspector.open = true;
-  syncSelection();
-  selectionContent.scrollTop = 0;
-  if (compactCameraQuery.matches) setOverviewOpen(false);
-  nextObjectButton.focus({ preventScroll: true });
-  const location = `cell ${cell.column + 1}.${cell.row + 1}`;
-  mapAnnouncer.textContent = weather
-    ? `${weatherLabel(simulation.weather.at(cell))} at ${location}.`
-    : `Viewing ${location}.`;
+  openInspection(cell);
+  if (weather)
+    mapAnnouncer.textContent = `${weatherLabel(simulation.weather.at(cell))} at cell ${cell.column + 1}.${cell.row + 1}.`;
 }
 
-findObjectButton.addEventListener("click", findNextMatch);
-nextObjectButton.addEventListener("click", findNextMatch);
+findObjectButton.addEventListener("click", () => findNextMatch(objectTypeSelect.value));
+nextObjectButton.addEventListener("click", () =>
+  findNextMatch(inspectedUnit?.kind ?? objectTypeSelect.value),
+);
+locateUnitButton.addEventListener("click", () => {
+  if (!inspectedCell || !inspectedUnit) return;
+  centerOnCell(inspectedCell);
+  showToast(`${unitTitle(inspectedUnit)} at ${inspectedCell.column + 1}.${inspectedCell.row + 1}.`);
+});
 
 cameraResetButton.addEventListener("click", resetCamera);
 selectionModeButton.addEventListener("click", () => {
@@ -1342,7 +1509,7 @@ overviewCanvas.addEventListener("pointerdown", (event) => {
       Math.floor(((event.clientY - bounds.top) / bounds.height) * simulation.rows),
     ),
   );
-  stopViewingObject();
+  stopViewing();
   centerOnCell({ column, row });
   if (compactCameraQuery.matches) setOverviewOpen(false);
   showToast(`Camera at ${column + 1}.${row + 1}.`);
@@ -1377,7 +1544,7 @@ function drawWorld(
   time: number,
   animate = !reducedMotionQuery.matches && !simulation.paused,
 ): void {
-  renderer.draw(simulation, hoveredKey, time, animate, inspectedCell?.key);
+  renderer.draw(simulation, hoveredKey, time, animate, inspectedCell?.key, inspectedUnit?.entity);
   boardDirty = false;
   if (overviewDirty) updateOverview();
 }
@@ -1420,7 +1587,7 @@ setupMenus({
   },
   lineageHabitats: (number) => simulation.lineageHabitats(number),
   locate: (coordinate) => {
-    stopViewingObject();
+    stopViewing();
     centerOnCell(coordinate);
     showToast(`Lineage at ${coordinate.column + 1}.${coordinate.row + 1}.`);
   },

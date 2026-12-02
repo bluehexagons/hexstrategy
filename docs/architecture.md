@@ -63,6 +63,9 @@ rules using the simulation’s status and interaction methods. Cell Actions uses
 eligibility rules to count targets across the selection. Use the same eligibility rule for an
 action and its board marker when the action calls for one.
 
+Unit inspection follows a live form or mote between hexes. The view belongs to the client session
+and leaves the simulation selection in place. **Select hex** targets the unit’s current location.
+
 ## Persistence
 
 A save holds a detached `SimulationSnapshot` and the camera position. Restore regenerates terrain

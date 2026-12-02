@@ -978,6 +978,7 @@ button.primary:not(:disabled) {
 
 .selection-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   max-height: max(86px, calc(100dvh - var(--edge-top) - var(--controls-bottom) - 135px));
   border-top: 1px solid var(--line);
@@ -1030,6 +1031,32 @@ button.primary:not(:disabled) {
 .selection-profile h2 {
   margin: 2px 0 0;
   font-size: 15px;
+}
+
+.cell-units {
+  margin-bottom: 10px;
+}
+
+.cell-units h2 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cell-units ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cell-units .hud-button {
+  width: 100%;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .selection-content p {
@@ -1140,6 +1167,11 @@ button.primary:not(:disabled) {
   grid-template-columns: repeat(4, 1fr);
   gap: 3px;
   margin: 9px 0 0;
+}
+
+.mote-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .selection-stats dd {

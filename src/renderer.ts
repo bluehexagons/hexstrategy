@@ -12,6 +12,7 @@ import {
   type Simulation,
   type SimulationCell,
   type Terrain,
+  type Thing,
 } from "./simulation";
 import { hexKey, type HexCoordinate } from "./hex";
 import { hashNoise } from "./noise";
@@ -502,6 +503,7 @@ export class BoardRenderer {
     time: number,
     animate = true,
     inspectedKey?: string,
+    inspectedUnit?: Thing | Mote,
   ): void {
     const context = this.context;
     context.clearRect(0, 0, this.width, this.height);
@@ -533,7 +535,9 @@ export class BoardRenderer {
     }
     const focusKey = inspectedKey ?? hoveredKey;
     const focused =
-      focusKey && !simulation.selectedKeys.has(focusKey) && simulation.cellAt(focusKey);
+      focusKey &&
+      (inspectedKey || !simulation.selectedKeys.has(focusKey)) &&
+      simulation.cellAt(focusKey);
     if (focused) {
       const center = this.center(focused);
       if (this.isVisible(center))
@@ -552,10 +556,16 @@ export class BoardRenderer {
         this.drawGenerator(cell.generator, center, tickFraction, sourceRate, pulse);
       for (const imprint of cell.imprints) this.drawImprint(imprint, center);
       if (cell.things.length > 0) {
-        this.drawThings(cell, center, tickFraction, animate ? simulation.ticks : undefined);
+        this.drawThings(
+          cell,
+          center,
+          tickFraction,
+          animate ? simulation.ticks : undefined,
+          inspectedUnit,
+        );
       }
     }
-    this.drawMotes(simulation);
+    this.drawMotes(simulation, animate ? tickFraction : 1, inspectedUnit);
     if (scene.objectPaths.size > 0) this.drawObjectMarkers(scene, scale);
   }
 
@@ -1144,6 +1154,7 @@ export class BoardRenderer {
     center: Point,
     tickFraction: number,
     animatedTick: number | undefined,
+    inspectedUnit?: Thing | Mote,
   ): void {
     const context = this.context;
     const thingCount = cell.things.length;
@@ -1181,6 +1192,7 @@ export class BoardRenderer {
         }
       }
       const size = this.hexSize * 1.08 * thingScale(thing, progress) * layout.scale;
+      if (thing === inspectedUnit) this.drawUnitFocus(position, Math.max(5, size * 0.65));
       paintSpecimen(context, thing, position, size, rotation, thing.phase);
     }
 
@@ -1205,8 +1217,18 @@ export class BoardRenderer {
     }
   }
 
-  private drawMotes(simulation: Simulation): void {
-    const fraction = simulation.tickFraction;
+  private drawUnitFocus(point: Point, radius: number): void {
+    const context = this.context;
+    context.save();
+    context.beginPath();
+    context.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    context.strokeStyle = INSPECTION_COLOR;
+    context.lineWidth = 1.5;
+    context.stroke();
+    context.restore();
+  }
+
+  private drawMotes(simulation: Simulation, fraction: number, inspectedUnit?: Thing | Mote): void {
     const eased = 1 - (1 - fraction) ** 3;
     for (const mote of simulation.motes) {
       const current = simulation.cellAt(mote.key);
@@ -1219,6 +1241,7 @@ export class BoardRenderer {
         y: from.y + (to.y - from.y) * eased,
       };
       if (!this.isVisible(point)) continue;
+      if (mote === inspectedUnit) this.drawUnitFocus(point, Math.max(5, this.hexSize * 0.25));
       this.drawMote(mote, point);
     }
   }
