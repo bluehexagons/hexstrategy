@@ -1102,6 +1102,8 @@ describe("world items", () => {
       upstream.items = { pod: { ...pod, hue: 170 } };
       slope.items = { pod: { ...pod, hue: 180 } };
       tributary.items = { pod: { ...pod, hue: 190 } };
+      const onEvent = vi.fn();
+      world.onEvent = onEvent;
 
       world.advance(TICK_MS);
 
@@ -1109,6 +1111,7 @@ describe("world items", () => {
       expect(tributary.items.pod?.hue).toBe(190);
       expect(slope.items).toBeUndefined();
       expect(basin.items?.pod?.hue).toBe(180);
+      expect(onEvent.mock.calls).toEqual([["pod-drift", slope, basin]]);
 
       world.advance(TICK_MS);
 
@@ -1116,6 +1119,10 @@ describe("world items", () => {
       expect(tributary.items).toBeUndefined();
       expect(slope.items.pod?.hue).toBe(190);
       expect(basin.items?.pod?.hue).toBe(180);
+      expect(onEvent.mock.calls).toEqual([
+        ["pod-drift", slope, basin],
+        ["pod-drift", tributary, slope],
+      ]);
     },
   );
 
@@ -1214,6 +1221,8 @@ describe("world items", () => {
     )!;
     basin.hydration = 0.6001;
     basin.energy = 0.5;
+    const onEvent = vi.fn();
+    world.onEvent = onEvent;
     fixWeather(world, { temperature: 56, sunlight: 1, vapor: 0 });
     world.advance(TICK_MS);
     expect(basin.items!.saltCrust).toBeGreaterThan(0);
@@ -1236,6 +1245,10 @@ describe("world items", () => {
     basin.surfaceWater = 0.05;
     world.advance(TICK_MS);
     expect(basin.items?.saltCrust).toBeUndefined();
+    const environmentalEvents = onEvent.mock.calls
+      .filter(([kind, cell]) => cell === basin && kind !== "seed")
+      .map(([kind]) => kind);
+    expect(environmentalEvents).toEqual(["salt-form", "pool-deep", "salt-wash", "salt-wash"]);
   });
 
   it("reduces the growth penalty as a salt crust thins", () => {
@@ -1913,6 +1926,9 @@ describe("evolving ecology", () => {
     const flyer = movementWorld(1);
     const walker = movementWorld(0.35);
     const shortRange = movementWorld(0.5);
+    const onEvent = vi.fn();
+    flyer.world.onEvent = onEvent;
+    walker.world.onEvent = onEvent;
     for (const { world } of [flyer, walker, shortRange]) world.advance(TICK_MS);
 
     expect(flightRange(flyer.form.genome)).toBe(6);
@@ -1931,6 +1947,10 @@ describe("evolving ecology", () => {
     expect(flyer.start.cachedEnergy).toBeCloseTo(0.08 * flyer.form.genome.spread, 6);
     expect(flyer.form.lastMove!.droppedEnergy).toBe(flyer.start.cachedEnergy);
     expect(walker.start.cachedEnergy).toBe(0);
+    expect(onEvent.mock.calls).toEqual([
+      ["landing", flyer.landing],
+      ["cache", flyer.start],
+    ]);
   });
 
   it("keeps roaming forms in place when they cannot afford to leave", () => {
@@ -2273,14 +2293,25 @@ describe("evolving ecology", () => {
       previousKey: start.key,
     };
     world.motes.push(mote);
+    const onEvent = vi.fn();
+    world.onEvent = onEvent;
 
     world.advance(TICK_MS);
     expect(mote.key).toBe(donor.key);
     expect(mote.carriedDormancy).toBe(donor.things[0]!.genome.dormancy);
+    expect(onEvent.mock.calls).toEqual([
+      ["mote-trait", donor],
+      ["mote-feed", donor],
+    ]);
 
     world.advance(TICK_MS);
     expect(world.motes).toHaveLength(0);
     expect(target.things[0]!.genome.dormancy).toBe(mote.carriedDormancy);
+    expect(onEvent.mock.calls).toEqual([
+      ["mote-trait", donor],
+      ["mote-feed", donor],
+      ["mote-settle", target],
+    ]);
   });
 
   it("uses carried dormancy when a mote settles dry ground", () => {

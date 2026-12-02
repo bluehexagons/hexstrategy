@@ -60,6 +60,9 @@ the map projection. The page stays fullscreen without scrolling the board.
 The simulation emits events for completed actions and ecology changes. The renderer uses them
 for short-lived marks anchored to map coordinates. Event marks use the display clock, including
 while the world clock is paused. They have no effect on simulation time or saves.
+The renderer reserves separate bounded queues for primary and detail effects. Detail marks are
+dimmed and appear at closer zoom levels. Resource arrows use separate tracks when a hex takes
+in both energy and water.
 
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains

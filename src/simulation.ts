@@ -284,10 +284,27 @@ export type WorldEventKind =
   | "cache"
   | "pulse"
   | "mature"
+  | "egg-laid"
   | "hatch"
+  | "pod-formed"
+  | "pod-drift"
   | "pod"
-  | "fruit"
+  | "fruit-grown"
+  | "fruit-eaten"
+  | "husk-drop"
   | "decay"
+  | "litter-drift"
+  | "landing"
+  | "splash"
+  | "mote-release"
+  | "mote-trait"
+  | "mote-feed"
+  | "mote-fade"
+  | "mote-settle"
+  | "pool-deep"
+  | "salt-form"
+  | "salt-wash"
+  | "flux-release"
   | "energy-flow"
   | "water-flow";
 
@@ -560,8 +577,12 @@ export class Simulation {
   private readonly nextSurfaceWater = new Float64Array(MAP_COLUMNS * MAP_ROWS);
   private readonly runoff = new Float32Array(MAP_COLUMNS * MAP_ROWS);
   private readonly runoffTarget = new Int16Array(MAP_COLUMNS * MAP_ROWS);
-  private readonly litterTransfers: { target: SimulationCell; energy: number; water: number }[] =
-    [];
+  private readonly litterTransfers: {
+    origin: SimulationCell;
+    target: SimulationCell;
+    energy: number;
+    water: number;
+  }[] = [];
   private readonly podDrifts = new Map<
     SimulationCell,
     { origin: SimulationCell; pod: FloatingPod }
@@ -1107,8 +1128,9 @@ export class Simulation {
         neighbor.energy = clamp(neighbor.energy + 0.16);
         neighbor.resonance = Math.max(neighbor.resonance, 0.6);
       }
-      if (cell.generator) this.addMote(cell, cell.generator.hue);
+      const mote = cell.generator && this.addMote(cell, cell.generator.hue);
       this.onEvent?.("pulse", cell);
+      if (mote) this.onEvent?.("mote-release", cell);
     }
     if (pulsed > 0)
       this.log(`Pulsed ${pulsed} ${pulsed === 1 ? "cell" : "cells"}; adjacent cells echoed.`);
@@ -1355,8 +1377,17 @@ export class Simulation {
     for (const cell of this.cells.values()) {
       cell.energy = this.nextEnergy[cell.index]!;
       const hydration = this.nextHydration[cell.index]!;
+      const previousWater = cell.surfaceWater;
       // The deepest pools drain excess water below the simulated soil layer.
       cell.surfaceWater = Math.min(nextSurfaceWater[cell.index]!, MAX_SURFACE_WATER);
+      if (
+        this.onEvent &&
+        previousWater < DEEP_POOL_WATER &&
+        cell.surfaceWater >= DEEP_POOL_WATER &&
+        (cell.things.length || cell.items?.egg)
+      ) {
+        this.onEvent("pool-deep", cell);
+      }
       if (
         cell.terrain === "basin" &&
         cell.hydration >= SALT_DRYNESS &&
@@ -1365,7 +1396,10 @@ export class Simulation {
         cell.surfaceWater < VISIBLE_SURFACE_WATER
       ) {
         const { rain, temperature } = this.weather.at(cell);
-        if (rain === 0 && temperature >= 46) (cell.items ??= {}).saltCrust = FRESH_SALT_CRUST;
+        if (rain === 0 && temperature >= 46) {
+          (cell.items ??= {}).saltCrust = FRESH_SALT_CRUST;
+          this.onEvent?.("salt-form", cell);
+        }
       }
       cell.hydration = hydration;
       if (cell.items) this.itemCells.push(cell);
@@ -1388,6 +1422,7 @@ export class Simulation {
         if (this.ticks >= fruit.expiresAt) {
           addLitter(cell, fruit.energy * 0.6, fruit.hydration * 0.8);
           delete items.fruit;
+          this.onEvent?.("decay", cell);
         } else {
           const exposure = cell.landmark === "outcrop" ? OUTCROP_EXPOSURE : 1;
           fruit.hydration = this.weather.evaporate(
@@ -1401,14 +1436,23 @@ export class Simulation {
         const rain = this.weather.at(cell).rain;
         const wash = cell.surfaceWater >= VISIBLE_SURFACE_WATER ? cell.surfaceWater * 0.25 : 0;
         const dissolved = Math.max(rain, wash);
-        if (dissolved >= saltCrust) delete items.saltCrust;
-        else if (dissolved > 0) items.saltCrust = saltCrust - dissolved;
+        if (dissolved >= saltCrust) {
+          delete items.saltCrust;
+          this.onEvent?.("salt-wash", cell);
+        } else if (dissolved > 0) {
+          items.saltCrust = saltCrust - dissolved;
+        }
       }
-      if (pod && this.advancePod(cell, pod)) delete items.pod;
+      const podEvent = pod && this.advancePod(cell, pod);
+      if (podEvent) {
+        delete items.pod;
+        this.onEvent?.(podEvent, cell);
+      }
       if (egg) {
         if (this.ticks >= egg.expiresAt) {
           addLitter(cell, EGG_MEAL_ENERGY, 0);
           delete items.egg;
+          this.onEvent?.("decay", cell);
         } else if (!eggNeeds(cell, egg)) {
           const { rate } = eggIncubation(cell, egg, this.weather.at(cell).temperature);
           egg.remaining = Math.max(0, egg.remaining - rate);
@@ -1423,7 +1467,10 @@ export class Simulation {
           }
         }
       }
-      if (husk && this.advanceHusk(cell, husk)) delete items.husk;
+      if (husk && this.advanceHusk(cell, husk)) {
+        delete items.husk;
+        this.onEvent?.("decay", cell);
+      }
       if (
         !items.fruit &&
         !items.egg &&
@@ -1437,7 +1484,10 @@ export class Simulation {
     }
     this.finishPodDrifts();
     // Transport follows this tick's runoff. Incoming litter starts decaying on the next tick.
-    for (const { target, energy, water } of this.litterTransfers) addLitter(target, energy, water);
+    for (const { origin, target, energy, water } of this.litterTransfers) {
+      addLitter(target, energy, water);
+      if (energy + water >= 0.008) this.onEvent?.("litter-drift", origin, target);
+    }
     return totalThings;
   }
 
@@ -1452,7 +1502,7 @@ export class Simulation {
     if (energy + water < 0.0008) return;
     litter.energy -= energy;
     litter.water -= water;
-    this.litterTransfers.push({ target, energy, water });
+    this.litterTransfers.push({ origin: cell, target, energy, water });
   }
 
   private advanceLitter(cell: SimulationCell, litter: OrganicLitter): boolean {
@@ -1489,34 +1539,33 @@ export class Simulation {
     return false;
   }
 
-  private advancePod(cell: SimulationCell, pod: FloatingPod): boolean {
+  private advancePod(cell: SimulationCell, pod: FloatingPod): "pod" | "decay" | undefined {
     if (this.ticks >= pod.expiresAt) {
       addLitter(cell, POD_ENERGY, POD_WATER);
-      return true;
+      return "decay";
     }
-    if (this.ticks < pod.nextDriftTick) return false;
+    if (this.ticks < pod.nextDriftTick) return undefined;
     const canOpen = cell.terrain === "basin" && cell.hydration >= 0.49;
     if (canOpen && this.addMote(cell, pod.hue, pod.dormancy)) {
       cell.energy = clamp(cell.energy + POD_ENERGY);
       returnGroundWater(cell, POD_WATER);
-      this.onEvent?.("pod", cell);
-      return true;
+      return "pod";
     }
     if (
       canOpen ||
       (this.weather.at(cell).rain < HEAVY_RAIN && this.runoff[cell.index]! < POD_RUNOFF)
     ) {
-      return false;
+      return undefined;
     }
     const downhill = this.resourceCells[this.runoffTarget[cell.index]!];
-    if (!downhill) return false;
+    if (!downhill) return undefined;
     const rival = this.podDrifts.get(downhill);
     const flow = this.runoff[cell.index]!;
     const rivalFlow = rival ? this.runoff[rival.origin.index]! : 0;
     if (!rival || flow > rivalFlow || (flow === rivalFlow && cell.index < rival.origin.index)) {
       this.podDrifts.set(downhill, { origin: cell, pod });
     }
-    return false;
+    return undefined;
   }
 
   private finishPodDrifts(): void {
@@ -1530,6 +1579,7 @@ export class Simulation {
       if (!WORLD_ITEM_KINDS.some((kind) => items[kind])) origin.items = undefined;
       pod.nextDriftTick = this.ticks + 4;
       (target.items ??= {}).pod = pod;
+      this.onEvent?.("pod-drift", origin, target);
     }
   }
 
@@ -1540,7 +1590,7 @@ export class Simulation {
       generator.progressTicks += rate;
       if (generator.progressTicks < generator.cycleTicks) continue;
       generator.progressTicks -= generator.cycleTicks;
-      this.addMote(cell, generator.hue);
+      if (this.addMote(cell, generator.hue)) this.onEvent?.("mote-release", cell);
     }
   }
 
@@ -1680,6 +1730,7 @@ export class Simulation {
         expiresAt: this.ticks + 52 + Math.round(thing.genome.dormancy * 25),
       };
       pulse -= energy;
+      this.onEvent?.("husk-drop", cell);
     }
     cell.energy = clamp(cell.energy + pulse);
     cell.resonance = 1;
@@ -1756,7 +1807,7 @@ export class Simulation {
       hydration,
       expiresAt: this.ticks + Math.round(70 + dormancyLevel(thing.genome.dormancy) * 45),
     };
-    this.onEvent?.("fruit", cell);
+    this.onEvent?.("fruit-grown", cell);
   }
 
   private layEgg(
@@ -1781,6 +1832,7 @@ export class Simulation {
       remaining: incubationTicks,
       expiresAt: this.ticks + Math.round(128 + dormancy * 112),
     };
+    this.onEvent?.("egg-laid", cell);
     return EGG_MEAL_ENERGY;
   }
 
@@ -1855,6 +1907,7 @@ export class Simulation {
       return;
     }
     const { cell: destination, distance, cost } = target;
+    const wetLanding = destination.surfaceWater >= VISIBLE_SURFACE_WATER;
     const returned = this.feed(destination, thing);
     const droppedEnergy =
       distance > 1 ? Math.min(returned, MAX_CACHE_ENERGY - cell.cachedEnergy) : 0;
@@ -1871,7 +1924,12 @@ export class Simulation {
       cost,
       ...(droppedEnergy > 0 ? { droppedEnergy } : {}),
     };
-    if (distance > 1) destination.resonance = Math.max(destination.resonance, 0.65);
+    if (distance > 1) {
+      destination.resonance = Math.max(destination.resonance, 0.65);
+      this.onEvent?.(wetLanding ? "splash" : "landing", destination);
+    } else if (wetLanding) {
+      this.onEvent?.("splash", destination);
+    }
     if (droppedEnergy > 0) this.onEvent?.("cache", cell);
   }
 
@@ -1888,7 +1946,7 @@ export class Simulation {
     );
     if (items && fruit) {
       delete items.fruit;
-      this.onEvent?.("fruit", cell);
+      this.onEvent?.("fruit-eaten", cell);
     } else {
       cell.energy -= eaten;
     }
@@ -1949,6 +2007,7 @@ export class Simulation {
         expiresAt: this.ticks + 216,
         nextDriftTick: this.ticks + 8,
       };
+      this.onEvent?.("pod-formed", cell);
     }
     target.energy += released - (makesPod ? POD_ENERGY : 0);
     target.hydration += waterReleased - (makesPod ? POD_WATER : 0);
@@ -1956,8 +2015,9 @@ export class Simulation {
     thing.storedHydration = waterStored - waterReleased;
     if (released + waterReleased > 0) {
       target.resonance = Math.max(target.resonance, clamp((released + waterReleased) * 4));
-      if (target !== cell && released + waterReleased >= 0.02) {
-        this.onEvent?.(waterReleased > released ? "water-flow" : "energy-flow", cell, target);
+      if (released + waterReleased >= 0.02) {
+        if (target === cell) this.onEvent?.("flux-release", cell);
+        else this.onEvent?.(waterReleased > released ? "water-flow" : "energy-flow", cell, target);
       }
     }
   }
@@ -1971,8 +2031,11 @@ export class Simulation {
       mote.moveTimer += 1;
       const cell = this.cellAt(mote.key);
       if (!cell || mote.age >= mote.lifespan) {
-        if (cell) cell.energy = clamp(cell.energy + mote.payload * 0.16);
         this.motes.splice(index, 1);
+        if (cell) {
+          cell.energy = clamp(cell.energy + mote.payload * 0.16);
+          this.onEvent?.("mote-fade", cell);
+        }
         continue;
       }
       if (mote.moveTimer < mote.moveEvery) continue;
@@ -1986,14 +2049,19 @@ export class Simulation {
       destination.cell.energy = clamp(destination.cell.energy + mote.payload * 0.028);
 
       const donor = nearestFormByHue(destination.cell, mote.hue);
+      const previousDormancy = mote.carriedDormancy;
       if (donor) mote.carriedDormancy ??= donor.genome.dormancy;
+      if (mote.carriedDormancy !== previousDormancy) this.onEvent?.("mote-trait", destination.cell);
       const growing = nearestFormByHue(destination.cell, mote.hue, "growing");
-      if (growing)
+      if (growing) {
+        const progress = growing.progressTicks;
         growing.progressTicks = Math.min(
           growing.growthTicks,
           growing.progressTicks +
             mote.payload * (0.18 + affinity(mote.hue, growing.genome.hue) * 0.36),
         );
+        if (growing.progressTicks > progress) this.onEvent?.("mote-feed", destination.cell);
+      }
 
       const canColonize =
         totalThings < MAX_WORLD_THINGS &&
@@ -2018,7 +2086,7 @@ export class Simulation {
         if (thing) {
           totalThings += 1;
           this.motes.splice(index, 1);
-          this.onEvent?.("seed", destination.cell);
+          this.onEvent?.("mote-settle", destination.cell);
           if (this.ticks % 8 === 0) {
             this.log(
               `A mote colonized ${destination.cell.column + 1}.${destination.cell.row + 1}.`,

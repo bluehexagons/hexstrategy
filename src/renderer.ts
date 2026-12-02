@@ -91,21 +91,46 @@ const TERRAIN_COLORS: Readonly<
 const SELECTION_COLOR = "#c1e68a";
 const INSPECTION_COLOR = "#91d8d0";
 const EVENT_DURATION_MS = 720;
-const MAX_EVENT_EFFECTS = 96;
-const EVENT_STYLES = {
+const MAX_PRIMARY_EFFECTS = 72;
+const MAX_DETAIL_EFFECTS = 24;
+interface EventStyle {
+  readonly color: string;
+  readonly shape: "rise" | "sink" | "burst" | "wave" | "flow" | "diamond";
+  readonly detail?: true;
+  readonly delay?: number;
+  readonly lane?: number;
+}
+const EVENT_STYLES: Record<WorldEventKind, EventStyle> = {
   seed: { color: "#b8df8c", shape: "rise" },
   collect: { color: "#b4def4", shape: "rise" },
   clear: { color: "#d5a899", shape: "sink" },
   cache: { color: "#f4cc78", shape: "burst" },
   pulse: { color: "#91e8de", shape: "wave" },
   mature: { color: "#dde59c", shape: "burst" },
+  "egg-laid": { color: "#e6bbea", shape: "diamond" },
   hatch: { color: "#e6bbea", shape: "rise" },
+  "pod-formed": { color: "#a6d6ed", shape: "diamond" },
+  "pod-drift": { color: "#a6d6ed", shape: "flow" },
   pod: { color: "#a6d6ed", shape: "burst" },
-  fruit: { color: "#edad7c", shape: "burst" },
+  "fruit-grown": { color: "#edad7c", shape: "rise" },
+  "fruit-eaten": { color: "#edad7c", shape: "sink" },
+  "husk-drop": { color: "#d6b18d", shape: "diamond" },
   decay: { color: "#b39778", shape: "sink" },
-  "energy-flow": { color: "#a1dce1", shape: "flow" },
-  "water-flow": { color: "#8ec4f4", shape: "flow" },
-} as const satisfies Record<WorldEventKind, { color: string; shape: string }>;
+  "litter-drift": { color: "#c0a78d", shape: "flow", detail: true },
+  landing: { color: "#cce3ed", shape: "burst", delay: 0.25, detail: true },
+  splash: { color: "#a6d9f4", shape: "wave", delay: 0.25 },
+  "mote-release": { color: "#b1e5df", shape: "diamond" },
+  "mote-trait": { color: "#dceca6", shape: "diamond" },
+  "mote-feed": { color: "#a3dae0", shape: "rise", detail: true },
+  "mote-fade": { color: "#a8c0cf", shape: "sink", detail: true },
+  "mote-settle": { color: "#b8df8c", shape: "diamond" },
+  "pool-deep": { color: "#8dc2ea", shape: "wave", detail: true },
+  "salt-form": { color: "#ddcfad", shape: "diamond", detail: true },
+  "salt-wash": { color: "#aec9d5", shape: "sink", detail: true },
+  "flux-release": { color: "#a1dce1", shape: "burst" },
+  "energy-flow": { color: "#a1dce1", shape: "flow", lane: -1 },
+  "water-flow": { color: "#8ec4f4", shape: "flow", lane: 1 },
+};
 
 interface EventEffect {
   readonly kind: WorldEventKind;
@@ -364,7 +389,8 @@ export class BoardRenderer {
   private weatherTick = -1;
   private terrainView: TerrainView | null = null;
   private scene: RenderScene | null = null;
-  private readonly eventEffects = new Map<string, EventEffect>();
+  private readonly detailEffects = new Map<string, EventEffect>();
+  private readonly primaryEffects = new Map<string, EventEffect>();
   private overviewTerrain: HTMLCanvasElement | null = null;
   private overviewSeed = -1;
   private readonly overviewLayer = document.createElement("canvas");
@@ -524,27 +550,34 @@ export class BoardRenderer {
   }
 
   showEvent(kind: WorldEventKind, cell: HexCoordinate, time: number, target?: HexCoordinate): void {
+    const detail = EVENT_STYLES[kind].detail;
+    if (detail && this.hexSize < DETAIL_HEX_SIZE) return;
     if (!this.isVisible(this.center(cell)) && !(target && this.isVisible(this.center(target))))
       return;
+    const effects = detail ? this.detailEffects : this.primaryEffects;
     const key = `${kind}:${hexKey(cell)}${target ? `>${hexKey(target)}` : ""}`;
-    this.eventEffects.delete(key);
-    if (this.eventEffects.size >= MAX_EVENT_EFFECTS) {
-      this.eventEffects.delete(this.eventEffects.keys().next().value!);
+    effects.delete(key);
+    if (effects.size >= (detail ? MAX_DETAIL_EFFECTS : MAX_PRIMARY_EFFECTS)) {
+      effects.delete(effects.keys().next().value!);
     }
-    this.eventEffects.set(key, { kind, cell, target, startedAt: time });
+    effects.set(key, { kind, cell, target, startedAt: time });
   }
 
   clearEvents(): void {
-    this.eventEffects.clear();
+    this.detailEffects.clear();
+    this.primaryEffects.clear();
   }
 
   get hasPendingEffects(): boolean {
-    return this.eventEffects.size > 0;
+    return this.detailEffects.size > 0 || this.primaryEffects.size > 0;
   }
 
   effectsNeedRedraw(time: number, reducedMotion: boolean): boolean {
-    const oldest = this.eventEffects.values().next().value;
-    return Boolean(oldest && (!reducedMotion || time >= oldest.startedAt + EVENT_DURATION_MS));
+    if (!this.hasPendingEffects) return false;
+    if (!reducedMotion) return true;
+    const detail = this.detailEffects.values().next().value?.startedAt ?? Infinity;
+    const primary = this.primaryEffects.values().next().value?.startedAt ?? Infinity;
+    return time >= Math.min(detail, primary) + EVENT_DURATION_MS;
   }
 
   draw(
@@ -1124,30 +1157,52 @@ export class BoardRenderer {
     context.save();
     context.lineCap = "round";
     context.lineWidth = Math.min(2, Math.max(1.15, size * 0.07));
-    for (const [key, { kind, cell, target, startedAt }] of this.eventEffects) {
-      const elapsed = Math.max(0, (time - startedAt) / EVENT_DURATION_MS);
-      if (elapsed >= 1) {
-        this.eventEffects.delete(key);
+    this.drawEventLayer(this.detailEffects, time, reducedMotion, size);
+    this.drawEventLayer(this.primaryEffects, time, reducedMotion, size);
+    context.restore();
+  }
+
+  private drawEventLayer(
+    effects: Map<string, EventEffect>,
+    time: number,
+    reducedMotion: boolean,
+    size: number,
+  ): void {
+    const context = this.context;
+    for (const [key, { kind, cell, target, startedAt }] of effects) {
+      const age = (time - startedAt) / EVENT_DURATION_MS;
+      if (age >= 1) {
+        effects.delete(key);
         continue;
       }
+      const { color, shape, detail, delay = 0, lane = 0 } = EVENT_STYLES[kind];
+      if (
+        (detail && this.hexSize < DETAIL_HEX_SIZE) ||
+        (!reducedMotion && delay > 0 && age < delay)
+      )
+        continue;
       const position = this.center(cell);
       const to = target && this.center(target);
       if (!this.isVisible(position) && !(to && this.isVisible(to))) continue;
+      const elapsed = Math.max(0, (age - delay) / (1 - delay));
       const progress = reducedMotion ? 0.4 : 1 - (1 - elapsed) ** 2;
-      const { color, shape } = EVENT_STYLES[kind];
-      context.globalAlpha = reducedMotion ? 0.72 : 0.92 * (1 - elapsed);
+      const opacity = reducedMotion ? 0.72 : 0.92 * (1 - elapsed);
+      context.globalAlpha = detail ? opacity * 0.68 : opacity;
       context.strokeStyle = color;
       if (shape === "flow" && to) {
-        const dx = to.x - position.x;
-        const dy = to.y - position.y;
-        const head = 0.22 + progress * 0.56;
-        const tail = reducedMotion ? 0.22 : head - 0.18;
-        context.beginPath();
-        context.moveTo(position.x + dx * tail, position.y + dy * tail);
-        context.lineTo(position.x + dx * head, position.y + dy * head);
-        context.stroke();
+        this.drawEventFlow(position, to, progress, reducedMotion, size, lane);
       } else if (shape === "wave") {
         this.hexPath(context, position, size * (0.45 + progress * 0.9));
+        context.stroke();
+      } else if (shape === "diamond") {
+        const { x, y } = position;
+        const radius = size * (0.3 + progress * 0.38);
+        context.beginPath();
+        context.moveTo(x, y - radius);
+        context.lineTo(x + radius * 0.72, y);
+        context.lineTo(x, y + radius);
+        context.lineTo(x - radius * 0.72, y);
+        context.closePath();
         context.stroke();
       } else {
         const { x, y } = position;
@@ -1165,7 +1220,37 @@ export class BoardRenderer {
         context.stroke();
       }
     }
-    context.restore();
+  }
+
+  private drawEventFlow(
+    from: Point,
+    to: Point,
+    progress: number,
+    reducedMotion: boolean,
+    size: number,
+    lane: number,
+  ): void {
+    const context = this.context;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) return;
+    const nx = -dy / length;
+    const ny = dx / length;
+    const startX = from.x + nx * lane * size * 0.12;
+    const startY = from.y + ny * lane * size * 0.12;
+    const head = 0.22 + progress * 0.56;
+    const tail = reducedMotion ? 0.18 : head - 0.21;
+    const x = startX + dx * head;
+    const y = startY + dy * head;
+    const wing = Math.min(3.5, size * 0.22);
+    context.beginPath();
+    context.moveTo(startX + dx * tail, startY + dy * tail);
+    context.lineTo(x, y);
+    context.moveTo(x - dx * 0.075 + nx * wing, y - dy * 0.075 + ny * wing);
+    context.lineTo(x, y);
+    context.lineTo(x - dx * 0.075 - nx * wing, y - dy * 0.075 - ny * wing);
+    context.stroke();
   }
 
   private drawCellFocus(center: Point, kind: "selected" | "inspected" | "hovered"): void {

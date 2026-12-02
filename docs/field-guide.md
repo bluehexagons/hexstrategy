@@ -14,9 +14,10 @@ with an available interaction. Select a hex with a mature form and choose **Coll
 imprint and a successor with a mutated genome and shape. Collection also works while the clock is
 paused and keeps the hexes selected.
 
-Brief marks show where Cell Actions land. You’ll also see marks when forms mature or hatch,
-fruit appears or is eaten, pods open, and forms transfer resources between hexes. With your
-device’s reduced-motion preference enabled, these marks stay still until they disappear.
+Brief board marks show where Cell Actions land. Watch for ripples when roamers land in a pool,
+diamonds when a mote picks up a trait or a form lays an egg, and arrows when pods, litter, or
+resources travel between hexes. Zoom in for quieter details such as mote feeding and salt
+dissolving. With reduced motion enabled, the marks stay still until they disappear.
 
 **Release cache** is available when a selected hex has an energy cache and room for its charge. The
 action puts the stored energy into that hex immediately. Energy that cannot fit stays in the cache.
