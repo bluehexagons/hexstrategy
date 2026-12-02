@@ -2,17 +2,21 @@
 
 [Quick start and play link](../README.md)
 
+[Cell Actions](#work-with-a-cell) · [Navigation and inspection](#move-and-inspect) ·
+[Forms](#habitats-and-forms) · [Weather and objects](#weather-and-objects) · [Saves](#keep-a-world)
+
 ## Work with a cell
 
 Select one or more hexes to use **Cell Actions**. **Seed** adds a form. **Pulse** adds energy to
 each target and its neighbors. Pulsing a source also releases a mote. **Clear** removes forms,
-eggs, and imprints. With several hexes selected, each action shows how many it can affect. For
-example, **Collect 2/5** collects one mature specimen on each of two eligible hexes.
+eggs, and imprints and deselects the hexes it clears. With several hexes selected, each action
+shows how many it can affect. For example, **Collect 2/5** collects one mature specimen on each of
+two eligible hexes.
 
 Mature forms take on a bolder version of their inherited palette. A thin inset border marks hexes
-with an available interaction. Select a hex with a mature form and choose **Collect** to leave an
-imprint and a successor with a mutated genome and shape. Collection also works while the clock is
-paused and keeps the hexes selected.
+with a mature form or a cache that can release energy. Select a hex with a mature form and choose
+**Collect** to leave an imprint and a successor with a mutated genome and shape. Collection also
+works while the clock is paused and keeps the hexes selected.
 
 Brief board marks show where Cell Actions land. Watch for ripples when roamers land in a pool,
 diamonds when a mote picks up a trait or a form lays an egg, and arrows when pods, litter, or
@@ -21,7 +25,8 @@ dissolving. With reduced motion enabled, the marks stay still until they disappe
 
 Open **Recent activity** in the inspector for a single habitat hex to see its last five entries,
 newest first. Transfers show the other hex and the direction, and repeats in the same tick appear
-together. Activity starts fresh whenever you start or load a world.
+together. The list can include events that happened offscreen. Activity starts fresh whenever you
+start or load a world.
 
 **Release cache** is available when a selected hex has an energy cache and room for its charge. The
 action puts the stored energy into that hex immediately and sends a gold ripple across it. Energy
@@ -34,14 +39,15 @@ generation, and mean dormancy. **Locate** centers the view on a relative.
 
 The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Use
 **Deselect cells** to leave selected cells alone. Void cells cannot support forms.
-With nothing selected, the **A**, **S**, and **D** shortcuts act on the hex under the map cursor.
+With nothing selected, the **A**, **S**, and **D** shortcuts can act on the hex under the map cursor.
+From a finder result, choose **Select hex** to target that hex with actions or shortcuts.
 
 ## Move and inspect
 
 | Action                | Mouse and keyboard                                                                                              | Touch or pen                       |
 | --------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | Select                | Left-click, or focus the board, move the cursor with arrows, and press Enter                                    | Tap                                |
-| Select several cells  | Drag across cells, Shift to add, or Ctrl/Command to toggle                                                      | Turn on **Multi** and tap cells    |
+| Select several cells  | Left-drag, Shift-click or Shift+Enter to add, or Ctrl/Command-click or Ctrl/Command+Enter to toggle             | Turn on **Multi** and tap cells    |
 | Pan                   | Right-, middle-, or Space-drag. Swipe sideways on a trackpad, use Shift + scroll, or hold Shift with arrow keys | Drag with one finger or with a pen |
 | Zoom                  | Scroll around the pointer, or use + and − around the center                                                     | Pinch or use the zoom buttons      |
 | Recenter              | Press 0                                                                                                         | Use the center button              |
@@ -52,11 +58,13 @@ Click or tap the overview to jump to another part of the world. When the overvie
 the arrow keys pan and Enter recenters. On compact screens, **Map** opens the overview.
 
 Use **Hydration** (H) to see soil moisture from dry brown to wet blue, or **Weather** (W) to see
-current conditions. The finder can locate objects, pools, rain, dense cloud, and extreme heat.
+current conditions. Press the active layer’s shortcut again to return to **Terrain**. The finder
+can locate objects, pools, rain, dense cloud, and extreme heat.
 A result opens the inspector in **Viewing only** mode. Use **Next match** to keep looking,
 **Select hex** to use Cell Actions there, or **Stop viewing** to return to your previous selection.
-**Find mature** jumps to a hex with a mature form. When using a keyboard, press Enter again to
-select it and make **Collect** available.
+**Find mature** centers the camera on a mature form. Click or tap its hex to select it and use
+**Collect**. When you activate **Find mature** with the keyboard, press Enter again to select
+the centered hex.
 
 To inspect a moving unit, choose **Roaming specimen** or **Mote** in the overview finder and
 press **Find**. You can also select a hex, open its inspector, and choose a unit under
@@ -113,12 +121,14 @@ collects in pools, marked with blue ovals. Pause the clock to inspect a passing 
 
 ## Keep a world
 
-Open **Menu** or press Esc to suspend play. **Save game** has three manual slots. **Load game**
-lets you choose or delete a save. **Continue** opens the newest save.
+Open **Menu** or press Esc to suspend play. **Save game** has three manual slots. Use **Load game**
+to choose or delete a save. **Continue** opens the newest save, including the autosave.
 
 The game autosaves every 30 seconds during play and when you choose **Save and return to title**.
 It also tries to autosave when you switch tabs or put the browser in the background. The world clock
-stops while the tab is hidden. If another tab updated the autosave, save to a manual slot to keep
-your current world. Saves belong to the browser profile and site address where you created them.
-Open the same profile and address to find your saves. Clearing that site’s browser data removes
-them.
+stops while the tab is hidden. A **New game** generates a fresh world and can replace the current
+autosave the next time it saves. Use a manual slot to keep the previous world or to keep your
+current world if another tab updated the autosave.
+
+Saves belong to the browser profile and site address where you created them. Open the same profile
+and address to find your saves. Clearing that site’s browser data removes them.

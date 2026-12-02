@@ -8,11 +8,17 @@ Hex Strategy is a TypeScript browser game using Canvas 2D, Vite, and Vitest. It 
 package dependencies. Use Node.js 24.22.3+ within 24.x or 26.13.1+ within 26.x as declared in
 [`package.json`](../package.json). [`.nvmrc`](../.nvmrc) pins the version used by CI.
 
-With a compatible Node selected, run `npm ci` at the repository root. On Basaltwater, use the
-project runtime through `basaltw node exec --project . -- npm ci` if the shell uses a different
-version. The same wrapper can run the checks below. Basaltwater on Debian is the reference
-development setup. On other machines with Node and npm, `npm run dev` starts Vite for development,
-and `npm run preview` serves the output of `npm run build`.
+From the repository root on Basaltwater, install dependencies and check the project with its
+pinned runtime.
+
+```sh
+basaltw node exec --project . -- npm ci
+basaltw node exec --project . -- npm run check
+```
+
+Use the same wrapper for tests and builds. With a compatible Node already selected, the npm
+commands can run directly. On other machines, `npm run dev` starts Vite for development, and
+`npm run preview` serves the output of `npm run build`.
 
 ## Basaltwater LAN preview
 
@@ -52,9 +58,10 @@ Use the repo commands for type checking, lint, formatting, tests, and build.
 | `npm run format -- path/to/file`                     | Format the files you changed               |
 
 Vitest runs in Node. The [simulation suite](../src/simulation.test.ts) covers ecology and snapshot
-round trips, the [renderer suite](../src/renderer.test.ts) covers camera and picking math, and the
-[hex suite](../src/hex.test.ts) covers coordinates. Check DOM, input, and IndexedDB changes in the
-browser as well.
+round trips. The [renderer](../src/renderer.test.ts) and [hex](../src/hex.test.ts) suites cover
+camera math, picking, and coordinates. The [activity suite](../src/cell-activity.test.ts) covers
+transfer direction, same-tick grouping, and the history limit. Check DOM, input, canvas effects,
+and IndexedDB flows in the browser as well.
 
 Choose browser and regression checks by what changed.
 
@@ -64,12 +71,19 @@ Choose browser and regression checks by what changed.
 - **Input and rendering.** Check fullscreen gameplay, zoom and pan, selection, the overview, and a
   compact viewport when the affected controls are available on phones. For pointer or gesture
   changes, use the matching input profile. Check camera continuity across resize or rotation.
+- **Inspection and effects.** Pause and switch between two hexes after scrolling the inspector.
+  Check that the new hex starts at the top. Confirm that repeated pulses appear together under
+  **Recent activity**, a finder result stays read-only until **Select hex**, and history starts
+  fresh after loading. For animation changes, check expiry while paused and with reduced motion.
 - **Saves and menus.** Use an isolated browser profile. Check New game, the affected save or load
   flow, and Continue. Use a legacy fixture for a format change and separate tabs for changes to
   save conflict handling.
 - **Performance.** Record the starting save, viewport and device pixel ratio, zoom, map layer, and
   reduced-motion setting before measuring. Replay the same actions over comparable tick ranges.
   The HUD’s FPS counts board redraws, so use a browser trace to measure frame and tick costs.
+
+For documentation changes, check local links and anchors along with formatting. If a reported
+control or menu label changed, compare the guide and in-game Controls to the served game.
 
 ## Build and release
 

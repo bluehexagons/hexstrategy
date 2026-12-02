@@ -174,6 +174,7 @@ let lastFindCell: SimulationCell | undefined;
 let inspectedCell: SimulationCell | undefined;
 let inspectedUnit: MovingUnit | undefined;
 let listedUnits: MovingUnit[] = [];
+let lastInspectorSubject: string | undefined;
 let lastSelectionProfile = "";
 let lastSelectionMarkup = "";
 let lastActivityMarkup = "";
@@ -579,6 +580,7 @@ function renderCellActivity(cell?: SimulationCell): void {
 
 function renderSelection(): void {
   const cell = inspectorCell();
+  const subject = inspectedUnit?.entity.id ?? cell?.key ?? "";
   const singleHex = inspectedUnit ? undefined : cell;
   renderCellUnits(singleHex);
   renderCellActivity(singleHex);
@@ -591,6 +593,10 @@ function renderSelection(): void {
   if (details !== lastSelectionMarkup) {
     selectionDetails.innerHTML = details;
     lastSelectionMarkup = details;
+  }
+  if (subject !== lastInspectorSubject) {
+    selectionContent.scrollTop = 0;
+    lastInspectorSubject = subject;
   }
 }
 
@@ -895,6 +901,7 @@ function startWorld(saved?: SavedGame): void {
   renderer.clearEvents();
   cellActivity.clear();
   cellActivityPanel.open = false;
+  lastInspectorSubject = undefined;
   simulation.onEvent = (kind, cell, target) => {
     cellActivity.record(kind, simulation.ticks, cell, target);
     renderer.showEvent(kind, cell, performance.now(), target);

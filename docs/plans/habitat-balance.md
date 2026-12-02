@@ -26,8 +26,9 @@ separate design work.
    **New game** generates a fresh seed. Use controlled test fixtures for conditions you need to set
    directly, such as pool depth or a rain event at a particular tick.
 3. Observe the sites through a surge and a lull and, where applicable, through rain and drainage.
-   Inspect one hex at a time to see its weather, pool, and forms. Note the tick range, the outcome,
-   and which inspector text helped explain it.
+   Inspect one hex at a time to see its weather, pool, and forms. Use **Recent activity** to catch
+   water transfers, deepening pools, or salt changes. History starts fresh on each reload. Note
+   the tick range, the outcome, and which inspector text helped explain it.
 4. Tune one rule or improve one explanation where the playtest finds a concrete gap. Repeat the
    affected comparison, add a focused regression check for rule changes, and update the field guide
    if a visible rule changes.
@@ -36,7 +37,7 @@ separate design work.
 
 The existing [simulation suite](../../src/simulation.test.ts) covers shallow and deep pools,
 rooted water transfer, outcrop shelter, salt stress and dissolution, egg incubation, source phases,
-and replay from a snapshot. The following filter passed nine tests on `d2e9f21`.
+and replay from a snapshot. Run the focused baseline from the repository root.
 
 ```sh
 npm test -- src/simulation.test.ts -t 'shallow pool|neighboring pool|outcrop|salt crust|cycle boundary|same procedural timeline'

@@ -17,6 +17,13 @@
 | [`renderer.ts`](../src/renderer.ts) and [`specimen-art.ts`](../src/specimen-art.ts) | Canvas rendering, camera geometry, picking, overview, and form art  |
 | [`saves.ts`](../src/saves.ts)                                                       | IndexedDB schema, slot summaries, and transactional save access     |
 
+## Game lifecycle
+
+`menus.ts` manages the title, loading, pause, save, and specimen screens. **New game** creates a
+fresh simulation and resets the camera. Loading reconstructs the saved simulation and camera.
+`main.ts` starts the frame loop when the game screen resumes. The game menu suspends the loop,
+and returning to the board preserves the world clock’s own paused or running state.
+
 ## Time and simulation
 
 The board is a fixed 96 × 64 hex grid. The map seed determines terrain, landmarks, and initial
@@ -58,17 +65,18 @@ remains valid. Animated forms and motes draw separately from the terrain backing
 culling limits board work, and the overview uses its own cached layers. Camera movement changes
 the map projection. The page stays fullscreen without scrolling the board.
 
-The simulation emits events for completed actions and ecology changes. The renderer uses them
-for short-lived marks anchored to map coordinates. Event marks use the display clock, including
-while the world clock is paused. They have no effect on simulation time or saves.
+The simulation emits events through `Simulation.onEvent` for completed actions and ecology
+changes. The renderer uses them for short-lived marks anchored to map coordinates. Event marks use
+the display clock, including while the world clock is paused.
 The renderer reserves separate bounded queues for primary and detail effects. Detail marks are
 dimmed and appear at closer zoom levels. Resource arrows use separate tracks when a hex takes
 in both energy and water.
 
 The inspector's recent activity reads the same event stream before viewport culling. It keeps up
 to five entries per affected hex, including both endpoints of transfers. Matching events in the
-same tick are grouped. This history belongs to the browser session and resets when the world is
-created or restored.
+same tick are grouped. This history lasts for the current play session and resets when a world is
+created or restored. The snapshot’s `activity` field holds legacy simulation messages. The
+inspector reads its event history from `CellActivity`.
 
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains
@@ -78,20 +86,24 @@ action and its board marker when the action calls for one.
 
 Unit inspection follows a live form or mote between hexes. The view belongs to the client session
 and leaves the simulation selection in place. **Select hex** targets the unit’s current location.
+The inspector returns to the top when its target changes. A tracked unit keeps its scroll position
+as it moves.
 
 ## Persistence
 
 A save holds a detached `SimulationSnapshot` and the camera position. Restore regenerates terrain
 from the seed and reapplies changing cell state, objects, forms, weather, selection, specimens,
-timers, and random state. Current restore logic also supplies defaults for older saves that lack
-newer optional fields. Check `Simulation.snapshot` and `Simulation.restore` together when changing
-persisted state.
+the world-clock pause state, timers, and random state. Restore supplies defaults for older saves
+that lack newer optional fields. Check `Simulation.snapshot` and `Simulation.restore` together when
+changing persisted state.
 
 The IndexedDB database is named `hexstrategy`. The `worlds` store uses slot 0 for the autosave
 and slots 1–3 for manual saves. The database is at schema version 2 and individual records carry
 format version 1. A compound index keeps slot listings from deserializing full snapshots. Slot
 updates and deletes check the expected `savedAt` within the write transaction, so a second tab
 cannot silently replace a newer save using an older listing.
+**Continue** chooses the newest save across all slots. Storage is scoped to the browser profile
+and origin, including the scheme and port.
 
 ## Project origins
 
