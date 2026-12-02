@@ -41,4 +41,8 @@ Seeded tests cover landed flights, competing pod drifts, salt transitions, and m
 settlement. On the LAN preview, mote cues appeared and expired, and pulsing a source on a compact
 viewport produced stationary cues with reduced motion enabled while the world stayed paused.
 
+The inspector follows up on fleeting effects with a per-hex activity list. It records transfers
+at both ends and distinguishes a player's pulse from a mature form's pulse, and a cache drop
+from a cache release.
+
 See the [player field guide](../field-guide.md) and [rendering and input notes](../architecture.md#rendering-and-input).

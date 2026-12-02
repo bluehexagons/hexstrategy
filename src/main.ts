@@ -1,4 +1,5 @@
 import { hexDistance, hexKey, type HexCoordinate } from "./hex";
+import { CellActivity, describeCellEvent } from "./cell-activity";
 import {
   BoardRenderer,
   HYDRATION_COLORS,
@@ -72,6 +73,8 @@ type MovingUnit =
   | { readonly kind: "roamer"; readonly entity: Thing }
   | { readonly kind: "mote"; readonly entity: Mote };
 
+type InspectorMarkup = { profile: string; details: string };
+
 const game = element("game", HTMLElement);
 const inspector = element("inspector", HTMLDetailsElement);
 const inspectorSummary = inspector.querySelector("summary")!;
@@ -102,7 +105,10 @@ const clockLabel = element("clock-label", HTMLSpanElement);
 const zoomValue = element("zoom-value", HTMLSpanElement);
 const selectionStatus = element("selection-status", HTMLSpanElement);
 const selectionContent = element("selection-content", HTMLDivElement);
+const selectionProfile = element("selection-profile", HTMLDivElement);
 const selectionDetails = element("selection-details", HTMLDivElement);
+const cellActivityPanel = element("cell-activity", HTMLDetailsElement);
+const cellActivityContent = element("cell-activity-content", HTMLDivElement);
 const cellUnits = element("cell-units", HTMLDivElement);
 const cellUnitList = element("cell-unit-list", HTMLUListElement);
 const nextObjectButton = element("next-object-button", HTMLButtonElement);
@@ -168,7 +174,10 @@ let lastFindCell: SimulationCell | undefined;
 let inspectedCell: SimulationCell | undefined;
 let inspectedUnit: MovingUnit | undefined;
 let listedUnits: MovingUnit[] = [];
+let lastSelectionProfile = "";
 let lastSelectionMarkup = "";
+let lastActivityMarkup = "";
+const cellActivity = new CellActivity();
 const renderer = new BoardRenderer(canvas);
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 const coarsePointerQuery = window.matchMedia("(pointer: coarse)");
@@ -372,10 +381,13 @@ function formMarkup(form: Thing): string {
     </li>`;
 }
 
-function selectionMarkup(): string {
+function selectionMarkup(): InspectorMarkup {
   const cells = inspectedCell ? [inspectedCell] : selectedCells();
   if (cells.length === 0) {
-    return `<p>Select a hex to see its resources, objects, and forms.</p>`;
+    return {
+      profile: "",
+      details: "<p>Select a hex to see its resources, objects, and forms.</p>",
+    };
   }
 
   const things = cells.reduce((total, cell) => total + cell.things.length, 0);
@@ -414,8 +426,9 @@ function selectionMarkup(): string {
       (highest, cell) => Math.max(highest, ...cell.things.map((form) => form.generation)),
       0,
     );
-    return `
-      <div class="selection-profile"><h2>${title}</h2></div>
+    return {
+      profile: `<h2>${title}</h2>`,
+      details: `
       ${resourceMarkup}
       <dl class="selection-stats">
         <div><dt>Forms</dt><dd>${things}</dd></div>
@@ -423,7 +436,8 @@ function selectionMarkup(): string {
         <div><dt>Imprints</dt><dd>${imprints}</dd></div>
         <div><dt>Max gen</dt><dd>${generation || "—"}</dd></div>
       </dl>
-      ${voidCells ? `<p>${plural(voidCells, "void cell")} cannot be seeded or pulsed.</p>` : ""}`;
+      ${voidCells ? `<p>${plural(voidCells, "void cell")} cannot be seeded or pulsed.</p>` : ""}`,
+    };
   }
 
   const ecology = `${singleCell.terrain}${singleCell.generator ? " · source" : ""}`;
@@ -446,11 +460,11 @@ function selectionMarkup(): string {
         : things === 0
           ? "Seed this cell to grow a form."
           : "";
-  return `
-    <div class="selection-profile">
+  return {
+    profile: `
       <h2>${title}</h2>
-      <span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>
-    </div>
+      <span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>`,
+    details: `
     ${resourceMarkup}
     <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${sunlightPercent(weather.sunlight)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water${pool}</p>
     ${objectsMarkup(singleCell)}
@@ -460,7 +474,8 @@ function selectionMarkup(): string {
     ${links.length ? `<p class="energy-links">${links.join(" · ")}</p>` : ""}
     ${contested ? "<p>Growing forms compete for energy.</p>" : ""}
     ${waterlogged ? "<p>Deep water slows growing forms.</p>" : ""}
-  `;
+    `,
+  };
 }
 
 function unitTitle({ kind, entity }: MovingUnit): string {
@@ -469,29 +484,35 @@ function unitTitle({ kind, entity }: MovingUnit): string {
   return serial > 0 ? `${name} #${serial}` : name;
 }
 
-function unitMarkup(target: MovingUnit, cell: SimulationCell): string {
+function unitMarkup(target: MovingUnit, cell: SimulationCell): InspectorMarkup {
   const location = `Hex ${cell.column + 1}.${cell.row + 1}`;
-  const heading = `<div class="selection-profile"><h2>${unitTitle(target)}</h2><span>${location}</span></div>`;
+  const profile = `<h2>${unitTitle(target)}</h2><span>${location}</span>`;
   if (target.kind === "roamer") {
     const { entity: form } = target;
     const { growthRate, metabolism, spread } = form.genome;
-    return `${heading}
+    return {
+      profile,
+      details: `
       <ul class="selection-forms" aria-label="Specimen details">${formMarkup(form)}</ul>
       <dl class="selection-stats">
         <div><dt>Growth rate</dt><dd>${growthRate.toFixed(2)}</dd></div>
         <div><dt>Metabolism</dt><dd>${metabolism.toFixed(2)}</dd></div>
         <div><dt>Spread</dt><dd>${Math.round(spread * 100)}%</dd></div>
-      </dl>`;
+      </dl>`,
+    };
   }
   const { hue, age, lifespan, payload, moveEvery, carriedDormancy } = target.entity;
-  return `${heading}
+  return {
+    profile,
+    details: `
     <dl class="selection-stats mote-stats">
       <div><dt>Time left</dt><dd>${secondsForTicks(lifespan - age)}s</dd></div>
       <div><dt>Hue</dt><dd>${Math.round(hue)}°</dd></div>
       <div><dt>Energy strength</dt><dd>${payload.toFixed(2)}</dd></div>
       <div><dt>Hop interval</dt><dd>${(moveEvery * TICK_MS) / 1000}s</dd></div>
     </dl>
-    <p>${carriedDormancy === undefined ? "Can pick up dormancy from a form it visits." : `Carries dormancy ${carriedDormancy.toFixed(2)}.`}</p>`;
+    <p>${carriedDormancy === undefined ? "Can pick up dormancy from a form it visits." : `Carries dormancy ${carriedDormancy.toFixed(2)}.`}</p>`,
+  };
 }
 
 function renderCellUnits(cell?: SimulationCell): void {
@@ -537,13 +558,40 @@ function renderCellUnits(cell?: SimulationCell): void {
   }
 }
 
+function renderCellActivity(cell?: SimulationCell): void {
+  if (!cell?.buildable) {
+    if (cellActivityPanel.contains(document.activeElement)) {
+      inspectorSummary.focus({ preventScroll: true });
+    }
+    cellActivityPanel.hidden = true;
+    return;
+  }
+  cellActivityPanel.hidden = false;
+  if (!cellActivityPanel.open) return;
+  const events = cellActivity.recent(cell);
+  const markup = events
+    ? `<ol role="list">${events.map((event) => `<li><span class="activity-tick">Tick ${event.tick}</span><span>${describeCellEvent(event, cell)}</span></li>`).join("")}</ol>`
+    : "<p>No recent activity in this hex.</p>";
+  if (markup === lastActivityMarkup) return;
+  cellActivityContent.innerHTML = markup;
+  lastActivityMarkup = markup;
+}
+
 function renderSelection(): void {
   const cell = inspectorCell();
-  renderCellUnits(inspectedUnit ? undefined : cell);
-  const markup = inspectedUnit && cell ? unitMarkup(inspectedUnit, cell) : selectionMarkup();
-  if (markup === lastSelectionMarkup) return;
-  selectionDetails.innerHTML = markup;
-  lastSelectionMarkup = markup;
+  const singleHex = inspectedUnit ? undefined : cell;
+  renderCellUnits(singleHex);
+  renderCellActivity(singleHex);
+  const { profile, details } =
+    inspectedUnit && cell ? unitMarkup(inspectedUnit, cell) : selectionMarkup();
+  if (profile !== lastSelectionProfile) {
+    selectionProfile.innerHTML = profile;
+    lastSelectionProfile = profile;
+  }
+  if (details !== lastSelectionMarkup) {
+    selectionDetails.innerHTML = details;
+    lastSelectionMarkup = details;
+  }
 }
 
 function queueCameraRedraw(): void {
@@ -845,8 +893,12 @@ function togglePause(): void {
 function startWorld(saved?: SavedGame): void {
   simulation = saved ? Simulation.restore(saved.simulation) : new Simulation();
   renderer.clearEvents();
-  simulation.onEvent = (kind, cell, target) =>
+  cellActivity.clear();
+  cellActivityPanel.open = false;
+  simulation.onEvent = (kind, cell, target) => {
+    cellActivity.record(kind, simulation.ticks, cell, target);
     renderer.showEvent(kind, cell, performance.now(), target);
+  };
   armSpecimen();
   hoveredKey = null;
   lastReadyIndex = undefined;
@@ -1292,6 +1344,11 @@ inspector.addEventListener("toggle", () => {
   }
   if (compactCameraQuery.matches) setOverviewOpen(false);
   renderSelection();
+});
+cellActivityPanel.addEventListener("toggle", () => {
+  if (inspector.open && cellActivityPanel.open) {
+    renderCellActivity(inspectedUnit ? undefined : inspectorCell());
+  }
 });
 
 canvas.addEventListener("focus", () => {

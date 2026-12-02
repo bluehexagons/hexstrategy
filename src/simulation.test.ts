@@ -149,7 +149,7 @@ describe("Simulation", () => {
       ["seed", cell],
       ["pulse", cell],
       ["clear", cell],
-      ["cache", cell],
+      ["cache-release", cell],
     ]);
     expect(world.ticks).toBe(0);
     expect(Simulation.restore(world.snapshot()).onEvent).toBeUndefined();
@@ -1651,6 +1651,8 @@ describe("evolving ecology", () => {
     };
     parent.progressTicks = parent.growthTicks - 0.01;
     parentCell.things[0] = parent;
+    const onEvent = vi.fn();
+    world.onEvent = onEvent;
     world.advance(TICK_MS);
     expect(parent.phase).toBe("ready");
 
@@ -1674,6 +1676,9 @@ describe("evolving ecology", () => {
     world.advance(20 * TICK_MS);
     expect(parentCell.resonance).toBe(0);
     expect(world.thingCount).toBe(2);
+    expect(onEvent.mock.calls.filter(([kind]) => kind === "mature-pulse")).toEqual([
+      ["mature-pulse", parentCell],
+    ]);
   });
 
   it("favors a moist seedbed more strongly when the parent has low dormancy", () => {
@@ -1949,7 +1954,7 @@ describe("evolving ecology", () => {
     expect(walker.start.cachedEnergy).toBe(0);
     expect(onEvent.mock.calls).toEqual([
       ["landing", flyer.landing],
-      ["cache", flyer.start],
+      ["cache-drop", flyer.start],
     ]);
   });
 

@@ -8,6 +8,7 @@
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | [`index.html`](../index.html) and [`styles.css`](../src/styles.css)                 | Fullscreen board, HUD, inspector, and menus                         |
 | [`main.ts`](../src/main.ts)                                                         | Input, camera commands, game loop, selection, and inspector updates |
+| [`cell-activity.ts`](../src/cell-activity.ts)                                       | Per-hex event history and event descriptions                        |
 | [`menus.ts`](../src/menus.ts)                                                       | Title, pause, controls, specimen archive, and save flows            |
 | [`simulation.ts`](../src/simulation.ts)                                             | Seeded map and ecology, resources, forms, motes, and snapshots      |
 | [`weather.ts`](../src/weather.ts)                                                   | Cloud patches, sunlight, rain, and evaporation                      |
@@ -63,6 +64,11 @@ while the world clock is paused. They have no effect on simulation time or saves
 The renderer reserves separate bounded queues for primary and detail effects. Detail marks are
 dimmed and appear at closer zoom levels. Resource arrows use separate tracks when a hex takes
 in both energy and water.
+
+The inspector's recent activity reads the same event stream before viewport culling. It keeps up
+to five entries per affected hex, including both endpoints of transfers. Matching events in the
+same tick are grouped. This history belongs to the browser session and resets when the world is
+created or restored.
 
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains

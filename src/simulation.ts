@@ -281,9 +281,11 @@ export type WorldEventKind =
   | "seed"
   | "clear"
   | "collect"
-  | "cache"
+  | "cache-drop"
+  | "cache-release"
   | "pulse"
   | "mature"
+  | "mature-pulse"
   | "egg-laid"
   | "hatch"
   | "pod-formed"
@@ -1109,7 +1111,7 @@ export class Simulation {
       cell.cachedEnergy -= energy;
       cell.energy += energy;
       released += 1;
-      this.onEvent?.("cache", cell);
+      this.onEvent?.("cache-release", cell);
     }
     return released;
   }
@@ -1734,7 +1736,7 @@ export class Simulation {
     }
     cell.energy = clamp(cell.energy + pulse);
     cell.resonance = 1;
-    this.onEvent?.("pulse", cell);
+    this.onEvent?.("mature-pulse", cell);
     if (!canSpread || this.random() >= thing.genome.spread) return 0;
     const target = this.spreadToNeighbor(cell, thing);
     if (!target) return 0;
@@ -1930,7 +1932,7 @@ export class Simulation {
     } else if (wetLanding) {
       this.onEvent?.("splash", destination);
     }
-    if (droppedEnergy > 0) this.onEvent?.("cache", cell);
+    if (droppedEnergy > 0) this.onEvent?.("cache-drop", cell);
   }
 
   private feed(cell: SimulationCell, thing: Thing): number {

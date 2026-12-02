@@ -19,9 +19,13 @@ diamonds when a mote picks up a trait or a form lays an egg, and arrows when pod
 resources travel between hexes. Zoom in for quieter details such as mote feeding and salt
 dissolving. With reduced motion enabled, the marks stay still until they disappear.
 
+Open **Recent activity** in the inspector for a single habitat hex to see its last five entries,
+newest first. Transfers show the other hex and the direction, and repeats in the same tick appear
+together. Activity starts fresh whenever you start or load a world.
+
 **Release cache** is available when a selected hex has an energy cache and room for its charge. The
-action puts the stored energy into that hex immediately. Energy that cannot fit stays in the cache.
-Use the overview finder to locate an **Energy cache**.
+action puts the stored energy into that hex immediately and sends a gold ripple across it. Energy
+that cannot fit stays in the cache. Use the overview finder to locate an **Energy cache**.
 
 **Menu → Specimens** keeps the latest 12 collected forms. Choose a specimen, select the cells where
 you want copies, and use **Plant**. To cancel before planting, use the **×** beside the specimen
