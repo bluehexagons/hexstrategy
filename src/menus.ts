@@ -116,7 +116,11 @@ export function setupMenus(actions: GameActions): void {
 
   function show(next: MenuPage, title: string, message = ""): void {
     page = next;
-    heading.textContent = title;
+    if (next === "title") {
+      const accent = document.createElement("span");
+      accent.textContent = "Hex";
+      heading.replaceChildren(accent, " Strategy");
+    } else heading.textContent = title;
     status.textContent = message;
     dialog.classList.toggle("title-mode", root === "title");
     dialog.classList.toggle("title-home", next === "title");
@@ -143,7 +147,11 @@ export function setupMenus(actions: GameActions): void {
 
   async function updateSaves(): Promise<void> {
     slots = await listSaves();
-    continueButton.disabled = slots.length === 0;
+    const latest = newestSave();
+    continueButton.hidden = continueButton.disabled = !latest;
+    dialog.querySelector("#continue-info")!.textContent = latest
+      ? `Tick ${latest.ticks} · ${latest.samples} samples`
+      : "";
     continueButton.classList.toggle("primary", slots.length > 0);
     newGameButton.classList.toggle("primary", slots.length === 0);
   }
@@ -520,6 +528,18 @@ export function setupMenus(actions: GameActions): void {
   button("controls-back-button").addEventListener("click", back);
   button("cancel-button").addEventListener("click", back);
   confirmButton.addEventListener("click", () => confirmation?.());
+  dialog.addEventListener("keydown", (event) => {
+    if (page !== root || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const choices = [
+      ...dialog.querySelectorAll<HTMLButtonElement>(`#${root}-menu button:enabled:not([hidden])`),
+    ];
+    const current = choices.findIndex((choice) => choice === document.activeElement);
+    const down = event.key === "ArrowDown";
+    const index = current < 0 ? (down ? 0 : choices.length - 1) : current + (down ? 1 : -1);
+    event.preventDefault();
+    choices[(index + choices.length) % choices.length]?.focus();
+  });
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     back();

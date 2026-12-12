@@ -284,7 +284,10 @@
     <dialog id="game-menu" class="game-menu" aria-labelledby="menu-heading">
       <div class="menu-art" aria-hidden="true">
         <picture>
-          <source media="(max-width: 560px)" srcset="./src/art/title-mobile.webp" />
+          <source
+            media="(max-height: 480px) and (orientation: landscape)"
+            srcset="./src/art/title-mobile.webp"
+          />
           <img src="./src/art/title-desktop.webp" width="1918" height="1800" alt="" />
         </picture>
       </div>
@@ -294,20 +297,56 @@
           <h1 id="menu-heading" tabindex="-1">Hex Strategy</h1>
         </div>
         <div class="menu-page" id="title-menu">
-          <button class="menu-button" id="continue-button" type="button" disabled>Continue</button>
+          <p class="intro">
+            Grow forms, shape habitats and collect specimens in a living hex world.
+          </p>
+          <button class="menu-button" id="continue-button" type="button" hidden disabled>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4l13 8-13 8Z" /></svg
+            ><span>Continue<small id="continue-info"></small></span>
+          </button>
           <button class="menu-button primary" id="new-game-button" type="button" disabled>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" /></svg>
             New game
           </button>
-          <button class="menu-button" id="title-load-button" type="button">Load game</button>
-          <button class="menu-button" id="title-controls-button" type="button">Controls</button>
+          <button class="menu-button" id="title-load-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 19V5h7l2 3h9v11Z M3 11h18" /></svg
+            >Load game
+          </button>
+          <button class="menu-button" id="title-controls-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z" /></svg
+            >Controls
+          </button>
         </div>
         <div class="menu-page" id="pause-menu" hidden>
-          <button class="menu-button primary" id="resume-button" type="button">Resume</button>
-          <button class="menu-button" id="save-button" type="button">Save game</button>
-          <button class="menu-button" id="specimens-button" type="button">Specimens</button>
-          <button class="menu-button" id="pause-load-button" type="button">Load game</button>
-          <button class="menu-button" id="pause-controls-button" type="button">Controls</button>
+          <button class="menu-button primary" id="resume-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4l13 8-13 8Z" /></svg>Resume
+          </button>
+          <button class="menu-button" id="save-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M4 4h13l3 3v13H4ZM8 20v-7h8v7M9 4v5h6V4" /></svg
+            >Save game
+          </button>
+          <button class="menu-button" id="specimens-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M12 22V12Q2 13 3 4Q12 3 12 12Q12 6 21 6Q21 15 12 15" /></svg
+            >Specimens
+          </button>
+          <button class="menu-button" id="pause-load-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 19V5h7l2 3h9v11Z M3 11h18" /></svg
+            >Load game
+          </button>
+          <button class="menu-button" id="pause-controls-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z" /></svg
+            >Controls
+          </button>
           <button class="menu-button" id="return-title-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M9 5l-6 6 6 6M3 11h11q7 0 7 8" />
+            </svg>
             Save and return to title
           </button>
         </div>
@@ -339,156 +378,156 @@
           <button class="menu-button secondary" id="lineage-back-button" type="button">Back</button>
         </div>
         <div class="menu-page" id="controls-menu" hidden>
-          <dl class="control-list">
-            <div>
-              <dt>Select</dt>
-              <dd>
+          <button class="menu-button secondary" id="controls-back-button" type="button">
+            ← Back
+          </button>
+          <div class="control-list">
+            <details open>
+              <summary>Select</summary>
+              <p>
                 Click or tap a hex. Drag with the left mouse button to select several. Hold
                 <kbd>Shift</kbd> to add to the selection, or turn on <strong>Multi</strong> to
                 toggle individual hexes. Use <strong>Find mature</strong> to jump to a mature form.
-              </dd>
-            </div>
-            <div>
-              <dt>Map cursor</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Map cursor</summary>
+              <p>
                 Move with the arrow keys and press <kbd>Enter</kbd> to select. Hold
                 <kbd>Shift</kbd> with <kbd>Enter</kbd> to add a hex, or hold <kbd>Shift</kbd> with
                 the arrows to pan the camera.
-              </dd>
-            </div>
-            <div>
-              <dt>Pan</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Pan</summary>
+              <p>
                 Drag with one finger, a pen, or the right mouse button. Swipe sideways on a trackpad
                 or hold <kbd>Shift</kbd> while scrolling. You can also hold <kbd>Space</kbd> and
                 drag, or choose a point on the overview.
-              </dd>
-            </div>
-            <div>
-              <dt>Zoom</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Zoom</summary>
+              <p>
                 Pinch, scroll vertically, or press <kbd>+</kbd> and <kbd>−</kbd>. Press
                 <kbd>0</kbd> to recenter.
-              </dd>
-            </div>
-            <div>
-              <dt>Cell actions</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Cell actions</summary>
+              <p>
                 <kbd>A</kbd> seeds a form. <kbd>S</kbd> adds energy and releases a mote from a
                 source. <kbd>D</kbd> clears forms, eggs, and imprints. Select a hex with a mature
                 form and choose <strong>Collect</strong> in Cell Actions. Each action shows how many
                 selected hexes it applies to when several are selected.
-              </dd>
-            </div>
-            <div>
-              <dt>Inspect</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Inspect</summary>
+              <p>
                 Open the inspector for a selected hex. <strong>Recent activity</strong> shows its
                 latest events, including which hex sent or received a transfer.
-              </dd>
-              <dd>
+              </p>
+              <p>
                 In <strong>Overview</strong>, choose a target and press <strong>Find</strong>. On
                 compact screens, open the overview with <strong>Map</strong>. From a result, use
                 <strong>Next match</strong> to keep looking or <strong>Select hex</strong>
                 to enable Cell Actions at that location.
-              </dd>
-            </div>
-            <div>
-              <dt>Pause</dt>
-              <dd><kbd>P</kbd> toggles the world clock. <kbd>Esc</kbd> opens the game menu.</dd>
-            </div>
-            <div>
-              <dt>Save</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Pause</summary>
+              <p><kbd>P</kbd> toggles the world clock. <kbd>Esc</kbd> opens the game menu.</p>
+            </details>
+            <details>
+              <summary>Save</summary>
+              <p>
                 Use <strong>Save game</strong> for a manual slot. <strong>Continue</strong> opens
                 the newest save in this browser, including the autosave.
-              </dd>
-            </div>
-            <div>
-              <dt>Ecology</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Ecology</summary>
+              <p>
                 A mature form pulses once after an inherited delay and may seed a neighboring hex.
                 Rooted forms draw energy into their hex. Roaming forms feed and leave energy behind.
                 Flux forms store energy during one phase of the source cycle and release it during
                 the other. Zoom in to see mature forms share energy with neighboring growers of a
                 similar hue.
-              </dd>
-            </div>
-            <div>
-              <dt>Hydration</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Hydration</summary>
+              <p>
                 Basins stay wetter than fields and ridges. Low hydration slows growth, especially
                 for forms with low dormancy. Rooted forms draw in water from nearby hexes. Thirsty
                 roamers seek moist soil or surface pools. Flux forms store and release water as the
                 source cycle changes.
-              </dd>
-              <dd>
+              </p>
+              <p>
                 Excess rain runs downhill and collects in low spots. Blue ovals mark pools. They
                 soak into the soil. New colonies favor moist, energy-rich ground, while deep pools
                 and salt make it harder to settle.
-              </dd>
-              <dd>
+              </p>
+              <p>
                 Choose the <strong>Hydration</strong> map layer or press <kbd>H</kbd> to shade cells
                 by soil moisture. The inspector shows soil hydration and any surface pool.
-              </dd>
-            </div>
-            <div>
-              <dt>Movement</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Movement</summary>
+              <p>
                 Roaming forms spend energy to walk. Some inherit enough lift to fly several hexes in
                 one move, even across voids. Flights cost more than walking, and heavy rain at
                 takeoff or landing grounds them.
-              </dd>
-              <dd>
+              </p>
+              <p>
                 Choose <strong>Roaming specimen</strong> or <strong>Mote</strong> in the overview
                 finder, or open the inspector for a hex that contains one. Check the unit’s details
                 as it moves and use <strong>Locate</strong> to center the camera on its current hex.
-              </dd>
-            </div>
-            <div>
-              <dt>World objects</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>World objects</summary>
+              <p>
                 Gray stone outcrops shelter forms from heat and slow evaporation. Teal seep stones
                 keep soil wetter. Flyers can leave gold energy caches that slowly feed their
                 starting hex. Select a hex with a cache and use <strong>Release cache</strong> to
                 move its stored energy into the hex immediately.
-              </dd>
-              <dd>
+              </p>
+              <p>
                 Roamers eat the orange fruit that rooted forms grow. Direct sun dries the fruit.
                 Well-fed roamers can leave lilac eggs. Fruit makes egg laying more likely. Cold
                 slows incubation. Shallow pools supply water for hatching, while deeper pools stall
                 it.
-              </dd>
-              <dd>
+              </p>
+              <p>
                 Flux forms shed blue pods that drift downhill in heavy rain or runoff and release
                 motes in wet basins. Brown husks soak up pooled rain and runoff and release water
                 into dry soil. Pale salt crusts form in hot, drying basins and dissolve in rain or
                 pools.
-              </dd>
-              <dd>
+              </p>
+              <p>
                 Uncollected mature forms eventually die. Their remains and expired objects become
                 organic litter, which returns energy and water to the soil. It breaks down fastest
                 in warm, damp soil. Runoff carries some litter downhill. Choose
                 <strong>Organic litter</strong> in the finder to see it.
-              </dd>
-            </div>
-            <div>
-              <dt>Weather</dt>
-              <dd>
+              </p>
+            </details>
+            <details>
+              <summary>Weather</summary>
+              <p>
                 Amber patches show where direct sun heats the ground. Dense clouds can block all
                 light. Diagonal blue marks show rain. Choose the <strong>Weather</strong> map layer
                 or press <kbd>W</kbd> for a clearer view of each region’s conditions.
-              </dd>
-              <dd>
+              </p>
+              <p>
                 In the overview finder, choose a weather condition and use <strong>Find</strong> to
                 inspect a matching region. <strong>Next match</strong> keeps looking. Pause the
                 world clock with <kbd>P</kbd> to study the current weather.
-              </dd>
-            </div>
-          </dl>
-          <button class="menu-button secondary" id="controls-back-button" type="button">
-            Back
-          </button>
+              </p>
+            </details>
+          </div>
         </div>
         <div class="menu-page" id="confirm-menu" hidden>
           <p id="confirm-description"></p>

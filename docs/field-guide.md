@@ -5,6 +5,8 @@
 [Cell Actions](#work-with-a-cell) · [Navigation and inspection](#move-and-inspect) ·
 [Forms](#habitats-and-forms) · [Weather and objects](#weather-and-objects) · [Saves](#keep-a-world)
 
+Use ↑ and ↓ on the title or pause menu and press Enter to choose. Open **Controls** and expand a topic for help. Press Esc to go back.
+
 ## Work with a cell
 
 Select one or more hexes to use **Cell Actions**. **Seed** adds a form. **Pulse** adds energy to

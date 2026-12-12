@@ -144,7 +144,6 @@ noscript {
 }
 
 .game-menu.title-mode {
-  --title-rail: clamp(340px, 37vw, 480px);
   inset: 0;
   width: 100%;
   height: 100dvh;
@@ -162,10 +161,9 @@ noscript {
 
 .title-mode .menu-art {
   position: fixed;
-  inset: 0 0 0 var(--title-rail);
+  inset: 0;
   display: block;
   overflow: hidden;
-  border-left: 1px solid var(--line);
   background: #131a19;
   pointer-events: none;
 }
@@ -175,7 +173,15 @@ noscript {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: brightness(1.15);
+  filter: saturate(1.25) brightness(1.25);
+}
+.menu-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #080f11 0%, #080f11ed 18%, #080f1188 40%, transparent 70%),
+    linear-gradient(0deg, #060e1244, transparent 40%);
 }
 
 .menu-panel {
@@ -187,10 +193,13 @@ noscript {
 }
 
 .title-mode .menu-panel {
-  width: min(var(--title-rail), 100%);
+  width: min(530px, 100%);
   min-height: 100%;
-  padding: max(26px, var(--safe-top)) max(clamp(24px, 4vw, 60px), var(--safe-right))
-    max(26px, var(--safe-bottom)) max(clamp(24px, 4vw, 60px), var(--safe-left));
+  padding: max(24px, var(--safe-top)) 24px max(24px, var(--safe-bottom)) max(7vw, var(--safe-left));
+}
+.title-mode:not(.title-home) .menu-panel {
+  background: #0e1718f7;
+  padding-inline: max(24px, 4vw, var(--safe-left), var(--safe-right));
 }
 
 .menu-heading {
@@ -210,23 +219,68 @@ noscript {
 }
 
 .title-home .menu-heading {
-  display: grid;
-  justify-items: start;
-  gap: 14px;
+  gap: 0;
+  position: relative;
 }
-
 .title-home .menu-heading .hex-mark {
-  width: 36px;
+  position: absolute;
+  width: 0.74em;
+  top: 0.09em;
+  left: 0;
+  font-size: clamp(54px, min(7.4vw, 12dvh), 112px);
 }
-
 .title-home .menu-heading h1 {
-  font-size: clamp(40px, 4.6vw, 72px);
-  font-weight: 760;
-  letter-spacing: -0.055em;
-  line-height: 1;
-  text-wrap: normal;
+  font-size: clamp(54px, min(7.4vw, 12dvh), 112px);
+  font-weight: 800;
+  letter-spacing: -0.065em;
+  line-height: 0.94;
 }
-
+.title-home h1 span {
+  display: block;
+  padding-left: 0.86em;
+  color: var(--acid);
+}
+.intro {
+  color: #c9d6d1;
+  margin: 0 0 18px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+#title-menu .menu-button,
+#pause-menu .menu-button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 9px;
+  min-height: 52px;
+}
+.menu-button svg {
+  width: 21px;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.menu-button.primary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  margin-right: 6px;
+  transform: rotate(45deg);
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+}
+#continue-info {
+  display: block;
+  font: 12px/1.5 var(--mono);
+}
+#return-title-button {
+  margin-top: 8px;
+  background: transparent;
+}
 .menu-page {
   display: grid;
   gap: 8px;
@@ -457,24 +511,30 @@ button.primary:not(:disabled) {
   margin: 0;
 }
 
-.control-list div {
-  display: grid;
-  grid-template-columns: minmax(65px, 0.36fr) 1fr;
-  gap: 12px;
-  padding-bottom: 8px;
+.control-list details {
   border-bottom: 1px solid var(--line);
 }
-
-.control-list dt {
-  font-size: 13px;
-  font-weight: 700;
+.control-list summary {
+  scroll-margin-top: 60px;
+  padding: 12px 2px;
+  cursor: pointer;
+  font-weight: 650;
 }
-
-.control-list dd {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.45;
+.control-list details[open] summary {
+  color: var(--acid);
+}
+.control-list p {
+  margin: 0 0 14px;
+  color: #c3cfca;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#controls-back-button {
+  position: sticky;
+  top: 4px;
+  width: 100%;
+  z-index: 1;
+  box-shadow: 0 0 0 5px var(--panel);
 }
 
 .loading-track {
@@ -1337,36 +1397,29 @@ button.primary:not(:disabled) {
     padding-inline: 5px;
   }
 
-  .game-menu.title-mode {
-    --title-rail: 100%;
+  .title-home .menu-art img {
+    object-position: right 30%;
   }
-
-  .title-mode .menu-art {
-    display: none;
+  .title-home .menu-art {
+    height: min(60dvh, 95vw);
   }
-
-  .title-mode.title-home {
-    --title-art-height: clamp(118px, 35dvh, 280px);
+  .game-menu.title-home {
+    background: #080f11;
   }
-
-  .title-mode.title-home .menu-art {
-    position: absolute;
-    inset: 0 0 auto;
-    display: block;
-    height: var(--title-art-height);
-    border-bottom: 1px solid var(--line);
-    border-left: 0;
+  .title-home .menu-art::after {
+    background: linear-gradient(0deg, #080f11 0%, #080f11aa 26%, transparent 70%);
   }
-
   .title-mode.title-home .menu-panel {
-    align-content: start;
-    padding-top: calc(var(--title-art-height) + clamp(26px, 6dvh, 52px));
+    align-content: end;
+    padding-inline: max(24px, var(--safe-left), var(--safe-right));
+    padding-bottom: max(7dvh, var(--safe-bottom));
+    width: min(390px, 100%);
+    margin: auto;
   }
-
+  .title-home .menu-heading h1,
   .title-home .menu-heading .hex-mark {
-    display: none;
+    font-size: clamp(47px, 14vw, 64px);
   }
-
   .action-dock {
     right: var(--edge-right);
     left: var(--edge-left);
@@ -1568,20 +1621,24 @@ button.primary:not(:disabled) {
     gap: 15px;
   }
 
-  .title-home .menu-heading {
-    gap: 10px;
+  .title-home .menu-heading .hex-mark {
+    display: none;
   }
-
   .title-home .menu-heading h1 {
-    font-size: clamp(36px, 5.5vw, 54px);
+    font-size: clamp(32px, 5.5vw, 48px);
   }
-
+  .title-home h1 span {
+    display: inline;
+    padding: 0;
+  }
+  .intro {
+    display: none;
+  }
+  #title-menu .menu-button {
+    min-height: 44px;
+  }
   .title-home .menu-page {
     margin-top: 0;
-  }
-
-  .title-mode.title-home {
-    --title-art-height: 100px;
   }
 }
 
