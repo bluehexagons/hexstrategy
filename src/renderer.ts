@@ -18,6 +18,7 @@ import {
 } from "./simulation";
 import { hexKey, type HexCoordinate } from "./hex";
 import { hashNoise } from "./noise";
+import { engrave, terrainInk, traceContours } from "./landscape";
 import { paintSpecimen } from "./specimen-art";
 import {
   WEATHER_LABELS,
@@ -52,7 +53,7 @@ export interface ViewBounds {
 const SQRT_THREE = Math.sqrt(3);
 const MINIMUM_HEX_SIZE = 7;
 const STARTING_HEX_SIZE = 21;
-const MAXIMUM_HEX_SIZE = 72;
+const MAXIMUM_HEX_SIZE = 148;
 const STARTING_ZOOM = 3.2;
 const MAX_HIGH_DPI_PIXELS = 4_200_000;
 const MAX_TERRAIN_MARGIN = 144;
@@ -82,12 +83,12 @@ const HEX_CORNERS = Array.from({ length: 6 }, (_, index) => {
   return { x: Math.cos(angle), y: Math.sin(angle) };
 });
 const TERRAIN_COLORS: Readonly<
-  Record<Terrain, { readonly fill: string; readonly stroke: string; readonly overview: string }>
+  Record<Terrain, { readonly stroke: string; readonly overview: string }>
 > = {
-  field: { fill: "#171f1f", stroke: "#2b3836", overview: "#263532" },
-  basin: { fill: "#14282e", stroke: "#2a414b", overview: "#28515d" },
-  ridge: { fill: "#24212b", stroke: "#3d3547", overview: "#473b52" },
-  void: { fill: "#090d10", stroke: "#1b2529", overview: "#0e1417" },
+  field: { stroke: "#2b3836", overview: "#263532" },
+  basin: { stroke: "#2a414b", overview: "#28515d" },
+  ridge: { stroke: "#3d3547", overview: "#473b52" },
+  void: { stroke: "#1b2529", overview: "#0e1417" },
 };
 const SELECTION_COLOR = "#c1e68a";
 const INSPECTION_COLOR = "#91d8d0";
@@ -901,10 +902,11 @@ export class BoardRenderer {
         const cell = world.cellAt(hexKey({ column, row }));
         if (!cell) continue;
         const center = this.center(cell);
-        this.drawTerrain(context, cell, center);
+        this.drawTerrain(context, cell, center, world);
         tiles.push({ cell, center });
       }
     }
+    if (this.hexSize >= 13) traceContours(context, tiles, world.columns, this.hexSize);
     this.terrainView = { world, hexSize: this.hexSize, origin: this.origin, surface, tiles };
     return this.terrainView;
   }
@@ -1077,8 +1079,8 @@ export class BoardRenderer {
       pixels.data[offset + 1] = sunny ? 158 : 15 + (rain > 0 ? 10 + rainLight * 74 : 0);
       pixels.data[offset + 2] = sunny ? 74 : 37 + (rain > 0 ? 16 + rainLight * 88 : 0);
       pixels.data[offset + 3] = sunny
-        ? ((sunlight - 0.62) / 0.38) * 102
-        : Math.max(rain ? 106 : 0, ((0.62 - sunlight) / 0.62) * 176);
+        ? ((sunlight - 0.62) / 0.38) * 70
+        : Math.max(rain ? 106 : 0, ((0.62 - sunlight) / 0.62) * 133);
     }
     context.putImageData(pixels, 0, 0);
     this.weatherWorld = world;
@@ -1144,17 +1146,31 @@ export class BoardRenderer {
     context: CanvasRenderingContext2D,
     cell: SimulationCell,
     center: Point,
+    world: Simulation,
   ): void {
     const palette = TERRAIN_COLORS[cell.terrain];
     this.hexPath(context, center, this.hexSize * 0.98);
-    context.fillStyle = palette.fill;
+    const northwest = world.cellAt(
+      hexKey({ column: cell.column - 1 + (cell.row & 1), row: cell.row - 1 }),
+    );
+    context.fillStyle = terrainInk(cell, northwest);
     context.fill();
 
     context.strokeStyle = palette.stroke;
     context.lineWidth = terrainLineWidth(this.hexSize);
     context.stroke();
 
-    if (cell.buildable && this.hexSize >= 16) this.drawTerrainDetail(context, cell, center);
+    if (this.hexSize >= 16) {
+      const edge = this.hexSize * 0.92;
+      context.beginPath();
+      context.moveTo(center.x - edge * 0.866, center.y - edge * 0.5);
+      context.lineTo(center.x, center.y - edge);
+      context.lineTo(center.x + edge * 0.866, center.y - edge * 0.5);
+      context.strokeStyle = "#e1fff617";
+      context.lineWidth = Math.max(0.75, edge * 0.022);
+      context.stroke();
+      engrave(context, cell, center, this.hexSize, world.seed);
+    }
 
     if (!cell.buildable && this.hexSize >= DETAIL_HEX_SIZE) {
       context.strokeStyle = "rgba(235, 92, 91, 0.2)";
@@ -1166,59 +1182,6 @@ export class BoardRenderer {
       context.lineTo(center.x - this.hexSize * 0.22, center.y + this.hexSize * 0.22);
       context.stroke();
     }
-  }
-
-  // Paint into the terrain cache. Anchor flecks to the tile so camera moves never reshuffle them.
-  private drawTerrainDetail(
-    context: CanvasRenderingContext2D,
-    cell: SimulationCell,
-    center: Point,
-  ): void {
-    const size = this.hexSize;
-    const variation = hashNoise(cell.column, cell.row, 71);
-    const edge = size * 0.92;
-    const halfWidth = (edge * SQRT_THREE) / 2;
-    context.beginPath();
-    context.moveTo(center.x - halfWidth, center.y + edge / 2);
-    context.lineTo(center.x - halfWidth, center.y - edge / 2);
-    context.lineTo(center.x, center.y - edge);
-    context.lineTo(center.x + halfWidth, center.y - edge / 2);
-    context.lineWidth = Math.max(0.8, size * 0.026);
-    context.strokeStyle = variation > 0.65 ? "#c8f4ee17" : "#c8f4ee0c";
-    context.stroke();
-
-    if (variation > 0.34) return;
-    const offset = hashNoise(cell.column, cell.row, 32) - 0.5;
-    const x = center.x + offset * size;
-    const y = center.y + (hashNoise(cell.column, cell.row, 57) - 0.5) * size;
-    const unit = size * (0.08 + variation * 0.1);
-    context.beginPath();
-    if (cell.terrain === "field") {
-      const lean = offset * unit * 1.6;
-      context.strokeStyle = "#b3e6ad40";
-      context.moveTo(x - unit * 1.5 + lean, y - unit * 0.6);
-      context.lineTo(x - unit * 0.6, y + unit);
-      context.moveTo(x, y + unit * 0.5);
-      context.lineTo(x + lean, y - unit * 1.5);
-      context.moveTo(x + unit * 0.8, y + unit);
-      context.lineTo(x + unit * 1.7 + lean, y - unit * 0.4);
-    } else if (cell.terrain === "basin") {
-      context.strokeStyle = "#9ddcf043";
-      context.moveTo(x - unit * 2, y);
-      context.lineTo(x + unit, y);
-      context.moveTo(x, y + unit);
-      context.lineTo(x + unit * 2, y + unit);
-    } else {
-      context.strokeStyle = "#dcc6ef42";
-      context.moveTo(x - unit * 2, y + unit);
-      context.lineTo(x - unit * 0.5, y - unit);
-      context.lineTo(x + unit, y + unit);
-      context.moveTo(x + unit * 0.4, y + unit * 0.2);
-      context.lineTo(x + unit * 1.2, y - unit * 0.6);
-      context.lineTo(x + unit * 2, y + unit * 0.6);
-    }
-    context.lineWidth = Math.max(1, unit * 0.42);
-    context.stroke();
   }
 
   private drawCellEffects(cell: SimulationCell, center: Point): void {
@@ -1394,7 +1357,8 @@ export class BoardRenderer {
     } else {
       this.hexPath(context, center, this.hexSize * 0.86);
       context.strokeStyle = kind === "inspected" ? INSPECTION_COLOR : "rgba(236, 245, 242, 0.64)";
-      context.lineWidth = kind === "inspected" ? 2 : Math.max(0.8, this.hexSize * 0.04);
+      context.lineWidth =
+        kind === "inspected" ? 2 : Math.min(2, Math.max(0.8, this.hexSize * 0.04));
       context.stroke();
     }
   }
@@ -1532,8 +1496,8 @@ export class BoardRenderer {
       thingCount > 0 &&
       cell.things.some(({ phase }) => phase === "growing")
     ) {
-      const barWidth = this.hexSize * 0.86;
-      const barHeight = Math.max(1.5, this.hexSize * 0.07);
+      const barWidth = Math.min(82, this.hexSize * 0.86);
+      const barHeight = Math.min(4, Math.max(1.5, this.hexSize * 0.07));
       const startX = center.x - barWidth / 2;
       const startY = center.y + this.hexSize * 0.62;
       context.save();
@@ -1542,7 +1506,7 @@ export class BoardRenderer {
       context.fillStyle = "#7fc943";
       context.fillRect(startX, startY, barWidth * leadingProgress, barHeight);
       context.strokeStyle = "rgba(226, 240, 234, 0.7)";
-      context.lineWidth = Math.max(0.5, this.hexSize * 0.022);
+      context.lineWidth = Math.min(1, Math.max(0.5, this.hexSize * 0.022));
       context.strokeRect(startX, startY, barWidth, barHeight);
       context.restore();
     }

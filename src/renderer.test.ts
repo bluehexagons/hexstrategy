@@ -47,6 +47,19 @@ describe("calculateHexSize", () => {
 });
 
 describe("camera", () => {
+  it("preserves the targeted hex and close-up scale through camera restore", () => {
+    const { renderer, world } = cameraFixture();
+    const point = { x: 140, y: 300 };
+    const target = renderer.cellAtPoint(world, point.x, point.y);
+    renderer.zoomAt(12, point);
+    expect(renderer.cellAtPoint(world, point.x, point.y)).toBe(target);
+    const saved = renderer.position;
+    renderer.resetCamera();
+    renderer.restorePosition(saved);
+    expect(renderer.camera.hexSize).toBeGreaterThan(120);
+    expect(renderer.cellAtPoint(world, point.x, point.y)).toBe(target);
+  });
+
   it("keeps the canvas at the same size until the viewport or pixel ratio changes", () => {
     const { display, renderer, setTransform, world } = cameraFixture();
 

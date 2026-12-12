@@ -12,6 +12,7 @@ cell level.
 | --------------- | ------------------------------------------------------------------------------------------ | ----------------------------------- |
 | Habitat balance | Playtest how pool depth, water transfer, heat, and salt combine over a full source cycle.  | [Proposed plan](habitat-balance.md) |
 | Observation     | Use habitat playtests to identify which changes in lineage behavior need clearer feedback. | Candidate                           |
+| Procedural art  | Generate terrain, organisms and menus from world data.                                     | [In progress](procedural-art.md)    |
 | Visual feedback | Show brief board cues and preserve recent events in the hex inspector.                     | [Done](interaction-effects.md)      |
 | Performance     | Keep zoomed-out play and weather or hydration overlays responsive as systems evolve.       | Ongoing                             |
 
