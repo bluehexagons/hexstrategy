@@ -187,6 +187,11 @@ export function paintSpecimen(
   context.lineJoin = "round";
   context.lineCap = "round";
   context.globalAlpha = opacity;
+  if (!imprint && size >= 12) {
+    context.strokeStyle = "#050a10a6";
+    context.lineWidth = 0.15;
+    context.stroke(art.outline);
+  }
   context.fillStyle = mature?.fill ?? art.fill;
   context.strokeStyle = mature?.stroke ?? art.stroke;
   context.lineWidth = Math.max(mature ? 1.15 : 0.85, size * (mature ? 0.072 : 0.052)) / size;

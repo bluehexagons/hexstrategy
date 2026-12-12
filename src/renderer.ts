@@ -1119,6 +1119,8 @@ export class BoardRenderer {
     context.lineWidth = terrainLineWidth(this.hexSize);
     context.stroke();
 
+    if (cell.buildable && this.hexSize >= 16) this.drawTerrainDetail(context, cell, center);
+
     if (!cell.buildable && this.hexSize >= DETAIL_HEX_SIZE) {
       context.strokeStyle = "rgba(235, 92, 91, 0.2)";
       context.lineWidth = Math.max(0.8, this.hexSize * 0.035);
@@ -1129,6 +1131,59 @@ export class BoardRenderer {
       context.lineTo(center.x - this.hexSize * 0.22, center.y + this.hexSize * 0.22);
       context.stroke();
     }
+  }
+
+  // Paint into the terrain cache. Anchor flecks to the tile so camera moves never reshuffle them.
+  private drawTerrainDetail(
+    context: CanvasRenderingContext2D,
+    cell: SimulationCell,
+    center: Point,
+  ): void {
+    const size = this.hexSize;
+    const variation = hashNoise(cell.column, cell.row, 71);
+    const edge = size * 0.92;
+    const halfWidth = (edge * SQRT_THREE) / 2;
+    context.beginPath();
+    context.moveTo(center.x - halfWidth, center.y + edge / 2);
+    context.lineTo(center.x - halfWidth, center.y - edge / 2);
+    context.lineTo(center.x, center.y - edge);
+    context.lineTo(center.x + halfWidth, center.y - edge / 2);
+    context.lineWidth = Math.max(0.8, size * 0.026);
+    context.strokeStyle = variation > 0.65 ? "#c8f4ee17" : "#c8f4ee0c";
+    context.stroke();
+
+    if (variation > 0.34) return;
+    const offset = hashNoise(cell.column, cell.row, 32) - 0.5;
+    const x = center.x + offset * size;
+    const y = center.y + (hashNoise(cell.column, cell.row, 57) - 0.5) * size;
+    const unit = size * (0.08 + variation * 0.1);
+    context.beginPath();
+    if (cell.terrain === "field") {
+      const lean = offset * unit * 1.6;
+      context.strokeStyle = "#b3e6ad40";
+      context.moveTo(x - unit * 1.5 + lean, y - unit * 0.6);
+      context.lineTo(x - unit * 0.6, y + unit);
+      context.moveTo(x, y + unit * 0.5);
+      context.lineTo(x + lean, y - unit * 1.5);
+      context.moveTo(x + unit * 0.8, y + unit);
+      context.lineTo(x + unit * 1.7 + lean, y - unit * 0.4);
+    } else if (cell.terrain === "basin") {
+      context.strokeStyle = "#9ddcf043";
+      context.moveTo(x - unit * 2, y);
+      context.lineTo(x + unit, y);
+      context.moveTo(x, y + unit);
+      context.lineTo(x + unit * 2, y + unit);
+    } else {
+      context.strokeStyle = "#dcc6ef42";
+      context.moveTo(x - unit * 2, y + unit);
+      context.lineTo(x - unit * 0.5, y - unit);
+      context.lineTo(x + unit, y + unit);
+      context.moveTo(x + unit * 0.4, y + unit * 0.2);
+      context.lineTo(x + unit * 1.2, y - unit * 0.6);
+      context.lineTo(x + unit * 2, y + unit * 0.6);
+    }
+    context.lineWidth = Math.max(1, unit * 0.42);
+    context.stroke();
   }
 
   private drawCellEffects(cell: SimulationCell, center: Point): void {
@@ -1282,6 +1337,15 @@ export class BoardRenderer {
     context.save();
     context.translate(center.x, center.y);
     context.rotate(Math.PI / 4);
+    if (this.hexSize >= 16) {
+      const glow = context.createRadialGradient(0, 0, 0, 0, 0, radius * 3);
+      glow.addColorStop(0, `hsla(${generator.hue} 95% 65% / 0.45)`);
+      glow.addColorStop(1, `hsla(${generator.hue} 95% 65% / 0)`);
+      context.fillStyle = glow;
+      context.fillRect(-radius * 3, -radius * 3, radius * 6, radius * 6);
+      context.fillStyle = "#eeffff";
+      context.fillRect(-radius * 0.33, -radius * 0.33, radius * 0.66, radius * 0.66);
+    }
     context.fillStyle = `hsla(${generator.hue} 78% 46% / ${0.18 + pulse * 0.08})`;
     context.strokeStyle = `hsl(${generator.hue} 88% 72%)`;
     context.lineWidth = Math.max(0.75, this.hexSize * 0.045);
