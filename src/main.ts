@@ -76,6 +76,10 @@ type MovingUnit =
 type InspectorMarkup = { profile: string; details: string };
 
 const game = element("game", HTMLElement);
+const showControlsButton = element("show-controls-button", HTMLButtonElement);
+const statsPanel = element("world-stats", HTMLDetailsElement);
+const actionButtons = element("action-buttons", HTMLDivElement);
+const dismissSelection = element("dismiss-selection", HTMLButtonElement);
 const inspector = element("inspector", HTMLDetailsElement);
 const inspectorSummary = inspector.querySelector("summary")!;
 const canvas = element("game-canvas", HTMLCanvasElement);
@@ -610,7 +614,8 @@ function updateOverview(): void {
   const percent = renderer.camera.zoomPercent;
   const zoom = coarsePointerQuery.matches ? `${(percent / 100).toFixed(1)}×` : `${percent}%`;
   if (zoomValue.textContent !== zoom) zoomValue.textContent = zoom;
-  if (!overviewPanel.hidden) renderer.drawOverview(overviewCanvas, simulation);
+  if (!overviewPanel.hidden && showControlsButton.hidden)
+    renderer.drawOverview(overviewCanvas, simulation);
   overviewDirty = false;
 }
 
@@ -651,13 +656,22 @@ function seedCapacity(population?: number): number {
 function syncCellActions(population?: number): void {
   const cells = inspectedCell ? [] : selectedCells();
   const single = cells.length === 1 ? cells[0] : undefined;
+  const hasTargets = cells.length > 0;
+  if (
+    !hasTargets &&
+    (document.activeElement === dismissSelection || actionButtons.contains(document.activeElement))
+  )
+    canvas.focus();
+  dismissSelection.hidden = actionButtons.hidden = !hasTargets;
+  const heading = hasTargets ? "Cell Actions" : inspectedCell ? "Inspecting" : "Select a hex";
+  if (cellActionsHeading.textContent !== heading) cellActionsHeading.textContent = heading;
   const target = inspectedCell
     ? "Viewing only"
     : single
       ? `Cell ${single.column + 1}.${single.row + 1}`
       : cells.length > 0
         ? `${cells.length} selected`
-        : "No selection";
+        : "to seed or pulse";
   if (cellActionTarget.textContent !== target) cellActionTarget.textContent = target;
   for (const { button, label, count, accepts, limit } of cellActions) {
     let eligible = 0;
@@ -722,6 +736,11 @@ function syncSelection(population?: number): void {
   nextObjectButton.hidden = !inspectedCell;
   locateUnitButton.hidden = !inspectedUnit;
   selectInspectedButton.hidden = !inspectedCell;
+  if (!inspectedCell && count === 0) {
+    if (inspector.contains(document.activeElement)) canvas.focus();
+    inspector.open = false;
+    inspector.hidden = true;
+  } else inspector.hidden = false;
   if (inspector.open) renderSelection();
   syncCellActions(population);
   updateCanvasDescription();
@@ -915,6 +934,7 @@ function startWorld(saved?: SavedGame): void {
   objectTypeSelect.value = "";
   keyboardMode = false;
   multiSelectMode = false;
+  statsPanel.open = false;
   inspector.open = false;
   setOverviewOpen(!compactCameraQuery.matches);
   selectionModeButton.setAttribute("aria-pressed", "false");
@@ -938,7 +958,17 @@ function resetInput(): void {
   canvas.classList.remove("pan-ready", "panning");
 }
 
+function setControlsHidden(hidden: boolean): void {
+  game.classList.toggle("board-only", hidden);
+  showControlsButton.hidden = !hidden;
+  canvas.focus({ preventScroll: true });
+  queueCameraRedraw();
+}
+
+showControlsButton.addEventListener("click", () => setControlsHidden(false));
+
 function pauseGame(): void {
+  if (!showControlsButton.hidden) setControlsHidden(false);
   gameActive = false;
   stopFrames();
   drawWorld(performance.now(), false);
@@ -1295,6 +1325,23 @@ window.addEventListener("keydown", (event) => {
   )
     return;
   switch (event.key.toLowerCase()) {
+    case "f":
+      if (!event.repeat) setControlsHidden(showControlsButton.hidden === true);
+      break;
+    case "x":
+      if (!event.repeat && !dismissSelection.hidden) dismissSelection.click();
+      break;
+    case "c":
+      if (!event.repeat) collectButton.click();
+      break;
+    case "i":
+      if (!showControlsButton.hidden) setControlsHidden(false);
+      if (!event.repeat && !inspector.hidden) inspector.open = !inspector.open;
+      break;
+    case "m":
+      if (!showControlsButton.hidden) setControlsHidden(false);
+      if (!event.repeat) overviewToggle.click();
+      break;
     case "a":
       if (!event.repeat) runSeedAction();
       break;
@@ -1371,6 +1418,7 @@ canvas.addEventListener("focus", () => {
 for (const { button, run } of cellActions) {
   button.addEventListener("click", () => run(actionKeys()));
 }
+dismissSelection.addEventListener("click", deselectCells);
 deselectButton.addEventListener("click", () => {
   if (inspectedCell) stopViewing();
   else deselectCells();
@@ -1551,14 +1599,16 @@ mapLayerSelect.addEventListener("change", () => {
   const layer = mapLayerSelect.value;
   if (layer === "terrain" || layer === "hydration" || layer === "weather") setMapLayer(layer);
 });
-compactCameraQuery.addEventListener("change", () => setOverviewOpen(!compactCameraQuery.matches));
+compactCameraQuery.addEventListener("change", () => {
+  if (compactCameraQuery.matches) setOverviewOpen(false);
+});
 reducedMotionQuery.addEventListener("change", () => {
   boardDirty = true;
   queueFrame();
 });
 overviewToggle.addEventListener("click", () => {
   const open = overviewPanel.hidden === true;
-  if (open) inspector.open = false;
+  if (open && compactCameraQuery.matches) inspector.open = false;
   setOverviewOpen(open);
 });
 
@@ -1658,6 +1708,7 @@ function frame(time: number): void {
 setupMenus({
   start: startWorld,
   pause: pauseGame,
+  hideControls: () => setControlsHidden(true),
   resume: resumeGame,
   leave: () => {
     game.hidden = true;

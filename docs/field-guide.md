@@ -9,7 +9,7 @@ Use ↑ and ↓ on the title or pause menu and press Enter to choose. Open **Con
 
 ## Work with a cell
 
-Select one or more hexes to use **Cell Actions**. **Seed** adds a form. **Pulse** adds energy to
+Select one or more hexes to reveal **Cell Actions**. **Seed** adds a form. **Pulse** adds energy to
 each target and its neighbors. Pulsing a source also releases a mote. **Clear** removes forms,
 eggs, and imprints and deselects the hexes it clears. With several hexes selected, each action
 shows how many it can affect. For example, **Collect 2/5** collects one mature specimen on each of
@@ -17,7 +17,7 @@ two eligible hexes.
 
 Mature forms take on a bolder version of their inherited palette. A thin inset border marks hexes
 with a mature form or a cache that can release energy. Select a hex with a mature form and choose
-**Collect** to leave an imprint and a successor with a mutated genome and shape. Collection also
+**Collect** or press **C** to leave an imprint and a successor with a mutated genome and shape. Collection also
 works while the clock is paused and keeps the hexes selected.
 
 Brief board marks show where Cell Actions land. Watch for ripples when roamers land in a pool,
@@ -39,7 +39,7 @@ you want copies, and use **Plant**. To cancel before planting, use the **×** be
 number. **Compare** shows that specimen’s living lineage by habitat, with form count, highest
 generation, and mean dormancy. **Locate** centers the view on a relative.
 
-The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Use
+The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Choose **Inspect** or press **I** to toggle the inspector. Use **×**, **X** or
 **Deselect cells** to leave selected cells alone. Void cells cannot support forms.
 With nothing selected, the **A**, **S**, and **D** shortcuts can act on the hex under the map cursor.
 From a finder result, choose **Select hex** to target that hex with actions or shortcuts.
@@ -57,7 +57,11 @@ From a finder result, choose **Select hex** to target that hex with actions or s
 | Pause the world clock | P                                                                                                               | Use the pause button               |
 
 Click or tap the overview to jump to another part of the world. When the overview has keyboard focus,
-the arrow keys pan and Enter recenters. On compact screens, **Map** opens the overview.
+the arrow keys pan and Enter recenters. Choose **Map** or press **M** to toggle the overview. It starts closed on compact screens.
+The hex icon beside **Samples** shows world statistics, including the world seed.
+
+Use **Menu → Hide controls** or **F** to watch the board with only **Show controls** visible.
+You can still pan, zoom and select hexes. Choose **Show controls** or press **F** to restore the interface.
 
 Use **Hydration** (H) to see soil moisture from dry brown to wet blue, or **Weather** (W) to see
 current conditions. Press the active layer’s shortcut again to return to **Terrain**. The finder

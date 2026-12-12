@@ -50,9 +50,9 @@ export interface ViewBounds {
 
 const SQRT_THREE = Math.sqrt(3);
 const MINIMUM_HEX_SIZE = 7;
-const STARTING_TOUCH_HEX_SIZE = 18;
+const STARTING_HEX_SIZE = 21;
 const MAXIMUM_HEX_SIZE = 72;
-const STARTING_ZOOM = 2.35;
+const STARTING_ZOOM = 3.2;
 const MAX_HIGH_DPI_PIXELS = 4_200_000;
 const MAX_TERRAIN_MARGIN = 144;
 const ZOOM_SETTLE_MS = 120;
@@ -486,10 +486,7 @@ export class BoardRenderer {
 
   resetCamera(): void {
     this.finishZoom();
-    const touchMinimum = window.matchMedia("(pointer: coarse)").matches
-      ? STARTING_TOUCH_HEX_SIZE
-      : 0;
-    this.hexSize = this.clampHexSize(Math.max(this.fitSize * STARTING_ZOOM, touchMinimum));
+    this.hexSize = this.clampHexSize(Math.max(this.fitSize * STARTING_ZOOM, STARTING_HEX_SIZE));
     this.centerAt({ x: this.mapWidth / 2, y: this.mapHeight / 2 });
   }
 

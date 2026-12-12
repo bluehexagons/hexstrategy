@@ -18,6 +18,7 @@ const AUTOSAVE_INTERVAL_MS = 30_000;
 
 interface GameActions {
   pause(): void;
+  hideControls(): void;
   resume(): void;
   leave(): void;
   start(saved?: SavedGame): void;
@@ -512,6 +513,10 @@ export function setupMenus(actions: GameActions): void {
   }
   newGameButton.addEventListener("click", () => void startFromTitle("new"));
   continueButton.addEventListener("click", () => void startFromTitle("continue"));
+  button("hide-controls-button").addEventListener("click", () => {
+    resume();
+    actions.hideControls();
+  });
   button("resume-button").addEventListener("click", resume);
   button("save-button").addEventListener("click", () => void openSlots("save"));
   button("specimens-button").addEventListener("click", openSpecimens);

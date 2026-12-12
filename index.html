@@ -33,24 +33,32 @@
       <div class="sr-only" id="map-announcer" aria-live="polite" aria-atomic="true"></div>
       <div class="cell-hint" id="cell-hint" aria-hidden="true"></div>
 
+      <button class="hud-button" id="show-controls-button" type="button" hidden>
+        Show controls <kbd>F</kbd>
+      </button>
       <header class="game-header">
         <section class="world-hud hud-panel" aria-label="World status">
-          <div class="world-identity"><small>World seed</small><b id="world-seed"></b></div>
+          <details id="world-stats">
+            <summary title="World statistics" aria-label="World statistics">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 7l9-5 9 5v10l-9 5-9-5ZM8 15v-4m4 4V7m4 8v-6" />
+              </svg>
+            </summary>
+            <div class="telemetry hud-panel">
+              <span><small>World seed</small><b id="world-seed"></b></span>
+              <span><small>Sources</small><b id="source-count">0</b></span>
+              <span><small>Motes</small><b id="mote-count">0</b></span>
+              <span><small>Energy</small><b id="energy-value">0%</b></span>
+              <span><small>Tick</small><b id="tick-count">0</b></span>
+              <span><small>FPS</small><b id="fps-value">–</b></span>
+            </div>
+          </details>
           <div class="telemetry">
             <span><small>Samples</small><b id="sample-count">0</b></span>
             <span><small>Forms</small><b id="thing-count">0</b></span>
             <span class="cycle-stat" title="Sources alternate between high and low output">
               <small>Cycle</small><b id="cycle-value">Surge</b>
             </span>
-            <span class="telemetry-secondary"
-              ><small>Sources</small><b id="source-count">0</b></span
-            >
-            <span class="telemetry-secondary"><small>Motes</small><b id="mote-count">0</b></span>
-            <span class="telemetry-secondary"
-              ><small>Energy</small><b id="energy-value">0%</b></span
-            >
-            <span class="telemetry-secondary"><small>Tick</small><b id="tick-count">0</b></span>
-            <span class="telemetry-secondary"><small>FPS</small><b id="fps-value">–</b></span>
           </div>
           <button
             class="ready-nav"
@@ -83,7 +91,7 @@
 
       <details class="inspector hud-panel" id="inspector">
         <summary>
-          <span id="selection-status">No selection</span>
+          <span class="inspect-label">Inspect</span><span id="selection-status">No selection</span>
           <span class="inspector-chevron" aria-hidden="true"></span>
         </summary>
         <div class="selection-panel">
@@ -124,34 +132,7 @@
       </details>
 
       <section class="action-dock hud-panel" aria-labelledby="cell-actions-heading">
-        <div class="action-toolbar">
-          <div class="cell-action-context">
-            <h2 id="cell-actions-heading" aria-describedby="cell-action-target" tabindex="-1">
-              Cell Actions
-            </h2>
-            <p id="cell-action-target">No selection</p>
-          </div>
-          <button
-            class="hud-button"
-            id="selection-mode-button"
-            type="button"
-            aria-label="Toggle multi-select"
-            aria-pressed="false"
-          >
-            Multi
-          </button>
-          <button
-            class="hud-button clock-button"
-            id="pause-button"
-            type="button"
-            aria-pressed="false"
-            title="Pause the world clock"
-          >
-            <span class="clock-indicator" id="clock-indicator" aria-hidden="true"></span>
-            <span id="clock-label">Pause</span> <kbd aria-hidden="true">P</kbd>
-          </button>
-        </div>
-        <div class="action-buttons">
+        <div class="action-buttons" id="action-buttons" hidden>
           <button
             class="hud-button"
             id="seed-button"
@@ -208,6 +189,46 @@
               ><span class="cell-action-label">Clear</span> <kbd aria-hidden="true">D</kbd></span
             >
             <small class="cell-action-count" hidden></small>
+          </button>
+        </div>
+        <div class="action-toolbar">
+          <div class="cell-action-context">
+            <h2 id="cell-actions-heading" aria-describedby="cell-action-target" tabindex="-1">
+              Cell Actions
+            </h2>
+            <p id="cell-action-target">No selection</p>
+          </div>
+          <button
+            class="hud-button"
+            id="dismiss-selection"
+            type="button"
+            title="Deselect cells (X)"
+            aria-label="Deselect cells"
+            hidden
+          >
+            ×
+          </button>
+          <button
+            class="hud-button"
+            id="selection-mode-button"
+            type="button"
+            aria-label="Toggle multi-select"
+            aria-pressed="false"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M7 7h14v14H7zM3 16V3h13M10 14h8m-4-4v8" />
+            </svg>
+            Multi
+          </button>
+          <button
+            class="hud-button clock-button"
+            id="pause-button"
+            type="button"
+            aria-pressed="false"
+            title="Pause the world clock"
+          >
+            <span class="clock-indicator" id="clock-indicator" aria-hidden="true"></span>
+            <span id="clock-label">Pause</span> <kbd aria-hidden="true">P</kbd>
           </button>
         </div>
       </section>
@@ -271,10 +292,14 @@
           <button
             class="hud-button overview-toggle"
             id="overview-toggle"
+            title="Toggle overview (M)"
             type="button"
             aria-controls="overview-panel"
             aria-expanded="false"
           >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17" />
+            </svg>
             Map
           </button>
         </div>
@@ -342,6 +367,12 @@
             <svg aria-hidden="true" viewBox="0 0 24 24">
               <path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z" /></svg
             >Controls
+          </button>
+          <button class="menu-button" id="hide-controls-button" type="button">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
+            </svg>
+            Hide controls <kbd>F</kbd>
           </button>
           <button class="menu-button" id="return-title-button" type="button">
             <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -416,6 +447,10 @@
             <details>
               <summary>Cell actions</summary>
               <p>
+                Select a hex to show actions. Press <kbd>X</kbd> or choose × to deselect without
+                clearing its contents. Press <kbd>C</kbd> to collect from selected cells.
+              </p>
+              <p>
                 <kbd>A</kbd> seeds a form. <kbd>S</kbd> adds energy and releases a mote from a
                 source. <kbd>D</kbd> clears forms, eggs, and imprints. Select a hex with a mature
                 form and choose <strong>Collect</strong> in Cell Actions. Each action shows how many
@@ -425,18 +460,31 @@
             <details>
               <summary>Inspect</summary>
               <p>
-                Open the inspector for a selected hex. <strong>Recent activity</strong> shows its
-                latest events, including which hex sent or received a transfer.
+                Choose <strong>Inspect</strong> or press <kbd>I</kbd> for a selected hex.
+                <strong>Recent activity</strong> shows its latest events, including which hex sent
+                or received a transfer.
               </p>
               <p>
-                In <strong>Overview</strong>, choose a target and press <strong>Find</strong>. On
-                compact screens, open the overview with <strong>Map</strong>. From a result, use
+                In <strong>Overview</strong>, choose a target and press <strong>Find</strong>.
+                Toggle the overview with <strong>Map</strong> or <kbd>M</kbd>. From a result, use
                 <strong>Next match</strong> to keep looking or <strong>Select hex</strong>
                 to enable Cell Actions at that location.
               </p>
             </details>
             <details>
-              <summary>Pause</summary>
+              <summary>World statistics</summary>
+              <p>
+                Choose the hex icon beside Samples for the world seed, source and mote counts,
+                energy, tick and FPS.
+              </p>
+            </details>
+            <details>
+              <summary>Pause and hide controls</summary>
+              <p>
+                Use <strong>Menu → Hide controls</strong> for an unobstructed board. Choose
+                <strong>Show controls</strong> to return. <kbd>F</kbd> toggles the controls during
+                play.
+              </p>
               <p><kbd>P</kbd> toggles the world clock. <kbd>Esc</kbd> opens the game menu.</p>
             </details>
             <details>
