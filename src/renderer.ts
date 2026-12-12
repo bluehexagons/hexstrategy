@@ -1471,6 +1471,28 @@ export class BoardRenderer {
       glow.addColorStop(1, `hsla(${generator.hue} 95% 65% / 0)`);
       context.fillStyle = glow;
       context.fillRect(-radius * 3, -radius * 3, radius * 6, radius * 6);
+      if (this.hexSize >= 32 && this.mapLayer === "terrain") {
+        // Bend the light around the source without distorting the picking grid.
+        context.save();
+        context.rotate(pulse * 0.55);
+        context.lineWidth = Math.max(0.75, radius * 0.026);
+        context.strokeStyle = `hsla(${generator.hue} 90% 76% / ${0.22 + pulse * 0.29})`;
+        context.beginPath();
+        for (let i = 0; i < 6; i++) {
+          context.rotate(Math.PI / 3);
+          context.moveTo(radius * 1.88, 0);
+          context.bezierCurveTo(
+            radius * 2.6,
+            radius * 0.25,
+            radius * 2.7,
+            radius * 1.2,
+            radius * 2.1,
+            radius * 1.83,
+          );
+        }
+        context.stroke();
+        context.restore();
+      }
       context.fillStyle = "#eeffff";
       const core = radius * (0.22 + pulse * 0.24);
       context.fillRect(-core, -core, core * 2, core * 2);

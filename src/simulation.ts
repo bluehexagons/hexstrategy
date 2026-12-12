@@ -391,6 +391,26 @@ function fractalNoise(column: number, row: number, seed: number): number {
   );
 }
 
+// Save thumbnails and world generation share this pure seed projection.
+export function terrainAt(column: number, row: number, seed: number) {
+  const elevation = fractalNoise(column, row, seed + 17);
+  const moisture = fractalNoise(column + 31, row - 19, seed + 9_973);
+  const isOriginalVoid = column === 2 && row === 2;
+  const isProceduralVoid =
+    elevation < 0.16 ||
+    (elevation > 0.84 && moisture < 0.38) ||
+    (Math.abs(elevation - 0.49) < 0.012 && moisture < 0.24);
+  const terrain: Terrain =
+    isOriginalVoid || isProceduralVoid
+      ? "void"
+      : elevation > 0.66
+        ? "ridge"
+        : moisture > 0.64
+          ? "basin"
+          : "field";
+  return { elevation, moisture, terrain };
+}
+
 function mutateValue(
   random: () => number,
   value: number,
@@ -1164,21 +1184,7 @@ export class Simulation {
       for (let column = 0; column < this.columns; column += 1) {
         const coordinate = { column, row };
         const key = hexKey(coordinate);
-        const elevation = fractalNoise(column, row, this.seed + 17);
-        const moisture = fractalNoise(column + 31, row - 19, this.seed + 9_973);
-        const isOriginalVoid = key === "2,2";
-        const isProceduralVoid =
-          elevation < 0.16 ||
-          (elevation > 0.84 && moisture < 0.38) ||
-          (Math.abs(elevation - 0.49) < 0.012 && moisture < 0.24);
-        const terrain: Terrain =
-          isOriginalVoid || isProceduralVoid
-            ? "void"
-            : elevation > 0.66
-              ? "ridge"
-              : moisture > 0.64
-                ? "basin"
-                : "field";
+        const { elevation, moisture, terrain } = terrainAt(column, row, this.seed);
         const buildable = terrain !== "void";
         const landmark = terrainLandmark(terrain, hashNoise(column, row, this.seed + 97_043));
         this.cells.set(key, {

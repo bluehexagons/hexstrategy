@@ -1,6 +1,6 @@
 # Procedural ecology
 
-**In progress**
+**Done**
 
 Generate the entire game from world data and geometry. Keep the dark palette, recognizable
 habitats, readable selection and user controls. Decorative work must leave replay and saves intact.
@@ -17,5 +17,13 @@ collection and pause. Check that reduced motion produces still art.
 ### Progress
 
 Terrain and close zoom landed in `594a26e` with 118 tests passing. Desktop and compact
-checks covered layer switching and close zoom. The second stage adds inherited geometry,
+checks covered layer switching and close zoom. The second stage (`8eb0c03`) adds inherited geometry,
 colored colony lighting, affinity filaments and moving weather details.
+
+The title garden uses a separate seed and clock. Slot maps use the terrain seed, so
+opening the menu never has to read a snapshot. Browser checks covered manual save and load,
+Continue, compact and desktop menus, and animated and reduced-motion frames for both the
+garden and the specimen gallery. The complete suite passed with 119 tests.
+
+See [rendering](../architecture.md#rendering-and-input) and the
+[field guide](../field-guide.md#habitats-and-forms).

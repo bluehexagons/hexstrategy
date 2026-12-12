@@ -1,13 +1,12 @@
 import type { HexCoordinate } from "./hex";
 import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
-import { paintSpecimen } from "./specimen-art";
+import { MenuArt, saveThumbnail } from "./menu-art";
 import {
   flightRange,
   formBehaviorLabel,
   SPECIMEN_LIMIT,
   specimenLineage,
-  thingRotation,
   type LineageHabitat,
   type Specimen,
 } from "./simulation";
@@ -30,15 +29,8 @@ interface GameActions {
   locate(coordinate: HexCoordinate): void;
 }
 
-function specimenGlyph({ form }: Specimen): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.className = "specimen-glyph";
-  canvas.width = canvas.height = 64;
-  canvas.setAttribute("aria-hidden", "true");
-  const context = canvas.getContext("2d");
-  if (!context) return canvas;
-  paintSpecimen(context, form, { x: 32, y: 32 }, 51, thingRotation(form, 1), "portrait");
-  return canvas;
+function progressLabel({ ticks, samples }: SaveSummary) {
+  return `Tick ${ticks} · ${samples} ${samples === 1 ? "sample" : "samples"}`;
 }
 
 function nextPaint(): Promise<void> {
@@ -50,6 +42,7 @@ function nextPaint(): Promise<void> {
 export function setupMenus(actions: GameActions): void {
   const boot = document.querySelector<HTMLDivElement>("#boot-screen")!;
   const dialog = document.querySelector<HTMLDialogElement>("#game-menu")!;
+  const art = new MenuArt(dialog.querySelector<HTMLCanvasElement>("#title-garden")!);
   const heading = dialog.querySelector<HTMLHeadingElement>("#menu-heading")!;
   const status = dialog.querySelector<HTMLParagraphElement>("#menu-status")!;
   const slotsElement = dialog.querySelector<HTMLDivElement>("#save-slots")!;
@@ -127,6 +120,13 @@ export function setupMenus(actions: GameActions): void {
     dialog.classList.toggle("title-home", next === "title");
     for (const panel of pages) panel.hidden = panel.id !== `${next}-menu`;
     if (!dialog.open) dialog.showModal();
+    art.show(
+      root === "title" && next !== "loading"
+        ? "garden"
+        : next === "specimens"
+          ? "portraits"
+          : "off",
+    );
     heading.focus();
     dialog.scrollTop = 0;
   }
@@ -150,9 +150,7 @@ export function setupMenus(actions: GameActions): void {
     slots = await listSaves();
     const latest = newestSave();
     continueButton.hidden = continueButton.disabled = !latest;
-    dialog.querySelector("#continue-info")!.textContent = latest
-      ? `Tick ${latest.ticks} · ${latest.samples} samples`
-      : "";
+    dialog.querySelector("#continue-info")!.textContent = latest ? progressLabel(latest) : "";
     continueButton.classList.toggle("primary", slots.length > 0);
     newGameButton.classList.toggle("primary", slots.length === 0);
   }
@@ -287,10 +285,11 @@ export function setupMenus(actions: GameActions): void {
       label.textContent = slotLabel;
       const detail = document.createElement("span");
       detail.textContent = saved
-        ? `World ${saved.seed.toString(16).padStart(8, "0").toUpperCase()} · Tick ${saved.ticks} · ${saved.samples} samples`
+        ? `World ${saved.seed.toString(16).padStart(8, "0").toUpperCase()} · ${progressLabel(saved)}`
         : "Empty";
       select.append(label, detail);
       if (saved) {
+        select.prepend(saveThumbnail(saved.seed));
         const date = document.createElement("small");
         date.textContent = savedDate.format(saved.savedAt);
         select.append(date);
@@ -336,6 +335,7 @@ export function setupMenus(actions: GameActions): void {
   }
 
   function resume(): void {
+    art.show("off");
     dialog.close();
     actions.resume();
     autosaveTimer = window.setInterval(() => {
@@ -358,6 +358,7 @@ export function setupMenus(actions: GameActions): void {
       ? `Choose a specimen to plant a copy. This list shows the last ${SPECIMEN_LIMIT} collected.`
       : "Select a hex with a mature form, then choose Collect in Cell Actions.";
     specimenList.replaceChildren();
+    art.portraits.clear();
     for (const specimen of specimens) {
       const row = document.createElement("div");
       row.className = "save-slot specimen-row";
@@ -373,7 +374,7 @@ export function setupMenus(actions: GameActions): void {
       const genome = document.createElement("small");
       genome.textContent = `Dormancy ${specimen.form.genome.dormancy.toFixed(2)} · Growth ${specimen.form.genome.growthRate.toFixed(2)}`;
       text.append(title, origin, genome);
-      pick.append(specimenGlyph(specimen), text);
+      pick.append(art.portrait(specimen), text);
       pick.addEventListener("click", () => {
         resume();
         actions.armSpecimen(specimen.number);

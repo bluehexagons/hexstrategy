@@ -135,6 +135,9 @@ collects in pools, marked with blue ovals. Pause the clock to inspect a passing 
 
 ## Keep a world
 
+The small map and emblem in each occupied slot identify the terrain seed. Two saves from
+the same world share them. Check the tick, sample count and date to tell those saves apart.
+
 Open **Menu** or press Esc to suspend play. **Save game** has three manual slots. Use **Load game**
 to choose or delete a save. **Continue** opens the newest save, including the autosave.
 

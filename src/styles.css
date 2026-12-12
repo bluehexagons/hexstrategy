@@ -168,12 +168,10 @@ noscript {
   pointer-events: none;
 }
 
-.menu-art img {
+.menu-art canvas {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  filter: saturate(1.25) brightness(1.25);
 }
 .menu-art::after {
   content: "";
@@ -184,6 +182,11 @@ noscript {
     linear-gradient(0deg, #060e1244, transparent 40%);
 }
 
+@media (min-width: 561px) and (max-width: 960px) {
+  .menu-art::after {
+    background: linear-gradient(90deg, #080f11 0%, #080f11e8 32%, #080f11b5 49%, transparent 76%);
+  }
+}
 .menu-panel {
   position: relative;
   display: grid;
@@ -471,8 +474,9 @@ button.primary:not(:disabled) {
 }
 
 .specimen-glyph {
-  width: 40px;
-  height: 40px;
+  width: clamp(48px, 10vw, 76px);
+  height: auto;
+  border-radius: 50%;
   flex: none;
   border: 1px solid var(--line);
   background: #0b1411;
@@ -491,6 +495,56 @@ button.primary:not(:disabled) {
   min-height: 62px;
 }
 
+.slot-button:has(canvas) {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+}
+.slot-button canvas {
+  width: clamp(62px, 15vw, 100px);
+  height: auto;
+  grid-row: 1/4;
+  align-self: center;
+  border: 1px solid #51716b;
+  border-radius: 5px;
+}
+.menu-button:not(.primary):not(.danger):not(:disabled) svg {
+  color: var(--cyan);
+}
+.game-menu:not(.title-mode) {
+  border-color: #48655c;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at top right, #203930, transparent 65%), var(--panel);
+}
+.menu-button,
+.specimen-row {
+  border-radius: 7px;
+}
+.specimen-row .menu-button:focus-visible {
+  outline-offset: -3px;
+}
+.specimen-card,
+.slot-button {
+  padding-inline: 10px;
+}
+@media (max-width: 420px) {
+  .slot-button:has(canvas) {
+    column-gap: 6px;
+    padding-inline: 6px;
+  }
+  .slot-button canvas {
+    width: 54px;
+  }
+  .specimen-card {
+    gap: 6px;
+    padding-inline: 5px;
+  }
+  .specimen-card small {
+    overflow-wrap: anywhere;
+  }
+  .compare-specimen {
+    padding-inline: 5px;
+  }
+}
 .slot-button span,
 .slot-button small {
   color: var(--muted);
@@ -1456,9 +1510,6 @@ button.primary:not(:disabled) {
     padding-inline: 5px;
   }
 
-  .title-home .menu-art img {
-    object-position: right 30%;
-  }
   .title-home .menu-art {
     height: min(60dvh, 95vw);
   }

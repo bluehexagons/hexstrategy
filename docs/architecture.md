@@ -15,6 +15,8 @@
 | [`world-items.ts`](../src/world-items.ts)                                           | Item types and display names                                        |
 | [`hex.ts`](../src/hex.ts) and [`noise.ts`](../src/noise.ts)                         | Coordinates, neighbors, seeded noise, and numeric helpers           |
 | [`renderer.ts`](../src/renderer.ts) and [`specimen-art.ts`](../src/specimen-art.ts) | Canvas rendering, camera geometry, picking, overview, and form art  |
+| [`landscape.ts`](../src/landscape.ts) and [`ecology-art.ts`](../src/ecology-art.ts) | Habitat geometry, contour lines and colony lighting                 |
+| [`menu-art.ts`](../src/menu-art.ts)                                                 | Independent title garden, seed maps and animated specimen portraits |
 | [`saves.ts`](../src/saves.ts)                                                       | IndexedDB schema, slot summaries, and transactional save access     |
 
 ## Game lifecycle
@@ -64,6 +66,16 @@ check the affected interactions when changing either.
 remains valid. Animated forms and motes draw separately from the terrain backing layers. Viewport
 culling limits board work, and the overview uses its own cached layers. Camera movement changes
 the map projection. The page stays fullscreen without scrolling the board.
+
+The terrain cache includes a contour mesh across adjacent cell centers. The tick cache
+holds colored colony light, roots and pooled water channels. Moving details draw only
+at appropriate scales. Genome paths are cached by form identity. Decorative variation
+uses coordinate hashes or analytic motion, never the simulation random stream.
+
+The title is a seeded, animated illustration with its own clock. It shares the specimen
+painter with the board and collection. Menu animation stops during play, in hidden tabs
+and with reduced motion. Save maps use the same pure `terrainAt` projection as world generation.
+They depict terrain using only the seed from the summary index.
 
 The simulation emits events through `Simulation.onEvent` for completed actions and ecology
 changes. The renderer uses them for short-lived marks anchored to map coordinates. Event marks use
