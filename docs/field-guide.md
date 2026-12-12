@@ -81,6 +81,13 @@ of the same kind. **Select hex** makes the unit’s current hex available for Ce
 
 ## Habitats and forms
 
+Zoom in to see elevation contours, sediment, wind in grass and reflections on pools.
+The colored light around a colony comes from its forms. Similar hues have winding
+filaments between them. A short dividing line marks neighbors with very different hues.
+These patterns illustrate affinity. Look for blue arrows with moving beads to see
+energy sharing. At the closest zoom, metabolism shapes the rib pattern and dormancy
+affects the size of the nucleus.
+
 - **Basins** retain energy and water. **Ridges** dry faster and retain less energy. **Fields** sit
   between them. Growing forms benefit from shallow pools on dry ground, while deep water slows
   growth, especially outside basins.
@@ -92,7 +99,7 @@ of the same kind. **Select hex** makes the unit’s current hex available for Ce
 - **Roaming forms** walk or fly to feed. Walkers have segmented shells and flyers have paired wings.
   Lift determines flight range, up to six hexes. Travel costs energy at departure. Light rain raises
   flight costs, and heavy rain at departure or landing prevents flight.
-- **Flux forms** have four lobes. They store energy and water in either the surge or lull of the
+- **Flux forms** have a ring of petals whose count varies with spread. They store energy and water in either the surge or lull of the
   source cycle and release them in the other phase. Nearby growers of similar hue are favored.
   The inspector shows their reserves.
 

@@ -1,5 +1,11 @@
 import { clamp } from "./noise";
-import { flightRange, formBehavior, type Imprint, type ThingPhase } from "./simulation";
+import {
+  flightRange,
+  formBehavior,
+  type Genome,
+  type Imprint,
+  type ThingPhase,
+} from "./simulation";
 
 type SpecimenSource = Pick<Imprint, "genome" | "shape" | "fill" | "stroke">;
 type SpecimenState = ThingPhase | "portrait" | "imprint";
@@ -7,6 +13,7 @@ type SpecimenState = ThingPhase | "portrait" | "imprint";
 interface SpecimenArt {
   readonly outline: Path2D;
   readonly detail?: Path2D;
+  readonly anatomy?: ReturnType<typeof anatomy>;
   readonly width: number;
   readonly height: number;
   readonly fill: string;
@@ -88,24 +95,93 @@ function traceFlyer(outline: Path2D, detail: Path2D, lift: number): void {
   detail.lineTo(0, 0.23);
 }
 
-function traceFlux(outline: Path2D, detail: Path2D, spread: number): void {
-  const reach = 0.41 + spread * 0.13;
-  outline.moveTo(0, -reach);
-  outline.bezierCurveTo(0.15, -reach, 0.16, -0.26, 0.21, -0.21);
-  outline.bezierCurveTo(0.26, -0.16, reach, -0.15, reach, 0);
-  outline.bezierCurveTo(reach, 0.15, 0.26, 0.16, 0.21, 0.21);
-  outline.bezierCurveTo(0.16, 0.26, 0.15, reach, 0, reach);
-  outline.bezierCurveTo(-0.15, reach, -0.16, 0.26, -0.21, 0.21);
-  outline.bezierCurveTo(-0.26, 0.16, -reach, 0.15, -reach, 0);
-  outline.bezierCurveTo(-reach, -0.15, -0.26, -0.16, -0.21, -0.21);
-  outline.bezierCurveTo(-0.16, -0.26, -0.15, -reach, 0, -reach);
-  outline.closePath();
+// Stable bands keep relatives recognizable through small mutations.
+export function anatomyTraits(genome: Genome) {
+  return {
+    petals: 4 + Math.round(8 * genome.spread),
+    ribs: 3 + Math.round((genome.metabolism - 0.45) * 4),
+    nucleus: 0.05 + 0.027 * genome.dormancy,
+    reach: 0.39 + 0.12 * genome.spread,
+  };
+}
 
-  detail.moveTo(0, -0.2);
-  detail.lineTo(0.2, 0);
-  detail.lineTo(0, 0.2);
-  detail.lineTo(-0.2, 0);
-  detail.closePath();
+function traceFlux(outline: Path2D, detail: Path2D, genome: Genome): void {
+  const { petals, reach } = anatomyTraits(genome);
+  const angle = (2 * Math.PI) / petals;
+  const base = 0.22 + genome.growthRate * 0.035;
+  for (let i = 0; i < petals; i++) {
+    const a = i * angle - Math.PI / 2;
+    const left = a - angle * 0.5,
+      right = a + angle * 0.5;
+    const r = reach * (1 + 0.08 * Math.cos(a * 2));
+    if (!i) outline.moveTo(base * Math.cos(left), base * Math.sin(left));
+    outline.bezierCurveTo(
+      r * Math.cos(left),
+      r * Math.sin(left),
+      r * Math.cos(right),
+      r * Math.sin(right),
+      base * Math.cos(right),
+      base * Math.sin(right),
+    );
+    detail.moveTo(0.08 * Math.cos(a), 0.08 * Math.sin(a));
+    detail.lineTo(r * 0.69 * Math.cos(a), r * 0.69 * Math.sin(a));
+  }
+  outline.closePath();
+}
+
+function anatomy(genome: Genome) {
+  const { petals, ribs, nucleus } = anatomyTraits(genome);
+  const veins = new Path2D(),
+    spots = new Path2D(),
+    tendrils = new Path2D();
+  const behavior = formBehavior(genome);
+  const dot = (x: number, y: number, r: number) => {
+    spots.moveTo(x + r, y);
+    spots.arc(x, y, r, 0, Math.PI * 2);
+  };
+  if (behavior === "flux") {
+    for (let i = 0; i < petals; i++) {
+      const angle = (i * 2 * Math.PI) / petals - Math.PI / 2;
+      const x = Math.cos(angle),
+        y = Math.sin(angle);
+      dot(x * 0.298, y * 0.298, 0.022);
+      for (const side of [-1, 1]) {
+        veins.moveTo(0.12 * x, 0.12 * y);
+        veins.quadraticCurveTo(
+          0.26 * x - side * 0.095 * y,
+          0.26 * y + side * 0.095 * x,
+          0.34 * x,
+          0.34 * y,
+        );
+      }
+    }
+  } else {
+    const walker = behavior === "roaming" && !flightRange(genome);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < ribs; i++) {
+        const t = i / (ribs - 1);
+        const x = side * (walker ? 0.17 : 0.16 + 0.09 * Math.sin(Math.PI * t)),
+          y = t * 0.38 - 0.2;
+        veins.moveTo(0, y + 0.07);
+        veins.quadraticCurveTo(x * 0.6, y + 0.07, x, y);
+        dot(x * 0.82, y + 0.018, 0.012 + genome.spread * 0.024);
+        if (walker && i % 2 === 0) {
+          tendrils.moveTo(side * 0.2, y);
+          tendrils.lineTo(side * 0.36, y - 0.06);
+          tendrils.lineTo(side * 0.44, y + 0.05);
+        }
+      }
+      if (behavior === "roaming") {
+        tendrils.moveTo(0.06 * side, -0.3);
+        tendrils.quadraticCurveTo(0.11 * side, -0.53, side * (0.18 + genome.spread * 0.15), -0.5);
+      } else {
+        tendrils.moveTo(0, 0.35);
+        tendrils.bezierCurveTo(0.05 * side, 0.5, 0.26 * side, 0.36, side * 0.29, 0.49);
+      }
+    }
+  }
+  const accent = Math.round(genome.hue + 32 + genome.spread * 90);
+  return { veins, spots, tendrils, nucleus, accent };
 }
 
 function createArt({ genome, shape, fill, stroke }: SpecimenSource): SpecimenArt {
@@ -134,7 +210,7 @@ function createArt({ genome, shape, fill, stroke }: SpecimenSource): SpecimenArt
       else traceWalker(outline, detail, genome.metabolism);
       break;
     case "flux":
-      traceFlux(outline, detail, genome.spread);
+      traceFlux(outline, detail, genome);
       break;
   }
 
@@ -151,6 +227,7 @@ function createArt({ genome, shape, fill, stroke }: SpecimenSource): SpecimenArt
   return {
     outline,
     detail,
+    anatomy: anatomy(genome),
     width: clamp(0.86 + (breadth / count) * 0.62, 0.86, 1.1),
     height: clamp(0.86 + (length / count) * 0.62, 0.86, 1.1),
     fill: `hsl(${hue} 46% 29%)`,
@@ -170,6 +247,8 @@ export function paintSpecimen(
   size: number,
   rotation: number,
   state: SpecimenState,
+  growth = 1,
+  beat = 0,
 ): void {
   let art = artCache.get(source);
   if (!art) {
@@ -183,18 +262,34 @@ export function paintSpecimen(
   context.save();
   context.translate(center.x, center.y);
   context.rotate(rotation);
-  context.scale(size * art.width, size * art.height);
+  const unfold = state === "growing" ? 0.65 + 0.35 * growth : 1;
+  context.scale(size * art.width * unfold, size * art.height);
+  const parts = art.anatomy;
+  const close = parts && !imprint && size >= 32;
   context.lineJoin = "round";
   context.lineCap = "round";
   context.globalAlpha = opacity;
+  if (close) {
+    context.strokeStyle = mature?.stroke ?? art.stroke;
+    context.lineWidth = 0.014;
+    context.stroke(parts.tendrils);
+  }
   if (!imprint && size >= 12) {
     context.strokeStyle = "#050a10a6";
-    context.lineWidth = 0.15;
+    context.lineWidth = close ? 0.073 : 0.15;
     context.stroke(art.outline);
   }
   context.fillStyle = mature?.fill ?? art.fill;
   context.strokeStyle = mature?.stroke ?? art.stroke;
   context.lineWidth = Math.max(mature ? 1.15 : 0.85, size * (mature ? 0.072 : 0.052)) / size;
+  if (close) {
+    const gradient = context.createRadialGradient(-0.065, -0.12, 0.025, 0, 0, 0.51);
+    gradient.addColorStop(0, `hsl(${parts.accent} 82% ${mature ? 79 : 64}%)`);
+    gradient.addColorStop(0.53, mature?.fill ?? art.fill);
+    gradient.addColorStop(1, `hsl(${source.genome!.hue} 68% 15%)`);
+    context.fillStyle = gradient;
+    context.lineWidth = Math.max(0.018, 1.35 / size);
+  }
   context.fill(art.outline);
   context.stroke(art.outline);
   if (art.detail && size >= 12 && !imprint) {
@@ -202,6 +297,36 @@ export function paintSpecimen(
     if (mature) context.strokeStyle = mature.detail;
     context.lineWidth = Math.max(0.8, size * (mature ? 0.04 : 0.028)) / size;
     context.stroke(art.detail);
+  }
+  if (close) {
+    context.save();
+    context.clip(art.outline);
+    context.globalAlpha = opacity * 0.74;
+    context.strokeStyle = "#07141c";
+    context.lineWidth = 0.011;
+    context.stroke(parts.veins);
+    context.fillStyle = "#f1ffcf";
+    context.fill(parts.spots);
+    context.beginPath();
+    context.arc(0, 0, parts.nucleus * (1 + beat * 0.09), 0, Math.PI * 2);
+    context.fillStyle = "#092231";
+    context.fill();
+    context.strokeStyle = mature?.stroke ?? art.stroke;
+    context.stroke();
+    context.beginPath();
+    context.arc(0, 0, parts.nucleus * 0.54, 0, Math.PI * 2);
+    context.fillStyle = "#f6ffcc";
+    context.fill();
+    if (size > 70) {
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        const r = 0.175 + 0.026 * Math.cos(i * 5 + beat);
+        context.beginPath();
+        context.arc(Math.cos(a) * r, Math.sin(a) * r, 0.009 + 0.003 * Math.sin(i), 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+    context.restore();
   }
   context.restore();
 }

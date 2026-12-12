@@ -16,9 +16,10 @@ import {
   type Thing,
   type WorldEventKind,
 } from "./simulation";
-import { hexKey, type HexCoordinate } from "./hex";
+import { hexKey, neighbors, type HexCoordinate } from "./hex";
 import { hashNoise } from "./noise";
 import { engrave, terrainInk, traceContours } from "./landscape";
+import { paintColony, paintHabitat } from "./ecology-art";
 import { paintSpecimen } from "./specimen-art";
 import {
   WEATHER_LABELS,
@@ -338,6 +339,8 @@ interface RenderScene {
   readonly ground: HTMLCanvasElement;
   readonly objectPaths: ReadonlyMap<ObjectMarker, Path2D>;
   readonly features: readonly SimulationCell[];
+  readonly habitats: readonly SimulationCell[];
+  readonly lean: ReadonlyMap<number, number>;
   readonly links: readonly { source: SimulationCell; target: SimulationCell; amount: number }[];
 }
 
@@ -616,6 +619,12 @@ export class BoardRenderer {
 
     if (this.mapLayer === "terrain") this.drawRain(simulation, animate ? worldTime : 0);
 
+    for (const cell of scene.habitats) {
+      const center = this.center(cell);
+      if (this.isVisible(center))
+        paintHabitat(context, cell, center, this.hexSize, animate ? worldTime : 0, simulation);
+    }
+
     // Draw marks in layers so each can visit just the cells that need it.
     for (const cell of scene.features) {
       const center = this.center(cell);
@@ -656,7 +665,8 @@ export class BoardRenderer {
     for (const { source, target, amount } of scene.links) {
       const from = this.center(source);
       const to = this.center(target);
-      if (this.isVisible(from) || this.isVisible(to)) this.drawEnergyLink(from, to, amount);
+      if (this.isVisible(from) || this.isVisible(to))
+        this.drawEnergyLink(from, to, amount, animate ? worldTime : 0);
     }
 
     for (const cell of scene.features) {
@@ -674,6 +684,7 @@ export class BoardRenderer {
           center,
           tickFraction,
           animate ? simulation.ticks : undefined,
+          scene.lean.get(cell.index) ?? 0,
           inspectedUnit,
         );
       }
@@ -957,6 +968,8 @@ export class BoardRenderer {
     const objectPaths = new Map<ObjectMarker, Path2D>();
     let pools: Path2D | undefined;
     const features: SimulationCell[] = [];
+    const habitats: SimulationCell[] = [];
+    const lean = new Map<number, number>();
     const links: RenderScene["links"][number][] = [];
     for (const tile of terrain.tiles) {
       const { cell, center } = tile;
@@ -967,6 +980,17 @@ export class BoardRenderer {
         pools.moveTo(center.x + radius, center.y);
         pools.ellipse(center.x, center.y, radius, radius * 0.61, 0, 0, Math.PI * 2);
       }
+      if (
+        this.mapLayer === "terrain" &&
+        terrain.hexSize >= 16 &&
+        cell.buildable &&
+        (cell.surfaceWater >= VISIBLE_SURFACE_WATER ||
+          cell.items?.saltCrust ||
+          cell.things.length ||
+          (hashNoise(cell.index, 42, world.seed) < 0.3 &&
+            (cell.terrain === "basin" || terrain.hexSize >= 28)))
+      )
+        habitats.push(cell);
       if (cell.landmark) traceObject(objectPaths, cell.landmark, center, terrain.hexSize);
       const hasCache = cell.cachedEnergy > 0;
       if (hasCache) traceObject(objectPaths, "cache", center, terrain.hexSize);
@@ -985,6 +1009,17 @@ export class BoardRenderer {
         features.push(cell);
       }
       if (this.hexSize >= DETAIL_HEX_SIZE && cell.things.length > 0) {
+        if (terrain.hexSize >= 24) {
+          let pull = 0;
+          for (const point of neighbors(cell)) {
+            const adjacent = world.cellAt(hexKey(point));
+            if (!adjacent?.buildable) continue;
+            const difference = adjacent.energy - cell.energy;
+            const side = point.column - cell.column + ((point.row & 1) - (cell.row & 1)) * 0.5;
+            pull += difference * side;
+          }
+          lean.set(cell.index, Math.tanh(pull) * 0.32);
+        }
         for (const link of world.energyLinksFrom(cell)) links.push({ source: cell, ...link });
       }
     }
@@ -994,6 +1029,8 @@ export class BoardRenderer {
       ground: this.paintGround(terrain, energized, pools),
       objectPaths,
       features,
+      habitats,
+      lean,
       links,
     };
     return this.scene;
@@ -1030,6 +1067,58 @@ export class BoardRenderer {
         context.fill();
       }
       this.paintWeather(context, terrain);
+      context.save();
+      context.globalCompositeOperation = "source-atop";
+      for (const { cell, center } of terrain.tiles) {
+        if (cell.buildable && cell.energy < 0.04 && terrain.hexSize >= 13) {
+          this.hexPath(context, center, radius);
+          context.fillStyle = "rgba(26,30,34,0.38)";
+          context.fill();
+        }
+        if (cell.surfaceWater >= VISIBLE_SURFACE_WATER && terrain.hexSize >= 20) {
+          context.beginPath();
+          for (const point of neighbors(cell)) {
+            const adjacent = terrain.world.cellAt(hexKey(point));
+            if (
+              !adjacent ||
+              adjacent.index <= cell.index ||
+              adjacent.surfaceWater < VISIBLE_SURFACE_WATER
+            )
+              continue;
+            const dx =
+              (point.column - cell.column + ((point.row & 1) - (cell.row & 1)) * 0.5) *
+              SQRT_THREE *
+              terrain.hexSize;
+            const dy = (point.row - cell.row) * 1.5 * terrain.hexSize;
+            context.moveTo(center.x, center.y);
+            context.quadraticCurveTo(
+              center.x + dx * 0.5 - dy * 0.13,
+              center.y + dy * 0.5 + dx * 0.13,
+              center.x + dx,
+              center.y + dy,
+            );
+          }
+          context.strokeStyle = "#76c7ed4d";
+          context.lineWidth = terrain.hexSize * 0.09;
+          context.stroke();
+        }
+        if (cell.things.length) paintColony(context, terrain.world, cell, center, terrain.hexSize);
+        if (terrain.hexSize >= 24 && cell.items?.litter) {
+          context.beginPath();
+          for (let i = 0; i < 5; i++) {
+            const a = i * 1.257 + cell.index;
+            context.moveTo(center.x, center.y);
+            context.lineTo(
+              center.x + Math.cos(a) * radius * 0.62,
+              center.y + Math.sin(a) * radius * 0.62,
+            );
+          }
+          context.lineWidth = 1;
+          context.strokeStyle = `rgba(233,185,117,${Math.min(0.45, cell.items.litter.energy * 2)})`;
+          context.stroke();
+        }
+      }
+      context.restore();
     }
     if (pools) {
       context.fillStyle = "rgba(74, 163, 213, 0.19)";
@@ -1410,7 +1499,7 @@ export class BoardRenderer {
     }
   }
 
-  private drawEnergyLink(from: Point, to: Point, amount: number): void {
+  private drawEnergyLink(from: Point, to: Point, amount: number, time: number): void {
     const context = this.context;
     const dx = to.x - from.x;
     const dy = to.y - from.y;
@@ -1426,6 +1515,17 @@ export class BoardRenderer {
     context.lineTo(tipX, tipY);
     context.lineTo(tipX - dx * 0.1 + dy * 0.06, tipY - dy * 0.1 - dx * 0.06);
     context.stroke();
+    const t = 0.26 + 0.48 * ((time % 900) / 900);
+    context.beginPath();
+    context.arc(
+      from.x + dx * t,
+      from.y + dy * t,
+      Math.min(3, this.hexSize * 0.055),
+      0,
+      Math.PI * 2,
+    );
+    context.fillStyle = "#dcffff";
+    context.fill();
     context.restore();
   }
 
@@ -1445,6 +1545,7 @@ export class BoardRenderer {
     center: Point,
     tickFraction: number,
     animatedTick: number | undefined,
+    lean: number,
     inspectedUnit?: Thing | Mote,
   ): void {
     const context = this.context;
@@ -1460,7 +1561,7 @@ export class BoardRenderer {
         x: center.x + offset.x * this.hexSize,
         y: center.y + offset.y * this.hexSize,
       };
-      let rotation = thingRotation(thing, animatedTick === undefined ? 1 : progress);
+      let rotation = thingRotation(thing, animatedTick === undefined ? 1 : progress) + lean;
       if (animatedTick !== undefined && this.hexSize >= 16 && thing.phase !== "waiting") {
         const sway = ((animatedTick + tickFraction) * TICK_MS) / 580 + cell.index + index;
         rotation += Math.sin(sway) * 0.085;
@@ -1468,6 +1569,18 @@ export class BoardRenderer {
       const move = thing.lastMove;
       if (move) {
         const from = this.center(move.from);
+        const trailAge = (animatedTick ?? move.tick + 6) - move.tick + tickFraction;
+        if (trailAge < 6 && this.hexSize >= 16) {
+          context.save();
+          context.strokeStyle = `hsla(${thing.genome.hue} 84% 75% / ${0.55 * (1 - trailAge / 6)})`;
+          context.lineWidth = Math.min(2, this.hexSize * 0.04);
+          context.setLineDash([2, 4]);
+          context.beginPath();
+          context.moveTo(from.x, from.y);
+          context.lineTo(center.x, center.y);
+          context.stroke();
+          context.restore();
+        }
         rotation += Math.atan2(center.y - from.y, center.x - from.x) + Math.PI / 2;
         if (move.tick === animatedTick) {
           const remaining = 1 - tickFraction;
@@ -1488,7 +1601,20 @@ export class BoardRenderer {
       }
       const size = this.hexSize * 1.08 * thingScale(thing, progress) * layout.scale;
       if (thing === inspectedUnit) this.drawUnitFocus(position, Math.max(5, size * 0.65));
-      paintSpecimen(context, thing, position, size, rotation, thing.phase);
+      const beat =
+        animatedTick === undefined
+          ? 0
+          : Math.sin((animatedTick + tickFraction) * 0.52 + cell.index);
+      paintSpecimen(
+        context,
+        thing,
+        position,
+        size * (1 + beat * 0.024),
+        rotation,
+        thing.phase,
+        progress,
+        beat,
+      );
     }
 
     if (
