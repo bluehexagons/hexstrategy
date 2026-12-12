@@ -788,6 +788,9 @@ function selectCell(cell: SimulationCell, mode: SelectionMode): void {
   inspectedCell = undefined;
   inspectedUnit = undefined;
   simulation.selectCell(cell.key, mode);
+  if (!reducedMotionQuery.matches && simulation.selectedKeys.has(cell.key)) {
+    renderer.highlightSelection(cell.key, performance.now());
+  }
   syncSelection();
 }
 

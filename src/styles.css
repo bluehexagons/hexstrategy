@@ -1779,6 +1779,35 @@ button.primary:not(:disabled) {
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .menu-page,
+  .action-buttons,
+  .overview-wrap,
+  .selection-panel,
+  #world-stats .telemetry {
+    animation: reveal 155ms ease-out;
+  }
+
+  .menu-button svg {
+    transition: transform 160ms ease-out;
+  }
+
+  .menu-button:is(:hover, :focus-visible) svg {
+    transform: scale(1.12);
+  }
+
+  .hud-button:enabled:active {
+    filter: brightness(1.3);
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

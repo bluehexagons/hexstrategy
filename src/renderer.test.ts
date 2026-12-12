@@ -86,3 +86,23 @@ describe("camera", () => {
     expect(renderer.cellAtCenter(world).key).toBe(`${world.columns - 1},0`);
   });
 });
+
+describe("board feedback", () => {
+  it("clears selection and action effects when switching worlds", () => {
+    const { renderer } = cameraFixture();
+    const cell = { column: 48, row: 32 };
+    renderer.highlightSelection("48,32", 100);
+    expect(renderer.effectsNeedRedraw(120, false)).toBe(true);
+    renderer.showEvent("pulse", cell, 120);
+    renderer.clearEvents();
+    expect(renderer.hasPendingEffects).toBe(false);
+  });
+
+  it("keeps reduced-motion marks static until they expire", () => {
+    const { renderer } = cameraFixture();
+    renderer.showEvent("seed", { column: 48, row: 32 }, 100);
+    expect(renderer.effectsNeedRedraw(200, false)).toBe(true);
+    expect(renderer.effectsNeedRedraw(200, true)).toBe(false);
+    expect(renderer.effectsNeedRedraw(1000, true)).toBe(true);
+  });
+});

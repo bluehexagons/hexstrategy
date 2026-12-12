@@ -5,6 +5,7 @@ import {
   thingProgress,
   thingRotation,
   thingScale,
+  TICK_MS,
   VISIBLE_SURFACE_WATER,
   type Generator,
   type Imprint,
@@ -91,6 +92,7 @@ const TERRAIN_COLORS: Readonly<
 const SELECTION_COLOR = "#c1e68a";
 const INSPECTION_COLOR = "#91d8d0";
 const EVENT_DURATION_MS = 720;
+const SELECTION_DURATION_MS = 260;
 const MAX_PRIMARY_EFFECTS = 72;
 const MAX_DETAIL_EFFECTS = 24;
 interface EventStyle {
@@ -391,6 +393,7 @@ export class BoardRenderer {
   private weatherTick = -1;
   private terrainView: TerrainView | null = null;
   private scene: RenderScene | null = null;
+  private selectionCue?: { key: string; startedAt: number };
   private readonly detailEffects = new Map<string, EventEffect>();
   private readonly primaryEffects = new Map<string, EventEffect>();
   private overviewTerrain: HTMLCanvasElement | null = null;
@@ -562,18 +565,23 @@ export class BoardRenderer {
     effects.set(key, { kind, cell, target, startedAt: time });
   }
 
+  highlightSelection(key: string, time: number): void {
+    this.selectionCue = { key, startedAt: time };
+  }
+
   clearEvents(): void {
+    this.selectionCue = undefined;
     this.detailEffects.clear();
     this.primaryEffects.clear();
   }
 
   get hasPendingEffects(): boolean {
-    return this.detailEffects.size > 0 || this.primaryEffects.size > 0;
+    return !!this.selectionCue || this.detailEffects.size > 0 || this.primaryEffects.size > 0;
   }
 
   effectsNeedRedraw(time: number, reducedMotion: boolean): boolean {
     if (!this.hasPendingEffects) return false;
-    if (!reducedMotion) return true;
+    if (!reducedMotion || this.selectionCue) return true;
     const detail = this.detailEffects.values().next().value?.startedAt ?? Infinity;
     const primary = this.primaryEffects.values().next().value?.startedAt ?? Infinity;
     return time >= Math.min(detail, primary) + EVENT_DURATION_MS;
@@ -590,8 +598,8 @@ export class BoardRenderer {
   ): void {
     const context = this.context;
     context.clearRect(0, 0, this.width, this.height);
-    const pulse = animate ? (Math.sin(time / 220) + 1) / 2 : 0.5;
     const tickFraction = simulation.tickFraction;
+    const worldTime = (simulation.ticks + tickFraction) * TICK_MS;
     const sourceRate = simulation.sourceRate;
     const scene = this.sceneFor(simulation, time);
     const terrain = scene.terrain;
@@ -605,10 +613,28 @@ export class BoardRenderer {
       (scene.ground.height * scale) / this.ratio,
     );
 
+    if (this.mapLayer === "terrain") this.drawRain(simulation, animate ? worldTime : 0);
+
     // Draw marks in layers so each can visit just the cells that need it.
     for (const cell of scene.features) {
       const center = this.center(cell);
       if (this.isVisible(center)) this.drawCellEffects(cell, center);
+    }
+    const cue = this.selectionCue;
+    if (cue) {
+      const age = Math.max(0, time - cue.startedAt) / SELECTION_DURATION_MS;
+      const cell = simulation.cellAt(cue.key);
+      if (reducedMotion || age >= 1 || !cell || !simulation.selectedKeys.has(cue.key)) {
+        this.selectionCue = undefined;
+      } else {
+        context.save();
+        context.globalAlpha = 0.72 * (1 - age);
+        context.strokeStyle = SELECTION_COLOR;
+        context.lineWidth = 1.5;
+        this.hexPath(context, this.center(cell), this.hexSize * (0.91 + 0.4 * (1 - age) ** 2));
+        context.stroke();
+        context.restore();
+      }
     }
     for (const key of simulation.selectedKeys) {
       const cell = simulation.cellAt(key);
@@ -635,8 +661,11 @@ export class BoardRenderer {
     for (const cell of scene.features) {
       const center = this.center(cell);
       if (!this.isVisible(center)) continue;
-      if (cell.generator)
+      if (cell.generator) {
+        const phase = worldTime / 430 + cell.index;
+        const pulse = animate ? (Math.sin(phase) + 1) / 2 : 0.5;
         this.drawGenerator(cell.generator, center, tickFraction, sourceRate, pulse);
+      }
       for (const imprint of cell.imprints) this.drawImprint(imprint, center);
       if (cell.things.length > 0) {
         this.drawThings(
@@ -1067,35 +1096,41 @@ export class BoardRenderer {
     context.save();
     context.globalCompositeOperation = "source-atop";
     context.drawImage(this.weatherTint(world), left, top, width, height);
+    context.restore();
+  }
 
+  private drawRain(world: Simulation, time: number): void {
+    const { context, hexSize, origin } = this;
+    const board = this.boardBounds(world);
+    const left = origin.x + board.minimumX * hexSize;
+    const top = origin.y + board.minimumY * hexSize;
+    context.save();
+    context.globalCompositeOperation = "source-atop";
     const { columns, rows, patches } = world.weather;
     const patchWidth = WEATHER_PATCH_SIZE * SQRT_THREE * hexSize;
     const patchHeight = WEATHER_PATCH_SIZE * 1.5 * hexSize;
     context.beginPath();
     for (let row = 0; row < rows; row += 1) {
       const y = top + row * patchHeight;
-      if (
-        y + patchHeight < terrain.surface.top / this.ratio ||
-        y > (terrain.surface.top + terrain.surface.height) / this.ratio
-      )
-        continue;
+      if (y + patchHeight < 0 || y > this.height) continue;
       for (let column = 0; column < columns; column += 1) {
         const x = left + column * patchWidth;
-        if (
-          x + patchWidth < terrain.surface.left / this.ratio ||
-          x > (terrain.surface.left + terrain.surface.width) / this.ratio
-        )
-          continue;
+        if (x + patchWidth < 0 || x > this.width) continue;
         const index = row * columns + column;
         const { rain } = patches[index]!;
         if (rain <= 0) continue;
         const marks = Math.min(13, 3 + Math.floor(rain * 730));
         const length = Math.min(7, hexSize * 0.33);
         for (let mark = 0; mark < marks; mark += 1) {
-          const dropX = x + hashNoise(index, mark, world.seed + 41) * patchWidth;
-          const dropY = y + hashNoise(index, mark, world.seed + 73) * patchHeight;
+          // Stagger short falls within each patch and taper the streaks at both ends.
+          const phase = (hashNoise(index, mark, world.seed + 73) + time / (640 + mark * 23)) % 1;
+          const fall = phase * (patchHeight - length);
+          const drift = hashNoise(index, mark, world.seed + 41) * patchWidth + fall * 0.42;
+          const dropX = x + (drift % patchWidth);
+          const dropY = y + fall;
+          const streak = length * Math.min(1, phase * 6, (1 - phase) * 6);
           context.moveTo(dropX, dropY);
-          context.lineTo(dropX + length * 0.42, dropY + length);
+          context.lineTo(dropX + streak * 0.42, dropY + streak);
         }
       }
     }
@@ -1248,6 +1283,14 @@ export class BoardRenderer {
       } else if (shape === "wave") {
         this.hexPath(context, position, size * (0.45 + progress * 0.9));
         context.stroke();
+        if (!reducedMotion && !detail) {
+          context.globalAlpha = opacity * 0.45;
+          this.hexPath(context, position, size * (0.2 + progress * 0.73));
+          context.stroke();
+          context.globalAlpha = opacity * 0.16;
+          context.fillStyle = color;
+          context.fill();
+        }
       } else if (shape === "diamond") {
         const { x, y } = position;
         const radius = size * (0.3 + progress * 0.38);
@@ -1258,6 +1301,12 @@ export class BoardRenderer {
         context.lineTo(x - radius * 0.72, y);
         context.closePath();
         context.stroke();
+      } else if (
+        !reducedMotion &&
+        size >= 12 &&
+        (kind === "seed" || kind === "collect" || kind === "mature" || kind === "hatch")
+      ) {
+        this.drawSparks(position, size, progress, color, kind === "collect");
       } else {
         const { x, y } = position;
         const lift = shape === "rise" ? -progress * 0.64 : shape === "sink" ? progress * 0.44 : 0;
@@ -1274,6 +1323,32 @@ export class BoardRenderer {
         context.stroke();
       }
     }
+  }
+
+  private drawSparks(
+    center: Point,
+    size: number,
+    progress: number,
+    color: string,
+    collect: boolean,
+  ): void {
+    const context = this.context;
+    context.fillStyle = color;
+    const lift = size * progress * (collect ? 1.65 : 0.48);
+    const radius = size * (collect ? 0.8 - progress * 0.65 : 0.22 + progress * 0.85);
+    const sparkle = Math.max(1.5, size * 0.14) * (1 - progress * 0.65);
+    context.beginPath();
+    for (const [index, direction] of HEX_CORNERS.entries()) {
+      const distance = index % 2 ? radius : radius * 0.72;
+      const x = center.x + direction.x * distance;
+      const y = center.y + direction.y * distance - lift;
+      context.moveTo(x, y - sparkle * 1.6);
+      context.lineTo(x + sparkle, y);
+      context.lineTo(x, y + sparkle * 1.6);
+      context.lineTo(x - sparkle, y);
+      context.closePath();
+    }
+    context.fill();
   }
 
   private drawEventFlow(
@@ -1338,13 +1413,14 @@ export class BoardRenderer {
     context.translate(center.x, center.y);
     context.rotate(Math.PI / 4);
     if (this.hexSize >= 16) {
-      const glow = context.createRadialGradient(0, 0, 0, 0, 0, radius * 3);
+      const glow = context.createRadialGradient(0, 0, 0, 0, 0, radius * (2.1 + pulse * 0.9));
       glow.addColorStop(0, `hsla(${generator.hue} 95% 65% / 0.45)`);
       glow.addColorStop(1, `hsla(${generator.hue} 95% 65% / 0)`);
       context.fillStyle = glow;
       context.fillRect(-radius * 3, -radius * 3, radius * 6, radius * 6);
       context.fillStyle = "#eeffff";
-      context.fillRect(-radius * 0.33, -radius * 0.33, radius * 0.66, radius * 0.66);
+      const core = radius * (0.22 + pulse * 0.24);
+      context.fillRect(-core, -core, core * 2, core * 2);
     }
     context.fillStyle = `hsla(${generator.hue} 78% 46% / ${0.18 + pulse * 0.08})`;
     context.strokeStyle = `hsl(${generator.hue} 88% 72%)`;
@@ -1421,6 +1497,10 @@ export class BoardRenderer {
         y: center.y + offset.y * this.hexSize,
       };
       let rotation = thingRotation(thing, animatedTick === undefined ? 1 : progress);
+      if (animatedTick !== undefined && this.hexSize >= 16 && thing.phase !== "waiting") {
+        const sway = ((animatedTick + tickFraction) * TICK_MS) / 580 + cell.index + index;
+        rotation += Math.sin(sway) * 0.085;
+      }
       const move = thing.lastMove;
       if (move) {
         const from = this.center(move.from);
@@ -1492,6 +1572,20 @@ export class BoardRenderer {
         y: from.y + (to.y - from.y) * eased,
       };
       if (!this.isVisible(point)) continue;
+      if (fraction < 1 && this.hexSize >= 12 && previous !== current) {
+        const context = this.context;
+        const tail = Math.max(0, fraction - 0.32);
+        const start = 1 - (1 - tail) ** 3;
+        context.save();
+        context.strokeStyle = `hsla(${mote.hue} 92% 73% / 0.54)`;
+        context.lineWidth = Math.min(3, this.hexSize * 0.075);
+        context.lineCap = "round";
+        context.beginPath();
+        context.moveTo(from.x + (to.x - from.x) * start, from.y + (to.y - from.y) * start);
+        context.lineTo(point.x, point.y);
+        context.stroke();
+        context.restore();
+      }
       if (mote === inspectedUnit) this.drawUnitFocus(point, Math.max(5, this.hexSize * 0.25));
       this.drawMote(mote, point);
     }

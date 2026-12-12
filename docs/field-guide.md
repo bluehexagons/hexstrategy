@@ -20,7 +20,8 @@ with a mature form or a cache that can release energy. Select a hex with a matur
 **Collect** or press **C** to leave an imprint and a successor with a mutated genome and shape. Collection also
 works while the clock is paused and keeps the hexes selected.
 
-Brief board marks show where Cell Actions land. Watch for ripples when roamers land in a pool,
+A short outline closes around a newly selected hex. Seed scatters sparks, Collect draws them
+upward, and Pulse sends a pair of rings across the grid. Watch for ripples when roamers land in a pool,
 diamonds when a mote picks up a trait or a form lays an egg, and arrows when pods, litter, or
 resources travel between hexes. Zoom in for quieter details such as mote feeding and salt
 dissolving. With reduced motion enabled, the marks stay still until they disappear.
