@@ -10,12 +10,21 @@ function cameraFixture() {
     getContext: () => ({ setTransform }),
   };
   const display = { devicePixelRatio: 3, matchMedia: () => ({ matches: true }) };
-  vi.stubGlobal("document", { createElement: () => ({ ...canvas }) });
+  const layers: EventTarget[] = [];
+  vi.stubGlobal("document", {
+    createElement: () => {
+      const layer = Object.assign(new EventTarget(), canvas);
+      layers.push(layer);
+      return layer;
+    },
+  });
   vi.stubGlobal("window", display);
   const world = new Simulation(undefined, false, 118);
-  const renderer = new BoardRenderer(document.createElement("canvas"));
+  const redraw = vi.fn();
+  const board = document.createElement("canvas");
+  const renderer = new BoardRenderer(board, redraw);
   renderer.resize(world);
-  return { bounds, display, renderer, setTransform, world };
+  return { bounds, display, renderer, setTransform, world, layers, board, redraw };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -69,6 +78,45 @@ describe("camera", () => {
     display.devicePixelRatio = 1;
     expect(renderer.resize(world)).toBe(true);
     expect(setTransform).toHaveBeenLastCalledWith(1, 0, 0, 1, 0, 0);
+  });
+
+  it("requests a fresh frame and restores scaling after each layer recovers while paused", () => {
+    const { renderer, world, layers, setTransform, redraw } = cameraFixture();
+    world.setPaused(true);
+    renderer.panBy(30, -40);
+    renderer.zoomAt(1.5, { x: 70, y: 100 });
+    const position = renderer.position;
+    for (const layer of layers) {
+      layer.dispatchEvent(new Event("contextlost"));
+      layer.dispatchEvent(new Event("contextrestored"));
+      expect(setTransform).toHaveBeenLastCalledWith(2, 0, 0, 2, 0, 0);
+    }
+    expect(redraw).toHaveBeenCalledTimes(layers.length);
+    expect(setTransform).toHaveBeenCalledTimes(1 + layers.length);
+    expect(renderer.position).toEqual(position);
+    expect(world.paused).toBe(true);
+    expect(world.ticks).toBe(0);
+  });
+
+  it("does not clear the board while any required layer is unavailable", () => {
+    const { renderer, world, board, layers } = cameraFixture();
+    for (const layer of layers) layer.dispatchEvent(new Event("contextlost"));
+    board.dispatchEvent(new Event("contextrestored"));
+    // The camera fixture deliberately has no drawing methods.
+    expect(() => renderer.draw(world, null, 100)).not.toThrow();
+  });
+
+  it("limits backing memory on large displays without moving the camera", () => {
+    const { bounds, renderer, board, world } = cameraFixture();
+    const { center } = renderer.position;
+    bounds.width = 7680;
+    bounds.height = 4320;
+    renderer.resize(world);
+    expect(board.width * board.height).toBeLessThan(4_205_000);
+    expect(board.width).toBeLessThan(4096);
+    expect(renderer.position.center.x).toBeCloseTo(center.x);
+    expect(renderer.position.center.y).toBeCloseTo(center.y);
+    expect(renderer.cellAtCenter(world)).toBe(renderer.cellAtPoint(world, 3840, 2160));
   });
 
   it("keeps the camera center and touch target size when the viewport rotates", () => {

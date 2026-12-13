@@ -57,7 +57,8 @@ const MINIMUM_HEX_SIZE = 7;
 const STARTING_HEX_SIZE = 21;
 const MAXIMUM_HEX_SIZE = 148;
 const STARTING_ZOOM = 3.2;
-const MAX_HIGH_DPI_PIXELS = 4_200_000;
+const MAX_BOARD_PIXELS = 4_200_000;
+const MAX_LAYER_SIDE = 4096;
 const MAX_TERRAIN_MARGIN = 144;
 const ZOOM_SETTLE_MS = 120;
 const MAX_CACHED_ZOOM_SCALE = 1.28;
@@ -403,16 +404,46 @@ export class BoardRenderer {
   private selectionCue?: { key: string; startedAt: number };
   private readonly detailEffects = new Map<string, EventEffect>();
   private readonly primaryEffects = new Map<string, EventEffect>();
-  private overviewTerrain: HTMLCanvasElement | null = null;
+  private readonly overviewTerrain = document.createElement("canvas");
+  private readonly lostLayers = new Set<HTMLCanvasElement>();
   private overviewSeed = -1;
   private readonly overviewLayer = document.createElement("canvas");
   private overviewWorld: Simulation | null = null;
   private overviewTick = -1;
   private overviewView: ViewBounds | null = null;
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly requestRedraw: () => void,
+  ) {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas 2D rendering is unavailable");
     this.context = context;
+    for (const layer of [
+      canvas,
+      this.terrainLayer,
+      this.groundLayer,
+      this.weatherLayer,
+      this.overviewLayer,
+      this.overviewTerrain,
+    ]) {
+      layer.addEventListener("contextlost", () => this.lostLayers.add(layer));
+      layer.addEventListener("contextrestored", () => {
+        this.lostLayers.delete(layer);
+        this.restoreGraphics();
+      });
+    }
+  }
+
+  // Restored canvases have empty pixels and default drawing state, even if
+  // their dimensions and the simulation tick haven't changed.
+  restoreGraphics(): void {
+    this.context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    this.terrainView = null;
+    this.weatherWorld = null;
+    this.overviewSeed = -1;
+    this.overviewView = null;
+    this.invalidateWorld();
+    this.requestRedraw();
   }
 
   get camera(): CameraState {
@@ -442,8 +473,15 @@ export class BoardRenderer {
     const bounds = this.canvas.getBoundingClientRect();
     const width = Math.max(bounds.width, 1);
     const height = Math.max(bounds.height, 1);
-    const ratioBudget = Math.sqrt(MAX_HIGH_DPI_PIXELS / (width * height));
-    const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.max(1, ratioBudget));
+    const margin = Math.min(MAX_TERRAIN_MARGIN, Math.ceil(Math.min(width, height) * 0.2));
+    // Include overscan when limiting texture dimensions. Very large windows
+    // may need less than one backing pixel per CSS pixel.
+    const ratio = Math.min(
+      window.devicePixelRatio || 1,
+      2,
+      Math.sqrt(MAX_BOARD_PIXELS / (width * height)),
+      (MAX_LAYER_SIDE - 2) / (Math.max(width, height) + 2 * margin),
+    );
     const board = this.boardBounds(simulation);
     const mapWidth = board.width - SQRT_THREE;
     const mapHeight = board.height - 2;
@@ -464,10 +502,7 @@ export class BoardRenderer {
     this.width = width;
     this.height = height;
     this.ratio = ratio;
-    this.terrainMargin = Math.min(
-      MAX_TERRAIN_MARGIN,
-      Math.ceil(Math.min(this.width, this.height) * 0.2),
-    );
+    this.terrainMargin = margin;
     this.canvas.width = Math.round(this.width * this.ratio);
     this.canvas.height = Math.round(this.height * this.ratio);
     this.context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
@@ -605,11 +640,19 @@ export class BoardRenderer {
     matches?: ReadonlyMap<number, PlantingMatch>,
   ): void {
     const context = this.context;
-    context.clearRect(0, 0, this.width, this.height);
+    if (
+      this.lostLayers.has(this.canvas) ||
+      this.lostLayers.has(this.terrainLayer) ||
+      this.lostLayers.has(this.groundLayer) ||
+      this.lostLayers.has(this.weatherLayer)
+    )
+      return;
     const tickFraction = simulation.tickFraction;
     const worldTime = (simulation.ticks + tickFraction) * TICK_MS;
     const sourceRate = simulation.sourceRate;
     const scene = this.sceneFor(simulation, time);
+    // Keep the last complete frame until the replacement ground is ready.
+    context.clearRect(0, 0, this.width, this.height);
     const terrain = scene.terrain;
     const scale = this.hexSize / terrain.hexSize;
     const offset = this.groundOffset(terrain, scale);
@@ -701,6 +744,12 @@ export class BoardRenderer {
   }
 
   drawOverview(overview: HTMLCanvasElement, simulation: Simulation): void {
+    if (
+      this.lostLayers.has(this.overviewLayer) ||
+      this.lostLayers.has(this.overviewTerrain) ||
+      this.lostLayers.has(this.weatherLayer)
+    )
+      return;
     const bounds = overview.getBoundingClientRect();
     const width = Math.max(1, bounds.width);
     const height = Math.max(1, bounds.height);
@@ -715,8 +764,8 @@ export class BoardRenderer {
     const resized = overview.width !== pixelWidth || overview.height !== pixelHeight;
     if (!refresh && !resized && sameBounds(this.overviewView, view)) return;
     if (refresh) {
-      this.overviewLayer.width = pixelWidth;
-      this.overviewLayer.height = pixelHeight;
+      if (this.overviewLayer.width !== pixelWidth) this.overviewLayer.width = pixelWidth;
+      if (this.overviewLayer.height !== pixelHeight) this.overviewLayer.height = pixelHeight;
       this.paintOverviewBase(simulation, width, height);
       this.overviewWorld = simulation;
       this.overviewTick = simulation.ticks;
@@ -752,6 +801,8 @@ export class BoardRenderer {
   private paintOverviewBase(simulation: Simulation, width: number, height: number): void {
     const context = this.overviewLayer.getContext("2d");
     if (!context) return;
+    context.resetTransform();
+    context.clearRect(0, 0, this.overviewLayer.width, this.overviewLayer.height);
     context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     context.fillStyle = "rgba(5, 9, 10, 0.92)";
     context.fillRect(0, 0, width, height);
@@ -816,8 +867,8 @@ export class BoardRenderer {
     width: number,
     height: number,
   ): void {
-    if (!this.overviewTerrain || this.overviewSeed !== simulation.seed) {
-      const terrain = document.createElement("canvas");
+    if (this.overviewSeed !== simulation.seed) {
+      const terrain = this.overviewTerrain;
       terrain.width = simulation.columns;
       terrain.height = simulation.rows;
       const terrainContext = terrain.getContext("2d");
@@ -827,7 +878,6 @@ export class BoardRenderer {
           terrainContext.fillRect(cell.column, cell.row, 1, 1);
         }
       }
-      this.overviewTerrain = terrain;
       this.overviewSeed = simulation.seed;
     }
     context.imageSmoothingEnabled = false;

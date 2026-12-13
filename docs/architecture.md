@@ -74,6 +74,12 @@ remains valid. Animated forms and motes draw separately from the terrain backing
 culling limits board work, and the overview uses its own cached layers. Camera movement changes
 the map projection. The page stays fullscreen without scrolling the board.
 
+The board uses a backing buffer of roughly 4.2 million pixels at most. Large windows
+can render below native resolution while camera and pointer coordinates stay in CSS pixels.
+After a canvas context is restored, rebuild the terrain, weather, scene and overview caches
+and request a frame even if the world clock is paused. The camera and simulation survive
+the graphics reset.
+
 The terrain cache includes a contour mesh across adjacent cell centers. The tick cache
 holds colored colony light, roots and pooled water channels. Moving details draw only
 at appropriate scales. Genome paths are cached by form identity. Decorative variation

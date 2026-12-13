@@ -247,6 +247,11 @@ export class MenuArt {
   private motion = matchMedia("(prefers-reduced-motion: reduce)");
   constructor(private readonly canvas: HTMLCanvasElement) {
     const refresh = () => this.show(this.mode);
+    canvas.addEventListener("contextrestored", refresh);
+    this.garden.ground.addEventListener("contextrestored", () => {
+      this.garden.ground.width = 0;
+      refresh();
+    });
     new ResizeObserver(refresh).observe(canvas);
     this.compact.addEventListener("change", refresh);
     this.motion.addEventListener("change", refresh);
@@ -255,6 +260,9 @@ export class MenuArt {
   portrait(specimen: Specimen) {
     const thumb = makeCanvas(160, 160);
     thumb.className = "specimen-glyph";
+    thumb.addEventListener("contextrestored", () => {
+      if (this.mode === "portraits") this.show(this.mode);
+    });
     this.portraits.set(thumb, specimen);
     return thumb;
   }
