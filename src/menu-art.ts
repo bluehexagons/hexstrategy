@@ -90,11 +90,11 @@ function gardenForm(i: number, hue: number, temperament: number): Imprint {
       dormancy: 0.6 + trait(6),
       growthRate: 0.8 + trait(5) * 0.5,
       metabolism: 0.6 + trait(9),
-      lift: 0.72,
+      lift: trait(11),
     },
-    shape: Array.from({ length: 8 }, (_, j) => ({
-      x: Math.cos((j * turn) / 8) * 0.45,
-      y: Math.sin((j * turn) / 8) * 0.46,
+    shape: Array.from({ length: 5 + Math.floor(trait(10) * 9) }, (_, j) => ({
+      x: (trait(20 + j) - 0.5) * 0.82,
+      y: (trait(40 + j) - 0.5) * 0.82,
     })),
     stroke: "",
     fill: "",

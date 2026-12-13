@@ -4,6 +4,7 @@ import {
   formBehavior,
   type Genome,
   type Imprint,
+  type ShapePoint,
   type ThingPhase,
 } from "./simulation";
 
@@ -23,114 +24,157 @@ interface SpecimenArt {
 
 const artCache = new WeakMap<SpecimenSource, SpecimenArt>();
 
-function traceRooted(outline: Path2D, detail: Path2D, spread: number): void {
-  const reach = 0.34 + spread * 0.13;
-  outline.moveTo(0, -0.49);
-  outline.quadraticCurveTo(reach * 0.38, -0.34, reach * 0.42, -0.18);
-  outline.quadraticCurveTo(reach * 0.71, -0.27, reach, -0.21);
-  outline.quadraticCurveTo(reach * 0.92, -0.01, reach * 0.49, 0.08);
-  outline.quadraticCurveTo(reach * 0.75, 0.09, reach * 0.8, 0.19);
-  outline.quadraticCurveTo(reach * 0.62, 0.31, reach * 0.29, 0.32);
-  outline.lineTo(0, 0.46);
-  outline.lineTo(-reach * 0.29, 0.32);
-  outline.quadraticCurveTo(-reach * 0.62, 0.31, -reach * 0.8, 0.19);
-  outline.quadraticCurveTo(-reach * 0.75, 0.09, -reach * 0.49, 0.08);
-  outline.quadraticCurveTo(-reach * 0.92, -0.01, -reach, -0.21);
-  outline.quadraticCurveTo(-reach * 0.71, -0.27, -reach * 0.42, -0.18);
-  outline.quadraticCurveTo(-reach * 0.38, -0.34, 0, -0.49);
-  outline.closePath();
-
-  detail.moveTo(0, -0.29);
-  detail.lineTo(0, 0.3);
-  detail.moveTo(-reach * 0.65, -0.13);
-  detail.lineTo(0, 0.05);
-  detail.lineTo(reach * 0.65, -0.13);
-}
-
-function traceWalker(outline: Path2D, detail: Path2D, metabolism: number): void {
-  const shoulder = 0.35 + (metabolism - 0.45) * 0.055;
-  outline.moveTo(0, -0.46);
-  outline.quadraticCurveTo(0.2, -0.46, 0.23, -0.25);
-  outline.lineTo(shoulder, -0.17);
-  outline.lineTo(shoulder, -0.04);
-  outline.lineTo(0.26, 0.04);
-  outline.lineTo(shoulder * 0.94, 0.16);
-  outline.quadraticCurveTo(shoulder * 0.81, 0.37, 0.17, 0.43);
-  outline.lineTo(0.07, 0.32);
-  outline.lineTo(-0.07, 0.32);
-  outline.lineTo(-0.17, 0.43);
-  outline.quadraticCurveTo(-shoulder * 0.81, 0.37, -shoulder * 0.94, 0.16);
-  outline.lineTo(-0.26, 0.04);
-  outline.lineTo(-shoulder, -0.04);
-  outline.lineTo(-shoulder, -0.17);
-  outline.lineTo(-0.23, -0.25);
-  outline.quadraticCurveTo(-0.2, -0.46, 0, -0.46);
-  outline.closePath();
-
-  detail.moveTo(-0.22, -0.11);
-  detail.quadraticCurveTo(0, -0.24, 0.22, -0.11);
-  detail.moveTo(0, -0.17);
-  detail.lineTo(0, 0.21);
-}
-
-function traceFlyer(outline: Path2D, detail: Path2D, lift: number): void {
-  const wing = 0.43 + (lift - 0.5) * 0.18;
-  outline.moveTo(0, -0.42);
-  outline.quadraticCurveTo(0.12, -0.42, 0.15, -0.21);
-  outline.quadraticCurveTo(wing * 0.61, -0.38, wing, -0.36);
-  outline.lineTo(wing * 0.87, 0.06);
-  outline.quadraticCurveTo(wing * 0.67, 0.28, 0.14, 0.19);
-  outline.lineTo(0, 0.46);
-  outline.lineTo(-0.14, 0.19);
-  outline.quadraticCurveTo(-wing * 0.67, 0.28, -wing * 0.87, 0.06);
-  outline.lineTo(-wing, -0.36);
-  outline.quadraticCurveTo(-wing * 0.61, -0.38, -0.15, -0.21);
-  outline.quadraticCurveTo(-0.12, -0.42, 0, -0.42);
-  outline.closePath();
-
-  detail.moveTo(-wing * 0.63, -0.21);
-  detail.lineTo(0, 0.1);
-  detail.lineTo(wing * 0.63, -0.21);
-  detail.moveTo(0, -0.26);
-  detail.lineTo(0, 0.23);
-}
-
-// Stable bands keep relatives recognizable through small mutations.
-export function anatomyTraits(genome: Genome) {
+// Use moments of the inherited point cloud instead of hashing its coordinates.
+// Moving a point nudges the profile, and inserting one does not shuffle every feature.
+export function anatomyTraits(genome: Genome, shape: readonly ShapePoint[]) {
+  let xSum = 0,
+    ySum = 0,
+    skew = 0,
+    breadth = 0,
+    length = 0;
+  for (const { x, y } of shape) {
+    xSum += x;
+    ySum += y;
+    skew += x * y;
+    breadth += Math.abs(x);
+    length += Math.abs(y);
+  }
+  const n = Math.max(1, shape.length);
+  const span = clamp(0.5 + (2.7 * xSum) / n + 0.65 * (genome.spread - 0.3));
+  const depth = clamp(0.5 + (3 * ySum) / n + 0.36 * (genome.growthRate - 1));
+  const curl = clamp((12 * skew) / n, -1, 1);
+  const roundness = clamp(0.49 + 6 * (breadth / n - 0.2) + 0.78 * (genome.dormancy - 1));
+  const taper = clamp(0.5 + 4 * (length / n - 0.2) + 0.4 * (genome.metabolism - 1));
+  const pairs = clamp(Math.round((n - 3) * 0.32 + genome.spread * 3), 1, 5);
   return {
-    petals: 4 + Math.round(8 * genome.spread),
+    span,
+    depth,
+    curl,
+    roundness,
+    taper,
+    pairs,
+    petals: clamp(Math.round(2 + genome.spread * 10 + n * 0.27), 4, 12),
     ribs: 3 + Math.round((genome.metabolism - 0.45) * 4),
     nucleus: 0.05 + 0.027 * genome.dormancy,
-    reach: 0.39 + 0.12 * genome.spread,
+    width: 0.82 + 0.28 * span,
+    height: 0.91 + 0.16 * taper,
   };
 }
 
-function traceFlux(outline: Path2D, detail: Path2D, genome: Genome): void {
-  const { petals, reach } = anatomyTraits(genome);
-  const angle = (2 * Math.PI) / petals;
-  const base = 0.22 + genome.growthRate * 0.035;
-  for (let i = 0; i < petals; i++) {
-    const a = i * angle - Math.PI / 2;
-    const left = a - angle * 0.5,
-      right = a + angle * 0.5;
-    const r = reach * (1 + 0.08 * Math.cos(a * 2));
-    if (!i) outline.moveTo(base * Math.cos(left), base * Math.sin(left));
-    outline.bezierCurveTo(
-      r * Math.cos(left),
-      r * Math.sin(left),
-      r * Math.cos(right),
-      r * Math.sin(right),
-      base * Math.cos(right),
-      base * Math.sin(right),
-    );
-    detail.moveTo(0.08 * Math.cos(a), 0.08 * Math.sin(a));
-    detail.lineTo(r * 0.69 * Math.cos(a), r * 0.69 * Math.sin(a));
+type Traits = ReturnType<typeof anatomyTraits>;
+type Vertex = [number, number];
+
+// The same vertices feed the thumbnail, board and imprint paths.
+export function silhouette(genome: Genome, traits: Traits): Vertex[] {
+  const { pairs, span, depth, curl, taper, roundness, petals } = traits;
+  const behavior = formBehavior(genome);
+  if (behavior === "flux") {
+    const vertices: Vertex[] = [];
+    const step = (2 * Math.PI) / petals;
+    const valley = 0.135 + 0.155 * (1 - depth);
+    const shoulder = 0.11 + 0.26 * roundness;
+    for (let i = 0; i < petals; i++) {
+      const a = i * step - Math.PI / 2;
+      const reach = Math.max(valley + 0.085, (0.43 + 0.1 * span) * (i % 2 ? 1 - 0.38 * taper : 1));
+      const twist = curl * 0.24;
+      // Fan the sides around the bent tip without crossing the next petal.
+      const polar = (offset: number, r: number) => {
+        const angle = a + step * (twist + offset * (1 - Math.sign(offset) * twist * 2));
+        vertices.push([r * Math.cos(angle), r * Math.sin(angle)]);
+      };
+      const neck = valley + (reach - valley) * 0.28;
+      const rim = reach * (0.66 + 0.315 * roundness);
+      polar(-0.5, valley);
+      polar(-0.38, neck);
+      polar(-shoulder, rim);
+      polar(0, reach);
+      polar(shoulder, rim);
+      polar(0.38, neck);
+    }
+    return vertices;
   }
-  outline.closePath();
+  // Trace one side from crown to tail and reflect it about the spine.
+  const half: Vertex[] = [];
+  if (behavior === "rooted") {
+    const reach = 0.3 + span * 0.19;
+    const spacing = 0.62 / pairs;
+    half.push([0, -0.52], [0.085 + 0.12 * roundness, -0.35], [0.07 + 0.085 * (1 - depth), -0.24]);
+    for (let i = 0; i < pairs; i++) {
+      const y = -0.24 + spacing * i;
+      const spread = reach * (1 - 0.34 * taper * (i / pairs) + 0.07 * Math.sin(i * 3 + curl));
+      const tip = y - Math.min(0.19, spacing * (0.08 + 0.49 * taper - curl * 0.11));
+      half.push(
+        [spread * (0.61 + 0.25 * roundness), tip + spacing * 0.12],
+        [spread, tip],
+        [spread * (0.65 + 0.32 * roundness), y + spacing * 0.35],
+        [0.055 + spread * 0.45 * (1 - depth), y + spacing * 0.86],
+      );
+    }
+    half.push([0, 0.5]);
+  } else if (flightRange(genome)) {
+    const reach = 0.43 + 0.095 * (genome.lift ?? 0.5);
+    const sweep = -0.44 + 0.36 * depth;
+    half.push([0, -0.415], [0.105, -0.35], [0.11, -0.18], [0.31, sweep + 0.035], [reach, sweep]);
+    const scallops = 1 + Math.floor(pairs * 0.6);
+    for (let i = 1; i <= scallops; i++) {
+      const t = i / scallops;
+      const y = sweep + (0.08 - sweep) * t;
+      half.push([reach - 0.035 * t, y - 0.025], [reach - 0.09 - 0.135 * depth, y]);
+    }
+    half.push(
+      [0.22 + span * 0.22, 0.12],
+      [0.12 + span * 0.27, 0.28 + taper * 0.21],
+      [0.135, 0.25],
+      [0.085, 0.2],
+      [0, 0.5],
+    );
+  } else {
+    const shell = 0.24 + span * 0.18;
+    const plates = 2 + Math.floor(pairs * 0.72);
+    half.push(
+      [0, -0.43],
+      [0.065, -0.415],
+      [0.13 + span * 0.07, -0.39 - 0.12 * taper],
+      [0.16, -0.25],
+    );
+    for (let i = 0; i < plates; i++) {
+      const t = i / plates;
+      const w = shell * (1 - 0.33 * t * taper + 0.14 * Math.sin(t * Math.PI));
+      const y = -0.25 + t * 0.61;
+      half.push(
+        [w, y + 0.025],
+        [w + 0.045 * depth, y + 0.53 / plates],
+        [w * (0.88 - 0.25 * depth), y + 0.61 / plates],
+      );
+    }
+    half.push([0.095 + 0.085 * roundness, 0.465], [0, 0.37 + 0.09 * (1 - depth)]);
+  }
+  return [
+    ...half,
+    ...half
+      .slice(1, -1)
+      .toReversed()
+      .map(([x, y]): Vertex => [-x, y]),
+  ];
 }
 
-function anatomy(genome: Genome) {
-  const { petals, ribs, nucleus } = anatomyTraits(genome);
+function traceOutline(path: Path2D, points: Vertex[], roundness: number) {
+  const blend = 0.08 + 0.41 * roundness;
+  for (let i = 0; i < points.length; i++) {
+    const [x, y] = points[i]!;
+    const [px, py] = points[(i + points.length - 1) % points.length]!;
+    const [nx, ny] = points[(i + 1) % points.length]!;
+    const left = x + (px - x) * blend,
+      top = y + (py - y) * blend;
+    if (i === 0) path.moveTo(left, top);
+    else path.lineTo(left, top);
+    path.quadraticCurveTo(x, y, x + (nx - x) * blend, y + (ny - y) * blend);
+  }
+  path.closePath();
+}
+
+function anatomy(genome: Genome, traits: Traits, points: Vertex[], detail: Path2D) {
+  const { petals, ribs, nucleus, pairs, span, curl, taper } = traits;
   const veins = new Path2D(),
     spots = new Path2D(),
     tendrils = new Path2D();
@@ -141,42 +185,79 @@ function anatomy(genome: Genome) {
   };
   if (behavior === "flux") {
     for (let i = 0; i < petals; i++) {
-      const angle = (i * 2 * Math.PI) / petals - Math.PI / 2;
-      const x = Math.cos(angle),
-        y = Math.sin(angle);
-      dot(x * 0.298, y * 0.298, 0.022);
+      const [x, y] = points[i * 6 + 3]!;
+      detail.moveTo(x * 0.19, y * 0.19);
+      detail.quadraticCurveTo(
+        x * 0.52 + y * 0.14 * curl,
+        y * 0.52 - x * 0.14 * curl,
+        x * 0.71,
+        y * 0.71,
+      );
+      dot(x * 0.74, y * 0.74, 0.012 + 0.017 * span);
       for (const side of [-1, 1]) {
-        veins.moveTo(0.12 * x, 0.12 * y);
+        veins.moveTo(x * 0.23, y * 0.23);
         veins.quadraticCurveTo(
-          0.26 * x - side * 0.095 * y,
-          0.26 * y + side * 0.095 * x,
-          0.34 * x,
-          0.34 * y,
+          x * 0.61 - side * y * 0.24,
+          y * 0.61 + side * x * 0.24,
+          x * 0.86,
+          y * 0.86,
         );
       }
     }
   } else {
-    const walker = behavior === "roaming" && !flightRange(genome);
+    const rooted = behavior === "rooted",
+      walker = !rooted && !flightRange(genome);
+    detail.moveTo(0, -0.32);
+    detail.lineTo(0, 0.34);
     for (const side of [-1, 1]) {
-      for (let i = 0; i < ribs; i++) {
-        const t = i / (ribs - 1);
-        const x = side * (walker ? 0.17 : 0.16 + 0.09 * Math.sin(Math.PI * t)),
-          y = t * 0.38 - 0.2;
-        veins.moveTo(0, y + 0.07);
-        veins.quadraticCurveTo(x * 0.6, y + 0.07, x, y);
-        dot(x * 0.82, y + 0.018, 0.012 + genome.spread * 0.024);
-        if (walker && i % 2 === 0) {
-          tendrils.moveTo(side * 0.2, y);
-          tendrils.lineTo(side * 0.36, y - 0.06);
-          tendrils.lineTo(side * 0.44, y + 0.05);
+      if (rooted) {
+        for (let i = 0; i < pairs; i++) {
+          const [x, y] = points[4 + i * 4]!;
+          const start = -0.24 + (0.62 * (i + 0.55)) / pairs;
+          detail.moveTo(0, start);
+          detail.lineTo(side * x * 0.77, y * 0.8 + start * 0.2);
+          dot(side * x * 0.74, y * 0.8 + start * 0.2, 0.021);
+          for (let j = 1; j < 4; j++) {
+            const t = j * 0.18;
+            veins.moveTo(side * x * t, start + (y - start) * t);
+            veins.lineTo(side * x * (t + 0.19), start + (y - start) * (t + 0.19) + 0.048);
+          }
         }
-      }
-      if (behavior === "roaming") {
-        tendrils.moveTo(0.06 * side, -0.3);
-        tendrils.quadraticCurveTo(0.11 * side, -0.53, side * (0.18 + genome.spread * 0.15), -0.5);
+        tendrils.moveTo(0, 0.33);
+        tendrils.bezierCurveTo(
+          0.05 * side,
+          0.5,
+          0.26 * side,
+          0.36,
+          side * (0.17 + 0.18 * span),
+          0.5,
+        );
       } else {
-        tendrils.moveTo(0, 0.35);
-        tendrils.bezierCurveTo(0.05 * side, 0.5, 0.26 * side, 0.36, side * 0.29, 0.49);
+        const [tipX, tipY] = points[4]!;
+        if (!walker) {
+          detail.moveTo(0, 0.045);
+          detail.lineTo(side * tipX * 0.85, tipY * 0.82);
+          detail.moveTo(0, 0.05);
+          detail.lineTo(side * (0.135 + 0.18 * span), 0.19 + 0.17 * taper);
+        }
+        for (let i = 0; i < ribs; i++) {
+          const t = i / (ribs - 1);
+          const y = t * 0.42 - 0.21;
+          const x = side * (walker ? 0.145 + 0.09 * span : 0.275 + 0.075 * Math.sin(t * Math.PI));
+          veins.moveTo(0, y + 0.075);
+          veins.quadraticCurveTo(x * 0.57, y + 0.095, x, y);
+          dot(x * 0.87, y + 0.025, 0.012 + genome.spread * 0.023);
+          if (walker && i % 2 === 0) {
+            tendrils.moveTo(x * 0.7, y);
+            tendrils.lineTo(side * (0.34 + 0.11 * span), y - 0.07);
+            tendrils.lineTo(side * 0.49, y + 0.055 + 0.06 * taper);
+          }
+        }
+        const tip = side * (0.16 + 0.15 * span);
+        tendrils.moveTo(0.06 * side, -0.3);
+        tendrils.quadraticCurveTo(0.11 * side, -0.52, tip, -0.48);
+        tendrils.moveTo(tip + 0.016, -0.48);
+        tendrils.arc(tip, -0.48, 0.016, 0, Math.PI * 2);
       }
     }
   }
@@ -201,35 +282,17 @@ function createArt({ genome, shape, fill, stroke }: SpecimenSource): SpecimenArt
   }
 
   const detail = new Path2D();
-  switch (formBehavior(genome)) {
-    case "rooted":
-      traceRooted(outline, detail, genome.spread);
-      break;
-    case "roaming":
-      if (flightRange(genome)) traceFlyer(outline, detail, genome.lift ?? 0.5);
-      else traceWalker(outline, detail, genome.metabolism);
-      break;
-    case "flux":
-      traceFlux(outline, detail, genome);
-      break;
-  }
-
-  // Inherited points vary proportions while the outline keeps its symmetry.
-  let breadth = 0;
-  let length = 0;
-  for (const { x, y } of shape) {
-    breadth += Math.abs(x);
-    length += Math.abs(y);
-  }
-  const count = Math.max(1, shape.length);
+  const traits = anatomyTraits(genome, shape);
+  const points = silhouette(genome, traits);
+  traceOutline(outline, points, traits.roundness);
   const hue = Math.round(genome.hue);
   const accentHue = hue + Math.round(24 + genome.spread * 70);
   return {
     outline,
     detail,
-    anatomy: anatomy(genome),
-    width: clamp(0.86 + (breadth / count) * 0.62, 0.86, 1.1),
-    height: clamp(0.86 + (length / count) * 0.62, 0.86, 1.1),
+    anatomy: anatomy(genome, traits, points, detail),
+    width: traits.width,
+    height: traits.height,
     fill: `hsl(${hue} 46% 29%)`,
     stroke: `hsl(${hue} 73% 75%)`,
     mature: {
@@ -292,15 +355,14 @@ export function paintSpecimen(
   }
   context.fill(art.outline);
   context.stroke(art.outline);
-  if (art.detail && size >= 12 && !imprint) {
+  if (close) context.clip(art.outline);
+  if (art.detail && size >= 17 && !imprint) {
     context.globalAlpha = opacity * (mature ? 0.92 : 0.65);
     if (mature) context.strokeStyle = mature.detail;
-    context.lineWidth = Math.max(0.8, size * (mature ? 0.04 : 0.028)) / size;
+    context.lineWidth = Math.max(0.8, size * (mature ? 0.025 : 0.019)) / size;
     context.stroke(art.detail);
   }
   if (close) {
-    context.save();
-    context.clip(art.outline);
     context.globalAlpha = opacity * 0.74;
     context.strokeStyle = "#07141c";
     context.lineWidth = 0.011;
@@ -326,7 +388,6 @@ export function paintSpecimen(
         context.fill();
       }
     }
-    context.restore();
   }
   context.restore();
 }

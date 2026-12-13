@@ -88,6 +88,10 @@ These patterns illustrate affinity. Look for blue arrows with moving beads to se
 energy sharing. At the closest zoom, metabolism shapes the rib pattern and dormancy
 affects the size of the nucleus.
 
+Inherited shape points help determine how deeply leaves split, how far wings sweep back,
+and whether petals grow into narrow blades or rounded fans. Descendants can gain or lose
+points as they mutate. Planting a collected specimen preserves its outline.
+
 - **Basins** retain energy and water. **Ridges** dry faster and retain less energy. **Fields** sit
   between them. Growing forms benefit from shallow pools on dry ground, while deep water slows
   growth, especially outside basins.
@@ -99,7 +103,7 @@ affects the size of the nucleus.
 - **Roaming forms** walk or fly to feed. Walkers have segmented shells and flyers have paired wings.
   Lift determines flight range, up to six hexes. Travel costs energy at departure. Light rain raises
   flight costs, and heavy rain at departure or landing prevents flight.
-- **Flux forms** have a ring of petals whose count varies with spread. They store energy and water in either the surge or lull of the
+- **Flux forms** have a ring of petals whose count varies with spread and inherited shape. They store energy and water in either the surge or lull of the
   source cycle and release them in the other phase. Nearby growers of similar hue are favored.
   The inspector shows their reserves.
 
