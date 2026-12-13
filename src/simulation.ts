@@ -761,6 +761,17 @@ export class Simulation {
     if (snapshot.cells.length !== MAP_COLUMNS * MAP_ROWS) {
       throw new Error("Saved world has an invalid map size");
     }
+    const { accumulatorMs, ticks, samples, nextThingId, nextMoteId, seed, randomState } = snapshot;
+    if (
+      !Number.isFinite(accumulatorMs) ||
+      accumulatorMs < 0 ||
+      accumulatorMs >= TICK_MS ||
+      ![ticks, samples, nextThingId, nextMoteId, seed, randomState].every(
+        (value) => Number.isSafeInteger(value) && value >= 0,
+      )
+    ) {
+      throw new Error("Saved world has invalid timing or counters");
+    }
     const state = structuredClone(snapshot);
     const simulation = new Simulation(undefined, false, state.seed);
     simulation.randomState = state.randomState;
@@ -777,7 +788,7 @@ export class Simulation {
     for (const key of state.selectedKeys) simulation.selectCell(key, "add");
     for (const cell of simulation.cells.values()) {
       const saved = state.cells[cell.index]!;
-      cell.energy = saved.energy;
+      if (Number.isFinite(saved.energy)) cell.energy = clamp(saved.energy);
       if (cell.buildable && saved.hydration !== undefined && Number.isFinite(saved.hydration)) {
         cell.hydration = clamp(saved.hydration);
       }
@@ -795,7 +806,7 @@ export class Simulation {
       ) {
         cell.cachedEnergy = clamp(saved.cachedEnergy, 0, MAX_CACHE_ENERGY);
       }
-      cell.resonance = saved.resonance;
+      if (Number.isFinite(saved.resonance)) cell.resonance = clamp(saved.resonance);
       cell.generator = saved.generator;
       if (cell.buildable) {
         cell.items = saved.items;

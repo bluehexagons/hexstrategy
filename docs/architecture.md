@@ -139,6 +139,8 @@ and slots 1–3 for manual saves. The database is at schema version 2 and indivi
 format version 1. A compound index keeps slot listings from deserializing full snapshots. Slot
 updates and deletes check the expected `savedAt` within the write transaction, so a second tab
 cannot silently replace a newer save using an older listing.
+The 30-second autosave timer pauses in menus and resets when entering a new or loaded world.
+Blocked database upgrades release the menu immediately and close any late connection.
 **Continue** chooses the newest save across all slots. Storage is scoped to the browser profile
 and origin, including the scheme and port.
 

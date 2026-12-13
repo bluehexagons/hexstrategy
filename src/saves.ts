@@ -36,9 +36,18 @@ function isSaveSummaryKey(key: IDBValidKey): key is SaveSummaryKey {
   );
 }
 
+export class SaveBlockedError extends Error {}
+let blockedUpgrade: IDBOpenDBRequest | undefined;
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    // Later opens would queue silently behind a blocked upgrade.
+    if (blockedUpgrade) return reject(new SaveBlockedError());
     const request = indexedDB.open("hexstrategy", 2);
+    request.addEventListener("blocked", () => {
+      blockedUpgrade = request;
+      reject(new SaveBlockedError());
+    });
     request.addEventListener("upgradeneeded", (event) => {
       const store =
         event.oldVersion === 0
@@ -53,8 +62,20 @@ function openDatabase(): Promise<IDBDatabase> {
         "simulation.samples",
       ]);
     });
-    request.addEventListener("success", () => resolve(request.result));
-    request.addEventListener("error", () => reject(request.error));
+    request.addEventListener("success", () => {
+      const database = request.result;
+      if (blockedUpgrade === request) {
+        blockedUpgrade = undefined;
+        database.close();
+        return;
+      }
+      database.addEventListener("versionchange", () => database.close());
+      resolve(database);
+    });
+    request.addEventListener("error", () => {
+      if (blockedUpgrade === request) blockedUpgrade = undefined;
+      reject(request.error);
+    });
   });
 }
 
@@ -141,7 +162,10 @@ export function writeSave(
   expectedSavedAt: number | null,
 ): Promise<number | undefined> {
   return changeSave(slot, expectedSavedAt, (store) => {
-    const savedAt = Math.max(Date.now(), (expectedSavedAt ?? 0) + 1);
+    const previous = expectedSavedAt ?? 0;
+    const savedAt = Number.isFinite(new Date(previous).getTime())
+      ? Math.max(Date.now(), previous + 1)
+      : Date.now();
     const record: SaveRecord = { ...game, version: 1, slot, savedAt };
     store.put(record);
     return savedAt;

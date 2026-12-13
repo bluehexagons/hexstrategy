@@ -208,3 +208,27 @@ describe("canvas allocation", () => {
     expect(renderer.hasPendingEffects).toBe(true);
   });
 });
+
+describe("drag selection", () => {
+  it.each([0.1, 1, 2])("keeps sparse drags continuous at zoom factor %s", (factor) => {
+    const { renderer, world } = cameraFixture();
+    renderer.zoomAt(factor, { x: 160, y: 320 });
+    renderer.centerOn({ column: 48, row: 32 });
+    const start = { x: 10, y: 320 };
+    const end = { x: 310, y: 320 };
+    const cells = [
+      renderer.cellAtPoint(world, start.x, start.y)!,
+      ...renderer.cellsAlongDrag(world, start, end),
+    ];
+    const keys = [...new Set(cells.map((cell) => cell.key))];
+    expect(keys.length).toBeGreaterThan(2);
+    expect(keys.length).toBe(
+      1 + renderer.cellAtPoint(world, end.x, end.y)!.column - cells[0]!.column,
+    );
+    const reverse = [
+      renderer.cellAtPoint(world, end.x, end.y)!,
+      ...renderer.cellsAlongDrag(world, end, start),
+    ];
+    expect([...new Set(reverse.map((cell) => cell.key))]).toEqual(keys.toReversed());
+  });
+});

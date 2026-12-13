@@ -1,5 +1,14 @@
+import { AutosaveClock } from "./autosave";
 import type { HexCoordinate } from "./hex";
-import { AUTOSAVE_SLOT, deleteSave, listSaves, loadSave, SAVE_SLOTS, writeSave } from "./saves";
+import {
+  SaveBlockedError,
+  AUTOSAVE_SLOT,
+  deleteSave,
+  listSaves,
+  loadSave,
+  SAVE_SLOTS,
+  writeSave,
+} from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
 import { MenuArt, saveThumbnail } from "./menu-art";
 import {
@@ -14,7 +23,12 @@ import {
 
 type MenuRoot = "title" | "pause";
 type MenuPage = MenuRoot | "slots" | "specimens" | "lineage" | "controls" | "confirm" | "loading";
-const AUTOSAVE_INTERVAL_MS = 30_000;
+
+function storageMessage(error: unknown): string {
+  return error instanceof SaveBlockedError
+    ? "Close older Hex Strategy tabs, then open Load game again."
+    : "This browser can’t access saves.";
+}
 
 interface GameActions {
   pause(): void;
@@ -66,7 +80,9 @@ export function setupMenus(actions: GameActions): void {
   let busy = false;
   let confirmation: (() => void) | undefined;
   let confirmationBack: MenuPage = "title";
-  let autosaveTimer = 0;
+  const autosaveClock = new AutosaveClock(() => {
+    if (!document.hidden) tryAutosave();
+  });
   let autosaveWork: Promise<void> | undefined;
   let autosaveSavedAt: number | null = null;
   let autosaveConflict = false;
@@ -188,6 +204,7 @@ export function setupMenus(actions: GameActions): void {
         return;
       }
       actions.start(saved);
+      autosaveClock.reset();
       autosaveSavedAt = target?.slot === AUTOSAVE_SLOT && saved ? saved.savedAt : expectedAutosave;
       autosaveConflict = false;
       resume();
@@ -292,7 +309,10 @@ export function setupMenus(actions: GameActions): void {
       if (saved) {
         select.prepend(saveThumbnail(saved.seed));
         const date = document.createElement("small");
-        date.textContent = savedDate.format(saved.savedAt);
+        const timestamp = new Date(saved.savedAt);
+        date.textContent = Number.isFinite(timestamp.getTime())
+          ? savedDate.format(timestamp)
+          : "Unknown date";
         select.append(date);
       }
       select.addEventListener("click", () => chooseSlot(slot, saved));
@@ -328,8 +348,8 @@ export function setupMenus(actions: GameActions): void {
       await updateSaves();
       renderSlots();
       status.textContent = "";
-    } catch {
-      status.textContent = "This browser can’t access saves.";
+    } catch (error) {
+      status.textContent = storageMessage(error);
     } finally {
       busy = false;
     }
@@ -339,13 +359,11 @@ export function setupMenus(actions: GameActions): void {
     art.show("off");
     dialog.close();
     actions.resume();
-    autosaveTimer = window.setInterval(() => {
-      if (!document.hidden) tryAutosave();
-    }, AUTOSAVE_INTERVAL_MS);
+    autosaveClock.resume();
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (autosaveTimer !== 0) {
+    if (autosaveClock.running) {
       if (document.hidden) tryAutosave();
       else if (autosaveConflict) actions.notify(autosaveConflictMessage);
     } else if (!document.hidden && page === "title" && !busy) {
@@ -554,8 +572,7 @@ export function setupMenus(actions: GameActions): void {
     back();
   });
   function pause(): void {
-    window.clearInterval(autosaveTimer);
-    autosaveTimer = 0;
+    autosaveClock.pause();
     actions.pause();
     root = "pause";
     home();
@@ -576,8 +593,8 @@ export function setupMenus(actions: GameActions): void {
     boot.hidden = true;
     try {
       await updateSaves();
-    } catch {
-      if (page === "title") status.textContent = "This browser can’t access saves.";
+    } catch (error) {
+      if (page === "title") status.textContent = storageMessage(error);
     } finally {
       newGameButton.disabled = false;
     }

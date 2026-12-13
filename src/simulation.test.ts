@@ -544,6 +544,30 @@ describe("Simulation", () => {
 });
 
 describe("saved worlds", () => {
+  it("rejects invalid clocks before resuming the tick loop", () => {
+    const snapshot = new Simulation(undefined, false, 42).snapshot();
+    for (const accumulatorMs of [Infinity, NaN, -1, TICK_MS]) {
+      expect(() => Simulation.restore({ ...snapshot, accumulatorMs })).toThrow(/timing/);
+    }
+    expect(() => Simulation.restore({ ...snapshot, ticks: NaN })).toThrow(/counters/);
+  });
+
+  it("keeps nonfinite saved energy and resonance from spreading to neighbors", () => {
+    const original = new Simulation(undefined, false, 42);
+    const snapshot = original.snapshot();
+    const cell = original.cellAt("20,20")!;
+    snapshot.cells[cell.index]!.energy = NaN;
+    snapshot.cells[cell.index]!.resonance = Infinity;
+    const loaded = Simulation.restore(snapshot);
+    fixWeather(loaded, {});
+    expect(loaded.advance(TICK_MS)).toBe(1);
+    for (const current of [cell, ...neighbors(cell)]) {
+      const restored = loaded.cellAt(current)!;
+      expect(Number.isFinite(restored.energy)).toBe(true);
+      expect(Number.isFinite(restored.resonance)).toBe(true);
+    }
+  });
+
   it("restores all world items and skips items missing from older saves", () => {
     const original = new Simulation(undefined, false, 91_117);
     const cell = original.cellAt("20,20")!;

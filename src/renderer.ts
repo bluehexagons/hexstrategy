@@ -917,6 +917,24 @@ export class BoardRenderer {
     return cell && isPointInHex({ x, y }, this.center(cell), this.hexSize) ? cell : null;
   }
 
+  cellsAlongDrag(simulation: Simulation, start: Point, end: Point): SimulationCell[] {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    // Pointer events can be many hexes apart. Sample in board units so the
+    // brush stays continuous even at the smallest zoom.
+    const steps = Math.ceil(Math.hypot(dx, dy) / (this.hexSize / 3));
+    const cells: SimulationCell[] = [];
+    for (let i = 1; i <= steps; i++) {
+      const cell = this.cellAtPoint(
+        simulation,
+        start.x + dx * (i / steps),
+        start.y + dy * (i / steps),
+      );
+      if (cell && cells.at(-1) !== cell) cells.push(cell);
+    }
+    return cells;
+  }
+
   cellAtCenter(simulation: Simulation): SimulationCell {
     const { column, row } = this.coordinateAtPoint(this.width / 2, this.height / 2);
     return simulation.cellAt({

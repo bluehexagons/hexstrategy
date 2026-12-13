@@ -55,15 +55,15 @@ From a finder result, choose **Select hex** to target that hex with actions or s
 
 ## Move and inspect
 
-| Action                | Mouse and keyboard                                                                                              | Touch or pen                       |
-| --------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Select                | Left-click, or focus the board, move the cursor with arrows, and press Enter                                    | Tap                                |
-| Select several cells  | Left-drag, Shift-click or Shift+Enter to add, or Ctrl/Command-click or Ctrl/Command+Enter to toggle             | Turn on **Multi** and tap cells    |
-| Pan                   | Right-, middle-, or Space-drag. Swipe sideways on a trackpad, use Shift + scroll, or hold Shift with arrow keys | Drag with one finger or with a pen |
-| Zoom                  | Scroll around the pointer, or use + and − around the center                                                     | Pinch or use the zoom buttons      |
-| Recenter              | Press 0                                                                                                         | Use the center button              |
-| Seed, pulse, or clear | A, S, or D                                                                                                      | Use the action buttons             |
-| Pause the world clock | P                                                                                                               | Use the pause button               |
+| Action                | Mouse and keyboard                                                                                                                              | Touch or pen                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Select                | Left-click, or focus the board, move the cursor with arrows, and press Enter                                                                    | Tap                                |
+| Select several cells  | Left-drag, Shift-click or Shift+Enter to add, or Ctrl/Command-click or Ctrl/Command+Enter to toggle                                             | Turn on **Multi** and tap cells    |
+| Pan                   | Right-, middle-, or Space-drag. Right-click to clear selection. Swipe sideways on a trackpad, use Shift + scroll, or hold Shift with arrow keys | Drag with one finger or with a pen |
+| Zoom                  | Scroll around the pointer, or use + and − around the center                                                                                     | Pinch or use the zoom buttons      |
+| Recenter              | Press 0                                                                                                                                         | Use the center button              |
+| Seed, pulse, or clear | A, S, or D                                                                                                                                      | Use the action buttons             |
+| Pause the world clock | P                                                                                                                                               | Use the pause button               |
 
 Click or tap the overview to jump to another part of the world. When the overview has keyboard focus,
 the arrow keys pan and Enter recenters. Choose **Map** or press **M** to toggle the overview. It starts closed on compact screens.
@@ -177,7 +177,8 @@ Open **Menu** or press Esc to suspend play. **Save game** has three manual slots
 to choose or delete a save. **Continue** opens the newest save, including the autosave.
 
 The game autosaves every 30 seconds during play and when you choose **Save and return to title**.
-It also tries to autosave when you switch tabs or put the browser in the background. The world clock
+Opening the game menu pauses the countdown. It continues where it left off when you resume.
+The game also tries to autosave when you switch tabs or put the browser in the background. The world clock
 stops while the tab is hidden. A **New game** generates a fresh world and can replace the current
 autosave the next time it saves. Use a manual slot to keep the previous world or to keep your
 current world if another tab updated the autosave.

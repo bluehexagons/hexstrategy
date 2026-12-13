@@ -56,6 +56,7 @@ interface PointerInteraction {
   readonly button: number;
   readonly selectionMode: SelectionMode;
   readonly seenKeys: Set<string>;
+  readonly startPoint: Point;
   lastPoint: Point;
   moved: boolean;
 }
@@ -828,9 +829,13 @@ function showToast(message: string): void {
 }
 
 function selectCell(cell: SimulationCell, mode: SelectionMode): void {
+  simulation.selectCell(cell.key, mode);
+  finishSelection(cell);
+}
+
+function finishSelection(cell: SimulationCell): void {
   inspectedCell = undefined;
   inspectedUnit = undefined;
-  simulation.selectCell(cell.key, mode);
   if (!reducedMotionQuery.matches && simulation.selectedKeys.has(cell.key)) {
     renderer.highlightSelection(cell.key, performance.now());
   }
@@ -1188,7 +1193,12 @@ function finishTouch(event: PointerEvent, cancelled = false): void {
   pinchGesture = currentPinch();
   if (touchContacts.size === 0) canvas.classList.remove("panning");
 
-  if (!cancelled && !contact.moved && !contact.suppressTap) {
+  if (
+    !cancelled &&
+    !contact.moved &&
+    !contact.suppressTap &&
+    Math.hypot(point.x - contact.startPoint.x, point.y - contact.startPoint.y) <= 8
+  ) {
     const cell = renderer.cellAtPoint(simulation, point.x, point.y);
     if (cell) {
       const wasSelected = simulation.selectedKeys.has(cell.key);
@@ -1234,6 +1244,7 @@ canvas.addEventListener("pointerdown", (event) => {
     button: event.button,
     selectionMode,
     seenKeys: new Set<string>(),
+    startPoint: point,
     lastPoint: point,
     moved: false,
   };
@@ -1265,23 +1276,35 @@ canvas.addEventListener("pointermove", (event) => {
     return;
   }
 
-  const horizontal = point.x - interaction.lastPoint.x;
-  const vertical = point.y - interaction.lastPoint.y;
-  if (Math.abs(horizontal) + Math.abs(vertical) > 1.5) interaction.moved = true;
-  interaction.lastPoint = point;
+  continueDrag(interaction, point);
+});
 
+function continueDrag(interaction: PointerInteraction, point: Point): void {
+  const previous = interaction.lastPoint;
+  if (previous.x === point.x && previous.y === point.y) return;
+  interaction.lastPoint = point;
   if (interaction.mode === "pan") {
-    renderer.panBy(horizontal, vertical);
+    const start = interaction.moved ? previous : interaction.startPoint;
+    const dx = point.x - start.x;
+    const dy = point.y - start.y;
+    if (!interaction.moved && Math.hypot(dx, dy) <= 3) return;
+    interaction.moved = true;
+    renderer.panBy(dx, dy);
     queueCameraRedraw();
     return;
   }
 
-  const cell = renderer.cellAtPoint(simulation, point.x, point.y);
-  if (!cell || interaction.seenKeys.has(cell.key)) return;
-  interaction.seenKeys.add(cell.key);
   const dragMode = interaction.selectionMode === "toggle" ? "toggle" : "add";
-  selectCell(cell, dragMode);
-});
+  let last: SimulationCell | undefined;
+  for (const cell of renderer.cellsAlongDrag(simulation, previous, point)) {
+    if (interaction.seenKeys.has(cell.key)) continue;
+    interaction.seenKeys.add(cell.key);
+    simulation.selectCell(cell.key, dragMode);
+    last = cell;
+  }
+  // Update the inspector and selection cue only once per pointer event.
+  if (last) finishSelection(last);
+}
 
 function finishPointer(event: PointerEvent, cancelled = false): void {
   if (touchContacts.has(event.pointerId)) {
@@ -1290,6 +1313,7 @@ function finishPointer(event: PointerEvent, cancelled = false): void {
   }
   const interaction = pointerInteraction;
   if (!interaction || interaction.pointerId !== event.pointerId) return;
+  if (!cancelled) continueDrag(interaction, pointFor(event));
   if (!cancelled && interaction.mode === "pan" && interaction.button === 2 && !interaction.moved) {
     deselectCells();
   }
