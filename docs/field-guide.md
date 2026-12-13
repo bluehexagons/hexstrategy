@@ -100,12 +100,20 @@ points as they mutate. Planting a collected specimen preserves its outline.
   dormancy in basins. Forms sharing a cell compete for energy, especially at high metabolism.
 - **Rooted forms** have branching leaves. They draw resources from richer neighbors and transfer
   water into their own soil, drawing from pools before the soil. Some grow fruit.
+  Broad fans can pull in more energy per action at the expense of water. Narrow taproots
+  reverse that trade.
 - **Roaming forms** walk or fly to feed. Walkers have segmented shells and flyers have paired wings.
   Lift determines flight range, up to six hexes. Travel costs energy at departure. Light rain raises
-  flight costs, and heavy rain at departure or landing prevents flight.
+  flight costs, and heavy rain at departure or landing prevents flight. Gold clubs on the antennae give
+  fruit more weight when choosing a destination. Blue forks give water more weight when thirsty.
 - **Flux forms** have a ring of petals whose count varies with spread and inherited shape. They store energy and water in either the surge or lull of the
   source cycle and release them in the other phase. Nearby growers of similar hue are favored.
-  The inspector shows their reserves.
+  Round cups store more water and favor dry soil. Pointed stars store more energy and favor
+  energy-poor hexes. The inspector shows their reserves.
+
+Zoom in to read the gold and blue markings. The inspector and specimen collection identify
+each specialization. Planting a specimen copies its traits. Mutations can shift a descendant’s
+preferences or carry it across the boundary into a different specialization.
 
 Sources alternate between 16-second surges and lulls. They release motes more often during surges.
 The HUD shows the current phase and the time to the next one. Motes favor similar hues, boost

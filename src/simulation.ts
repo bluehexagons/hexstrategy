@@ -1,3 +1,4 @@
+import { anatomyTraits } from "./morphology";
 import { hexDistance, hexKey, neighbors, type HexCoordinate } from "./hex";
 import { clamp, hashNoise, valueNoise } from "./noise";
 import {
@@ -157,6 +158,20 @@ export function flightRange(genome: Genome): number {
 
 function fluxChargePhase(genome: Genome): EnergyPhase {
   return temperament(genome) < 0.5 ? "surge" : "lull";
+}
+
+export function specialization({ genome, shape }: Pick<Thing, "genome" | "shape">): string {
+  const traits = anatomyTraits(genome, shape);
+  switch (formBehavior(genome)) {
+    case "rooted":
+      return traits.canopy >= 0 ? "Fan leaves · Draws more energy" : "Taproot · Draws more water";
+    case "flux":
+      return traits.reservoir >= 0
+        ? "Cup petals · Favors dry soil"
+        : "Star petals · Favors low energy";
+    default:
+      return traits.feelers >= 0 ? "Club antennae · Seeks fruit" : "Forked antennae · Seeks water";
+  }
 }
 
 export function formBehaviorLabel(genome: Genome): string {
@@ -1760,13 +1775,15 @@ export class Simulation {
     );
     switch (formBehavior(thing.genome)) {
       case "rooted": {
+        const { canopy } = anatomyTraits(thing.genome, thing.shape);
+        const bias = (canopy >= 0 ? 0.2 : -0.2) + 0.24 * canopy;
         const energySource = adjacent.reduce(
           (best, candidate) => (candidate.energy > best.energy ? candidate : best),
           cell,
         );
         const uptake = Math.min(
           (energySource.energy - cell.energy) * 0.4,
-          (cell.terrain === "basin" ? 0.09 : 0.055) * thing.genome.metabolism,
+          (cell.terrain === "basin" ? 0.09 : 0.055) * thing.genome.metabolism * (1 + bias),
         );
         if (uptake >= 0.01) {
           energySource.energy -= uptake;
@@ -1784,7 +1801,7 @@ export class Simulation {
         }
         const waterUptake = Math.min(
           (waterSupply - localWater) * 0.3,
-          0.035 * thing.genome.metabolism,
+          0.035 * thing.genome.metabolism * (1 - bias),
           1 - cell.hydration,
         );
         drawWater(waterSource, waterUptake);
@@ -1855,7 +1872,9 @@ export class Simulation {
     let best = 0.024;
     const { metabolism } = thing.genome;
     const dormancy = dormancyLevel(thing.genome.dormancy);
-    const waterPreference = 0.55 - dormancy * 0.3;
+    const { feelers } = anatomyTraits(thing.genome, thing.shape);
+    const preference = (feelers >= 0 ? 0.32 : -0.32) + 0.24 * feelers;
+    const waterPreference = (0.55 - dormancy * 0.3) * (1 - preference);
     const waterNeed = 0.53 - dormancy * 0.22;
     const accessibleWater = (site: SimulationCell): number =>
       Math.min(waterNeed, site.hydration + site.surfaceWater * 2);
@@ -1872,7 +1891,7 @@ export class Simulation {
         shelter -
         neighbor.things.length * 0.025 -
         cost * 0.5 +
-        (fruit ? 0.11 + fruit.energy + fruit.hydration * 0.5 : 0);
+        (fruit ? (0.11 + fruit.energy + fruit.hydration * 0.5) * (1 + preference) : 0);
       if (score <= best) return;
       best = score;
       target = { cell: neighbor, distance, cost };
@@ -1968,15 +1987,17 @@ export class Simulation {
     thing: Thing,
     adjacent: readonly SimulationCell[],
   ): void {
+    const { reservoir } = anatomyTraits(thing.genome, thing.shape);
+    const preference = (reservoir >= 0 ? 0.25 : -0.25) + 0.2 * reservoir;
     const stored = thing.storedEnergy ?? 0;
     const waterStored = thing.storedHydration ?? 0;
     if (this.energyPhase === fluxChargePhase(thing.genome)) {
-      const capacity = 0.16 + thing.genome.spread * 0.28;
+      const capacity = (0.16 + thing.genome.spread * 0.28) * (1 - preference);
       const reserve = cell.terrain === "basin" ? 0.06 : cell.terrain === "ridge" ? 0.14 : 0.1;
       const intake = Math.max(0, Math.min(cell.energy - reserve, capacity - stored, 0.08));
       cell.energy -= intake;
       thing.storedEnergy = stored + intake;
-      const waterCapacity = 0.09 + thing.genome.spread * 0.13;
+      const waterCapacity = (0.09 + thing.genome.spread * 0.13) * (1 + preference);
       const waterIntake = Math.max(
         0,
         Math.min(cell.hydration - 0.22, waterCapacity - waterStored, 0.032),
@@ -1990,7 +2011,9 @@ export class Simulation {
       const matchingGrower = target.things.some(
         (form) => form.phase === "growing" && affinity(thing.genome.hue, form.genome.hue) > 0.4,
       );
-      const room = stored * (1 - target.energy) + waterStored * (1 - target.hydration);
+      const room =
+        stored * (1 - preference) * (1 - target.energy) +
+        waterStored * (1 + preference) * (1 - target.hydration);
       return room * (matchingGrower ? 2 : 1);
     };
     let target = cell;

@@ -2482,3 +2482,91 @@ describe("specimen lineages", () => {
     ).toBe(true);
   });
 });
+
+function preferenceHabitat(temperament: number, broad: boolean, lift = 0) {
+  const world = new Simulation(undefined, false, 91_117);
+  const home = world.cellAt("20,20")!;
+  const [rich, wet] = neighbors(home)
+    .map((c) => world.cellAt(c)!)
+    .filter((c) => c.buildable);
+  for (const cell of world.cells.values()) {
+    if (!cell.buildable) continue;
+    cell.energy = 0.12;
+    cell.hydration = 0.15;
+  }
+  const form = readyForm(world, home, {
+    temperament,
+    lift,
+    spread: 0.2,
+    metabolism: 1,
+    dormancy: 1,
+    growthRate: 1,
+  });
+  home.things[0] = {
+    ...form,
+    shape: form.shape.map(() => (broad ? { x: 0.32, y: 0.34 } : { x: -0.08, y: 0.04 })),
+  };
+  fixWeather(world, {});
+  return { world, home, rich: rich!, wet: wet!, form: home.things[0] };
+}
+
+describe("inherited resource preferences", () => {
+  it("trades energy uptake for water uptake as a canopy narrows", () => {
+    const [fan, root] = [preferenceHabitat(0.1, true), preferenceHabitat(0.1, false)];
+    for (const { world, rich, wet } of [fan, root]) {
+      rich.energy = 0.95;
+      wet.hydration = 0.95;
+      world.advance(TICK_MS);
+    }
+    expect(fan.home.energy).toBeGreaterThan(root.home.energy);
+    expect(root.home.hydration).toBeGreaterThan(fan.home.hydration);
+    expect(root.rich.energy - fan.rich.energy).toBeCloseTo(fan.home.energy - root.home.energy);
+    expect(fan.wet.hydration - root.wet.hydration).toBeCloseTo(
+      root.home.hydration - fan.home.hydration,
+    );
+  });
+
+  it("trades energy capacity for water capacity with rounded petals", () => {
+    const cup = preferenceHabitat(0.35, true);
+    const star = preferenceHabitat(0.35, false);
+    for (const { world, home, form } of [cup, star]) {
+      home.energy = home.hydration = 0.9;
+      for (let i = 0; i < 7; i++) {
+        form.nextBehaviorTick = world.ticks + 1;
+        world.advance(TICK_MS);
+      }
+    }
+    expect(cup.form.storedEnergy).toBeLessThan(star.form.storedEnergy!);
+    expect(cup.form.storedHydration).toBeGreaterThan(star.form.storedHydration!);
+  });
+
+  it("routes equal reserves to dry soil or low energy after restore", () => {
+    for (const cups of [true, false]) {
+      const { world, home, rich, wet, form } = preferenceHabitat(0.65, cups);
+      for (const cell of [home, ...neighbors(home).map((c) => world.cellAt(c)!)]) {
+        if (cell.buildable) cell.energy = cell.hydration = 0.85;
+      }
+      rich.hydration = wet.energy = 0.06;
+      form.storedEnergy = form.storedHydration = 0.09;
+      const replay = Simulation.restore(world.snapshot());
+      fixWeather(replay, {});
+      for (const run of [world, replay]) {
+        run.advance(TICK_MS);
+        expect(run.cellAt(home.key)!.things[0]!.storedEnergy).toBe(0);
+        expect(run.cellAt(rich.key)!.hydration > 0.12).toBe(cups);
+        expect(run.cellAt(wet.key)!.energy > 0.12).toBe(!cups);
+      }
+    }
+  });
+
+  it.each([0, 0.85])("selects fruit or moist soil with the same lift (%s)", (lift) => {
+    for (const clubs of [true, false]) {
+      const { world, rich, wet, form } = preferenceHabitat(0.9, clubs, lift);
+      rich.items = { fruit: { energy: 0.05, hydration: 0.03, expiresAt: 100 } };
+      wet.hydration = 0.85;
+      world.advance(TICK_MS);
+      expect((clubs ? rich : wet).things).toContain(form);
+      expect(Boolean(rich.items?.fruit)).toBe(!clubs);
+    }
+  });
+});

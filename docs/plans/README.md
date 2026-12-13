@@ -8,13 +8,14 @@ Hex Strategy is a sandbox for observing how inherited traits, terrain, energy, a
 Near-term work should make those interactions distinguishable in play and easier to explain at the
 cell level.
 
-| Area            | Direction                                                                                  | Status                              |
-| --------------- | ------------------------------------------------------------------------------------------ | ----------------------------------- |
-| Habitat balance | Playtest how pool depth, water transfer, heat, and salt combine over a full source cycle.  | [Proposed plan](habitat-balance.md) |
-| Observation     | Use habitat playtests to identify which changes in lineage behavior need clearer feedback. | Candidate                           |
-| Procedural art  | Generate terrain, organisms and menus from world data.                                     | [Done](procedural-art.md)           |
-| Visual feedback | Show brief board cues and preserve recent events in the hex inspector.                     | [Done](interaction-effects.md)      |
-| Performance     | Keep zoomed-out play and weather or hydration overlays responsive as systems evolve.       | Ongoing                             |
+| Area             | Direction                                                                                  | Status                              |
+| ---------------- | ------------------------------------------------------------------------------------------ | ----------------------------------- |
+| Habitat balance  | Playtest how pool depth, water transfer, heat, and salt combine over a full source cycle.  | [Proposed plan](habitat-balance.md) |
+| Inherited traits | Couple visible anatomy with resource choices.                                              | [Done](specializations.md)          |
+| Observation      | Use habitat playtests to identify which changes in lineage behavior need clearer feedback. | Candidate                           |
+| Procedural art   | Generate terrain, organisms and menus from world data.                                     | [Done](procedural-art.md)           |
+| Visual feedback  | Show brief board cues and preserve recent events in the hex inspector.                     | [Done](interaction-effects.md)      |
+| Performance      | Keep zoomed-out play and weather or hydration overlays responsive as systems evolve.       | Ongoing                             |
 
 The [field guide](../field-guide.md) describes the rules currently in the game.
 

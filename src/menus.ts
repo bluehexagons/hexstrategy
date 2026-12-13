@@ -5,6 +5,7 @@ import { MenuArt, saveThumbnail } from "./menu-art";
 import {
   flightRange,
   formBehaviorLabel,
+  specialization,
   SPECIMEN_LIMIT,
   specimenLineage,
   type LineageHabitat,
@@ -373,7 +374,9 @@ export function setupMenus(actions: GameActions): void {
       origin.textContent = `${specimen.terrain} ${specimen.origin.column + 1}.${specimen.origin.row + 1} · Gen ${specimen.form.generation} · ${formBehaviorLabel(specimen.form.genome)}${range ? ` · Flies up to ${range} hexes` : ""}`;
       const genome = document.createElement("small");
       genome.textContent = `Dormancy ${specimen.form.genome.dormancy.toFixed(2)} · Growth ${specimen.form.genome.growthRate.toFixed(2)}`;
-      text.append(title, origin, genome);
+      const trait = document.createElement("small");
+      trait.textContent = specialization(specimen.form);
+      text.append(title, origin, trait, genome);
       pick.append(art.portrait(specimen), text);
       pick.addEventListener("click", () => {
         resume();

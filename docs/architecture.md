@@ -72,6 +72,11 @@ holds colored colony light, roots and pooled water channels. Moving details draw
 at appropriate scales. Genome paths are cached by form identity. Decorative variation
 uses coordinate hashes or analytic motion, never the simulation random stream.
 
+The simulation and specimen painter both read `anatomyTraits` from `morphology.ts`.
+The inherited shape points and genome determine canopy width, petal profile and antennae.
+Their signed values select a visible specialization and scale the corresponding mature
+behavior. These derived traits need no new save fields or random draws.
+
 The title is a seeded, animated illustration with its own clock. It shares the specimen
 painter with the board and collection. Menu animation stops during play, in hidden tabs
 and with reduced motion. Save maps use the same pure `terrainAt` projection as world generation.

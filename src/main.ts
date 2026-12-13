@@ -14,6 +14,7 @@ import {
   flightRange,
   formBehavior,
   formBehaviorLabel,
+  specialization,
   LANDMARK_NAMES,
   MAX_SURFACE_WATER,
   MAX_WORLD_THINGS,
@@ -377,6 +378,7 @@ function formMarkup(form: Thing): string {
     <li class="selection-form" data-phase="${phase}">
       <div class="form-heading"><strong>${phaseLabel}</strong><span>Gen ${generation}</span></div>
       <p>${formBehaviorLabel(genome)} · ${progress}</p>
+      <p>${specialization(form)}</p>
       ${phase === "ready" && decaysAt !== undefined ? `<p>Dies in ${secondsForTicks(decaysAt - simulation.ticks)}s if uncollected</p>` : ""}
       <p>Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}</p>
       ${range ? `<p>Can fly up to ${range} hexes</p>` : ""}

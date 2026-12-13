@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { anatomyTraits, silhouette } from "./specimen-art";
+import { anatomyTraits } from "./morphology";
+import { silhouette } from "./specimen-art";
 import { Simulation, type Genome, type Thing } from "./simulation";
 
 function outline({ genome, shape }: Pick<Thing, "genome" | "shape">) {

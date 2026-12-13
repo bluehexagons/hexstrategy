@@ -1,10 +1,9 @@
-import { clamp } from "./noise";
+import { anatomyTraits } from "./morphology";
 import {
   flightRange,
   formBehavior,
   type Genome,
   type Imprint,
-  type ShapePoint,
   type ThingPhase,
 } from "./simulation";
 
@@ -24,43 +23,6 @@ interface SpecimenArt {
 
 const artCache = new WeakMap<SpecimenSource, SpecimenArt>();
 
-// Use moments of the inherited point cloud instead of hashing its coordinates.
-// Moving a point nudges the profile, and inserting one does not shuffle every feature.
-export function anatomyTraits(genome: Genome, shape: readonly ShapePoint[]) {
-  let xSum = 0,
-    ySum = 0,
-    skew = 0,
-    breadth = 0,
-    length = 0;
-  for (const { x, y } of shape) {
-    xSum += x;
-    ySum += y;
-    skew += x * y;
-    breadth += Math.abs(x);
-    length += Math.abs(y);
-  }
-  const n = Math.max(1, shape.length);
-  const span = clamp(0.5 + (2.7 * xSum) / n + 0.65 * (genome.spread - 0.3));
-  const depth = clamp(0.5 + (3 * ySum) / n + 0.36 * (genome.growthRate - 1));
-  const curl = clamp((12 * skew) / n, -1, 1);
-  const roundness = clamp(0.49 + 6 * (breadth / n - 0.2) + 0.78 * (genome.dormancy - 1));
-  const taper = clamp(0.5 + 4 * (length / n - 0.2) + 0.4 * (genome.metabolism - 1));
-  const pairs = clamp(Math.round((n - 3) * 0.32 + genome.spread * 3), 1, 5);
-  return {
-    span,
-    depth,
-    curl,
-    roundness,
-    taper,
-    pairs,
-    petals: clamp(Math.round(2 + genome.spread * 10 + n * 0.27), 4, 12),
-    ribs: 3 + Math.round((genome.metabolism - 0.45) * 4),
-    nucleus: 0.05 + 0.027 * genome.dormancy,
-    width: 0.82 + 0.28 * span,
-    height: 0.91 + 0.16 * taper,
-  };
-}
-
 type Traits = ReturnType<typeof anatomyTraits>;
 type Vertex = [number, number];
 
@@ -72,7 +34,8 @@ export function silhouette(genome: Genome, traits: Traits): Vertex[] {
     const vertices: Vertex[] = [];
     const step = (2 * Math.PI) / petals;
     const valley = 0.135 + 0.155 * (1 - depth);
-    const shoulder = 0.11 + 0.26 * roundness;
+    const cupped = traits.reservoir >= 0;
+    const shoulder = cupped ? 0.29 + 0.08 * roundness : 0.09 + 0.1 * roundness;
     for (let i = 0; i < petals; i++) {
       const a = i * step - Math.PI / 2;
       const reach = Math.max(valley + 0.085, (0.43 + 0.1 * span) * (i % 2 ? 1 - 0.38 * taper : 1));
@@ -83,7 +46,7 @@ export function silhouette(genome: Genome, traits: Traits): Vertex[] {
         vertices.push([r * Math.cos(angle), r * Math.sin(angle)]);
       };
       const neck = valley + (reach - valley) * 0.28;
-      const rim = reach * (0.66 + 0.315 * roundness);
+      const rim = reach * (cupped ? 0.96 : 0.61 + 0.16 * roundness);
       polar(-0.5, valley);
       polar(-0.38, neck);
       polar(-shoulder, rim);
@@ -96,7 +59,8 @@ export function silhouette(genome: Genome, traits: Traits): Vertex[] {
   // Trace one side from crown to tail and reflect it about the spine.
   const half: Vertex[] = [];
   if (behavior === "rooted") {
-    const reach = 0.3 + span * 0.19;
+    const fan = traits.canopy >= 0;
+    const reach = fan ? 0.42 + span * 0.08 : 0.24 + span * 0.12;
     const spacing = 0.62 / pairs;
     half.push([0, -0.52], [0.085 + 0.12 * roundness, -0.35], [0.07 + 0.085 * (1 - depth), -0.24]);
     for (let i = 0; i < pairs; i++) {
@@ -110,7 +74,8 @@ export function silhouette(genome: Genome, traits: Traits): Vertex[] {
         [0.055 + spread * 0.45 * (1 - depth), y + spacing * 0.86],
       );
     }
-    half.push([0, 0.5]);
+    if (fan) half.push([0.22, 0.44], [0, 0.39]);
+    else half.push([0.07, 0.39], [0, 0.58]);
   } else if (flightRange(genome)) {
     const reach = 0.43 + 0.095 * (genome.lift ?? 0.5);
     const sweep = -0.44 + 0.36 * depth;
@@ -176,9 +141,20 @@ function traceOutline(path: Path2D, points: Vertex[], roundness: number) {
 function anatomy(genome: Genome, traits: Traits, points: Vertex[], detail: Path2D) {
   const { petals, ribs, nucleus, pairs, span, curl, taper } = traits;
   const veins = new Path2D(),
+    organs = new Path2D(),
     spots = new Path2D(),
     tendrils = new Path2D();
   const behavior = formBehavior(genome);
+  const water =
+    behavior === "rooted"
+      ? traits.canopy < 0
+      : behavior === "flux"
+        ? traits.reservoir >= 0
+        : traits.feelers < 0;
+  const bead = (x: number, y: number, r: number) => {
+    organs.moveTo(x + r, y);
+    organs.arc(x, y, r, 0, Math.PI * 2);
+  };
   const dot = (x: number, y: number, r: number) => {
     spots.moveTo(x + r, y);
     spots.arc(x, y, r, 0, Math.PI * 2);
@@ -193,7 +169,11 @@ function anatomy(genome: Genome, traits: Traits, points: Vertex[], detail: Path2
         x * 0.71,
         y * 0.71,
       );
-      dot(x * 0.74, y * 0.74, 0.012 + 0.017 * span);
+      if (water) bead(x * 0.73, y * 0.73, 0.026 + 0.013 * span);
+      else {
+        organs.moveTo(x * 0.46, y * 0.46);
+        organs.lineTo(x * 0.83, y * 0.83);
+      }
       for (const side of [-1, 1]) {
         veins.moveTo(x * 0.23, y * 0.23);
         veins.quadraticCurveTo(
@@ -216,12 +196,28 @@ function anatomy(genome: Genome, traits: Traits, points: Vertex[], detail: Path2
           const start = -0.24 + (0.62 * (i + 0.55)) / pairs;
           detail.moveTo(0, start);
           detail.lineTo(side * x * 0.77, y * 0.8 + start * 0.2);
-          dot(side * x * 0.74, y * 0.8 + start * 0.2, 0.021);
+          if (!water) bead(side * x * 0.74, y * 0.8 + start * 0.2, 0.025);
+          else dot(side * x * 0.74, y * 0.8 + start * 0.2, 0.021);
           for (let j = 1; j < 4; j++) {
             const t = j * 0.18;
             veins.moveTo(side * x * t, start + (y - start) * t);
             veins.lineTo(side * x * (t + 0.19), start + (y - start) * (t + 0.19) + 0.048);
           }
+        }
+        if (water) {
+          bead(side * 0.035, 0.375, 0.021);
+          organs.moveTo(0, 0.45);
+          organs.lineTo(side * 0.035, 0.375);
+          for (let i = 0; i < 3; i++) {
+            tendrils.moveTo(0, 0.32 + i * 0.065);
+            tendrils.quadraticCurveTo(
+              side * 0.16,
+              0.39 + i * 0.065,
+              side * (0.19 - i * 0.055),
+              0.5 + i * 0.045,
+            );
+          }
+          continue;
         }
         tendrils.moveTo(0, 0.33);
         tendrils.bezierCurveTo(
@@ -254,15 +250,28 @@ function anatomy(genome: Genome, traits: Traits, points: Vertex[], detail: Path2
           }
         }
         const tip = side * (0.16 + 0.15 * span);
-        tendrils.moveTo(0.06 * side, -0.3);
-        tendrils.quadraticCurveTo(0.11 * side, -0.52, tip, -0.48);
-        tendrils.moveTo(tip + 0.016, -0.48);
-        tendrils.arc(tip, -0.48, 0.016, 0, Math.PI * 2);
+        organs.moveTo(0.06 * side, -0.34);
+        organs.quadraticCurveTo(0.09 * side, -0.48, tip, -0.5);
+        if (water) {
+          for (const branch of [-1, 1]) {
+            organs.moveTo(tip, -0.5);
+            organs.lineTo(tip + side * (0.045 + branch * 0.07), -0.59);
+          }
+        } else bead(tip, -0.5, 0.04 + 0.018 * traits.feelers);
       }
     }
   }
   const accent = Math.round(genome.hue + 32 + genome.spread * 90);
-  return { veins, spots, tendrils, nucleus, accent };
+  return {
+    veins,
+    spots,
+    tendrils,
+    nucleus,
+    accent,
+    organs,
+    water,
+    roaming: behavior === "roaming",
+  };
 }
 
 function createArt({ genome, shape, fill, stroke }: SpecimenSource): SpecimenArt {
@@ -355,6 +364,16 @@ export function paintSpecimen(
   }
   context.fill(art.outline);
   context.stroke(art.outline);
+  if (parts && !imprint && size >= 22) {
+    context.save();
+    if (parts.roaming) context.scale(1 + beat * 0.09, 1);
+    context.strokeStyle = context.fillStyle = parts.water ? "#8ef5ff" : "#ffce72";
+    context.lineWidth = Math.max(0.022, 1 / size);
+    context.globalAlpha = opacity * (0.88 + 0.12 * beat);
+    context.stroke(parts.organs);
+    context.fill(parts.organs);
+    context.restore();
+  }
   if (close) context.clip(art.outline);
   if (art.detail && size >= 17 && !imprint) {
     context.globalAlpha = opacity * (mature ? 0.92 : 0.65);
