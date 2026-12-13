@@ -40,6 +40,13 @@ you want copies, and use **Plant**. To cancel before planting, use the **×** be
 number. **Compare** shows that specimen’s living lineage by habitat, with form count, highest
 generation, and mean dormancy. **Locate** centers the view on a relative.
 
+While planting, **Find match** cycles through empty hexes beside mature partners.
+Pink diamonds suggest pollen donors and blue rings suggest trade partners. Sites with
+both come first. The inspector shows partner coordinates and the potential hybrid
+before mutation. Use **Next match** to compare sites, then **Select hex** and **Plant**. Planting still creates a copy. Its neighbors
+may move or die before it matures, and trades need complementary resource surpluses.
+You can plant away from the markers, too.
+
 The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Choose **Inspect** or press **I** to toggle the inspector. Use **×**, **X** or
 **Deselect cells** to leave selected cells alone. Void cells cannot support forms.
 With nothing selected, the **A**, **S**, and **D** shortcuts can act on the hex under the map cursor.

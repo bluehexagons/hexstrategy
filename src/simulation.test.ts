@@ -2668,3 +2668,47 @@ describe("mature neighbors", () => {
     });
   });
 });
+
+describe("specimen placement", () => {
+  it("combines trade and pollen prospects on open sites without changing the world", () => {
+    const { world, home, rich, form } = preferenceHabitat(0.5, false);
+    home.things.length = 0;
+    const sample = { ...form, genome: { ...form.genome, hue: 350 } };
+    const partner = readyForm(world, rich, { ...sample.genome, hue: 10 });
+    rich.things[0] = { ...partner, shape: partner.shape.map(() => ({ x: 0.31, y: 0.31 })) };
+    const snapshot = world.snapshot();
+    const sites = world.plantingMatches(sample);
+    expect(sites.get(home.index)?.pollen?.site).toBe(rich);
+    expect(sites.get(home.index)?.trade).toBe(rich);
+    expect(sites.has(rich.index)).toBe(false);
+    expect(
+      [...sites.values()].every(
+        ({ site }) => site.buildable && !site.things.length && hexDistance(site, rich) === 1,
+      ),
+    ).toBe(true);
+    expect(world.snapshot()).toEqual(snapshot);
+    world.seedCells([home.key]);
+    expect(world.plantingMatches(sample).has(home.index)).toBe(false);
+  });
+
+  it("distinguishes single matches and excludes clones and immature neighbors", () => {
+    const { world, home, rich, form } = preferenceHabitat(0.5, false);
+    const sample = { ...form, genome: { ...form.genome, hue: 0 } };
+    home.things[0] = sample;
+    expect(world.plantingMatches(sample).size).toBe(0);
+    home.things[0] = { ...sample, genome: { ...sample.genome, hue: 40 } };
+    const pollen = world.plantingMatches(sample).get(rich.index);
+    expect(pollen?.pollen?.site).toBe(home);
+    expect(pollen?.trade).toBeUndefined();
+    home.things[0] = {
+      ...sample,
+      shape: sample.shape.map(() => ({ x: 0.32, y: 0.34 })),
+      genome: { ...sample.genome, hue: 180 },
+    };
+    const trade = world.plantingMatches(sample).get(rich.index);
+    expect(trade?.trade).toBe(home);
+    expect(trade?.pollen).toBeUndefined();
+    home.things[0].phase = "growing";
+    expect(world.plantingMatches(sample).size).toBe(0);
+  });
+});

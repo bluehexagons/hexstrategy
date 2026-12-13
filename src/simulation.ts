@@ -248,6 +248,12 @@ export interface Specimen {
   readonly form: Readonly<Thing>;
 }
 
+export interface PlantingMatch {
+  readonly site: SimulationCell;
+  pollen?: { site: SimulationCell; donor: Thing; distance: number };
+  trade?: SimulationCell;
+}
+
 export interface LineageHabitat {
   readonly terrain: (typeof HABITATS)[number];
   readonly forms: number;
@@ -465,7 +471,7 @@ function affinity(first: number, second: number): number {
 
 // Recombine before the usual mutation. Retaining the seed parent's point count
 // keeps the mutation draws aligned with a single-parent sprout.
-function cross(parent: Thing, partner: Thing): ParentTraits {
+export function cross(parent: Thing, partner: Thing) {
   const a = parent.genome,
     b = partner.genome;
   const arc = ((b.hue - a.hue + 540) % 360) - 180;
@@ -484,6 +490,11 @@ function cross(parent: Thing, partner: Thing): ParentTraits {
       i % 2 ? (partner.shape[i % partner.shape.length] ?? point) : point,
     ),
   };
+}
+
+function pollenDistance(first: Thing, second: Thing): number {
+  const distance = hueDistance(first.genome.hue, second.genome.hue);
+  return distance > 0 && distance < 72 ? distance : Infinity;
 }
 
 function dormancyLevel(dormancy: number): number {
@@ -2253,6 +2264,38 @@ export class Simulation {
     return 0;
   }
 
+  // Project from mature neighbors so empty terrain costs no per-hex searches.
+  // Resource levels will change before the planted form matures, so only
+  // specialization is used to identify potential trading partners.
+  plantingMatches(form: Thing): Map<number, PlantingMatch> {
+    const matches = new Map<number, PlantingMatch>();
+    const water = prefersWater(form);
+    for (const site of this.cells.values()) {
+      for (const donor of site.things) {
+        if (donor.phase !== "ready" || (donor.decaysAt ?? Infinity) <= this.ticks) continue;
+        const distance = pollenDistance(form, donor);
+        const trade = water !== prefersWater(donor);
+        if (!trade && !Number.isFinite(distance)) continue;
+        for (const key of NEIGHBOR_KEYS[site.index]!) {
+          const target = this.cells.get(key);
+          if (!target?.buildable || target.things.length) continue;
+          const match: PlantingMatch = matches.get(target.index) ?? { site: target };
+          // Match the neighbor order used at spread time when hues tie.
+          const order = NEIGHBOR_KEYS[target.index]!;
+          if (
+            distance < (match.pollen?.distance ?? Infinity) ||
+            (distance === match.pollen?.distance &&
+              order.indexOf(site.key) < order.indexOf(match.pollen.site.key))
+          )
+            match.pollen = { site, donor, distance };
+          if (trade) match.trade ??= site;
+          matches.set(target.index, match);
+        }
+      }
+    }
+    return matches;
+  }
+
   partnersFor(cell: SimulationCell, form: Thing) {
     let pollen: { site: SimulationCell; donor: Thing; distance: number } | undefined;
     let trade: { site: SimulationCell; amount: number } | undefined;
@@ -2263,9 +2306,8 @@ export class Simulation {
         if (!site) continue;
         for (const other of site.things) {
           if (other.phase !== "ready" || (other.decaysAt ?? Infinity) <= this.ticks) continue;
-          const distance = hueDistance(form.genome.hue, other.genome.hue);
-          if (distance > 0 && distance < (pollen?.distance ?? 72))
-            pollen = { site, donor: other, distance };
+          const distance = pollenDistance(form, other);
+          if (distance < (pollen?.distance ?? Infinity)) pollen = { site, donor: other, distance };
           if (water === prefersWater(other)) continue;
           const direction = water ? -1 : 1;
           const amount = Math.min(

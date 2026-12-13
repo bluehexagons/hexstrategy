@@ -10,6 +10,7 @@ import {
   type Generator,
   type Imprint,
   type Mote,
+  type PlantingMatch,
   type Simulation,
   type SimulationCell,
   type Terrain,
@@ -601,6 +602,7 @@ export class BoardRenderer {
     inspectedKey?: string,
     inspectedUnit?: Thing | Mote,
     reducedMotion = false,
+    matches?: ReadonlyMap<number, PlantingMatch>,
   ): void {
     const context = this.context;
     context.clearRect(0, 0, this.width, this.height);
@@ -632,6 +634,8 @@ export class BoardRenderer {
       const center = this.center(cell);
       if (this.isVisible(center)) this.drawCellEffects(cell, center);
     }
+    if (matches)
+      this.drawPlantingMatches(matches, inspectedKey ?? hoveredKey, simulation.selectedKeys);
     const cue = this.selectionCue;
     if (cue) {
       const age = Math.max(0, time - cue.startedAt) / SELECTION_DURATION_MS;
@@ -1438,6 +1442,57 @@ export class BoardRenderer {
     context.lineTo(x, y);
     context.lineTo(x - dx * 0.075 - nx * wing, y - dy * 0.075 - ny * wing);
     context.stroke();
+  }
+
+  private drawPlantingMatches(
+    matches: ReadonlyMap<number, PlantingMatch>,
+    hoveredKey: string | null,
+    selectedKeys: ReadonlySet<string>,
+  ): void {
+    const context = this.context;
+    context.save();
+    for (const { site, pollen, trade } of matches.values()) {
+      const center = this.center(site);
+      if (!this.isVisible(center)) continue;
+      const { x, y } = center;
+      const r = Math.min(10, Math.max(2, this.hexSize * 0.23));
+      const focused = hoveredKey === site.key || selectedKeys.has(site.key);
+      context.globalAlpha = focused ? 1 : 0.76;
+      context.lineWidth = focused ? 2 : 1.4;
+      if (focused && this.hexSize >= 12) {
+        context.setLineDash([3, 4]);
+        for (const partner of new Set([pollen?.site, trade])) {
+          if (!partner) continue;
+          const to = this.center(partner);
+          context.strokeStyle = partner === pollen?.site ? "#f6b8ed" : "#8ef5ff";
+          context.beginPath();
+          context.moveTo(x, y);
+          context.lineTo(to.x, to.y);
+          context.stroke();
+        }
+        context.setLineDash([]);
+      }
+      context.fillStyle = "#0a1722";
+      if (trade) {
+        context.strokeStyle = "#8ef5ff";
+        context.beginPath();
+        context.arc(x, y, r, 0, 2 * Math.PI);
+        context.fill();
+        context.stroke();
+      }
+      if (pollen) {
+        const d = trade ? r * 0.56 : r;
+        context.fillStyle = "#f6b8ed";
+        context.beginPath();
+        context.moveTo(x, y - d);
+        context.lineTo(x + d * 0.8, y);
+        context.lineTo(x, y + d);
+        context.lineTo(x - d * 0.8, y);
+        context.closePath();
+        context.fill();
+      }
+    }
+    context.restore();
   }
 
   private drawCellFocus(center: Point, kind: "selected" | "inspected" | "hovered"): void {

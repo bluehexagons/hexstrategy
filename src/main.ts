@@ -11,6 +11,7 @@ import {
   canClearCell,
   canSeedCell,
   collectibleForm,
+  cross,
   flightRange,
   formBehavior,
   formBehaviorLabel,
@@ -26,6 +27,7 @@ import {
   VISIBLE_SURFACE_WATER,
   WORLD_OBJECT_NAMES,
   type Mote,
+  type PlantingMatch,
   type SelectionMode,
   type SimulationCell,
   type Thing,
@@ -97,6 +99,7 @@ const canvasWrap = element("canvas-wrap", HTMLDivElement);
 const sampleCount = element("sample-count", HTMLElement);
 const worldSeed = element("world-seed", HTMLElement);
 const thingCount = element("thing-count", HTMLElement);
+const finderLabel = element("finder-label", HTMLElement);
 const readyCount = element("ready-count", HTMLElement);
 const findReadyButton = element("find-ready-button", HTMLButtonElement);
 const moteCount = element("mote-count", HTMLElement);
@@ -159,6 +162,9 @@ const cellActions = [
 
 let simulation: Simulation;
 let armedSpecimen: number | undefined;
+let plantingMatches: Map<number, PlantingMatch> | undefined;
+let lastMatchIndex: number | undefined;
+
 let frameId = 0;
 let gameActive = false;
 let hoveredKey: string | null = null;
@@ -230,6 +236,29 @@ function actionKeys(): string[] {
   return [];
 }
 
+function matchHint(cell: SimulationCell): string {
+  const match = plantingMatches?.get(cell.index);
+  if (!match) return "";
+  const { pollen, trade } = match;
+  if (trade && trade === pollen?.site)
+    return `Pollen and trade at ${trade.column + 1}.${trade.row + 1}`;
+  return [
+    pollen ? `Pollen at ${pollen.site.column + 1}.${pollen.site.row + 1}` : "",
+    trade ? `Trade at ${trade.column + 1}.${trade.row + 1}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function matchDetails(cell: SimulationCell): string {
+  const match = plantingMatches?.get(cell.index);
+  if (!match) return "";
+  const specimen = simulation.specimens.find((s) => s.number === armedSpecimen);
+  const hybrid = specimen && match.pollen ? cross(specimen.form, match.pollen.donor) : undefined;
+  return `<p class="energy-links">${matchHint(cell)}</p>
+    ${hybrid ? `<p>Hybrid before mutation · ${formBehaviorLabel(hybrid.genome)}<br>${specialization(hybrid)}</p>` : ""}`;
+}
+
 function describeCell(cell: SimulationCell): string {
   if (!cell.buildable)
     return `Cell ${cell.column + 1}.${cell.row + 1}, void. Forms cannot grow here.`;
@@ -251,7 +280,8 @@ function describeCell(cell: SimulationCell): string {
     cell.surfaceWater >= VISIBLE_SURFACE_WATER
       ? ` ${WORLD_OBJECT_NAMES.pool} ${surfaceWaterPercent(cell)} percent full.`
       : "";
-  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${pool}${source}${landmark}${cache}${items}`;
+  const match = matchHint(cell);
+  return `Cell ${cell.column + 1}.${cell.row + 1}, ${cell.terrain}, ${Math.round(cell.energy * 100)} percent energy, ${Math.round(cell.hydration * 100)} percent hydration, ${contents}, ${plural(cell.imprints.length, "imprint")}. ${weatherLabel(weather)}, ${Math.round(weather.temperature)} degrees Celsius, ${sunlightPercent(weather.sunlight)} percent sunlight.${pool}${source}${landmark}${cache}${items}${match ? " " + match : ""}`;
 }
 
 function surfaceWaterPercent(cell: SimulationCell): number {
@@ -469,13 +499,16 @@ function selectionMarkup(): InspectorMarkup {
       : singleCell.generator
         ? "Pulse this source to release a mote."
         : things === 0
-          ? "Seed this cell to grow a form."
+          ? armedSpecimen !== undefined
+            ? "Choose Plant to grow a copy."
+            : "Seed this cell to grow a form."
           : "";
   return {
     profile: `
       <h2>${title}</h2>
       <span class="terrain-label" data-terrain="${singleCell.terrain}">${ecology}</span>`,
     details: `
+    ${matchDetails(singleCell)}
     ${resourceMarkup}
     <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${sunlightPercent(weather.sunlight)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water${pool}</p>
     ${objectsMarkup(singleCell)}
@@ -759,8 +792,7 @@ function syncInterface(): void {
   sampleCount.textContent = String(simulation.samples).padStart(3, "0");
   worldSeed.textContent = simulation.seedLabel;
   thingCount.textContent = String(stats.forms);
-  readyCount.textContent = String(stats.ready);
-  findReadyButton.disabled = stats.ready === 0;
+
   moteCount.textContent = String(simulation.motes.length);
   sourceCount.textContent = String(stats.sources);
   energyValue.textContent = `${Math.round(stats.averageEnergy * 100)}%`;
@@ -772,12 +804,16 @@ function syncInterface(): void {
   clockLabel.textContent = simulation.paused ? "Resume" : "Pause";
   pauseButton.title = simulation.paused ? "Resume the world clock" : "Pause the world clock";
   pauseButton.setAttribute("aria-pressed", String(simulation.paused));
-  if (
-    armedSpecimen !== undefined &&
-    !simulation.specimens.some(({ number }) => number === armedSpecimen)
-  ) {
-    armSpecimen();
+  if (armedSpecimen !== undefined) {
+    const specimen = simulation.specimens.find((s) => s.number === armedSpecimen);
+    if (!specimen) armSpecimen();
+    else
+      plantingMatches =
+        stats.forms < MAX_WORLD_THINGS ? simulation.plantingMatches(specimen.form) : new Map();
   }
+  const count = plantingMatches?.size ?? stats.ready;
+  readyCount.textContent = String(count);
+  findReadyButton.disabled = count === 0;
   syncSelection(stats.forms);
   if (cellHint.classList.contains("visible")) refreshCellHint();
   overviewDirty = true;
@@ -842,6 +878,13 @@ function moveKeyboardCursor(key: keyof typeof arrowDirections, pan: boolean): vo
 
 function armSpecimen(number?: number): void {
   armedSpecimen = number;
+  lastMatchIndex = undefined;
+  plantingMatches = undefined;
+  finderLabel.textContent = number === undefined ? "Find mature" : "Find match";
+  findReadyButton.title =
+    number === undefined
+      ? "Center the camera on the next mature form"
+      : "Find an empty hex near a potential pollen or trade partner";
   seedLabel.textContent = number === undefined ? "Seed" : "Plant";
   seedButton.title =
     number === undefined
@@ -1024,6 +1067,8 @@ function refreshCellHint(): void {
   let text = "";
   if (cell) {
     const details = [`Cell ${cell.column + 1}.${cell.row + 1}`, cell.terrain];
+    const match = matchHint(cell);
+    if (match) details.push(match);
     if (collectibleForm(cell)) details.push("mature");
     else if (cell.generator) details.push("source");
     else if (cell.things.length) details.push("form");
@@ -1436,8 +1481,9 @@ selectInspectedButton.addEventListener("click", () => {
   if (inspectedCell) selectCell(inspectedCell, "replace");
 });
 specimenButton.addEventListener("click", () => {
+  if (lastMatchIndex !== undefined && lastMatchIndex === inspectedCell?.index) stopViewing();
   armSpecimen();
-  syncCellActions();
+  syncInterface();
   canvas.focus();
 });
 pauseButton.addEventListener("click", togglePause);
@@ -1466,7 +1512,29 @@ function centerOnCell(coordinate: HexCoordinate): void {
   announceCursor();
 }
 
+function matchPriority(match: PlantingMatch): number {
+  return match.pollen && match.trade ? 1 : 0;
+}
+
+function findPlantingSite(): void {
+  if (!plantingMatches?.size) {
+    showToast("No matching sites right now.");
+    return;
+  }
+  const options = [...plantingMatches.values()];
+  options.sort((a, b) => matchPriority(b) - matchPriority(a) || a.site.index - b.site.index);
+  const next = options.findIndex((match) => match.site.index === lastMatchIndex) + 1;
+  const cell = (options[next] ?? options[0]!).site;
+  openInspection(cell);
+  lastMatchIndex = cell.index;
+  mapAnnouncer.textContent = `Cell ${cell.column + 1}.${cell.row + 1}. ${matchHint(cell)}. Choose Select hex to plant here.`;
+}
+
 findReadyButton.addEventListener("click", (event) => {
+  if (plantingMatches) {
+    findPlantingSite();
+    return;
+  }
   const cell = simulation.nextReadyCell(lastReadyIndex ?? renderer.cellAtCenter(simulation).index);
   if (!cell) return;
   stopViewing();
@@ -1507,6 +1575,7 @@ objectTypeSelect.addEventListener("change", () => {
 });
 
 function openInspection(cell: SimulationCell, unit?: MovingUnit): void {
+  lastMatchIndex = undefined;
   inspectedCell = cell;
   inspectedUnit = unit;
   centerOnCell(cell);
@@ -1575,9 +1644,10 @@ function findNextMatch(value: string): void {
 }
 
 findObjectButton.addEventListener("click", () => findNextMatch(objectTypeSelect.value));
-nextObjectButton.addEventListener("click", () =>
-  findNextMatch(inspectedUnit?.kind ?? objectTypeSelect.value),
-);
+nextObjectButton.addEventListener("click", () => {
+  if (lastMatchIndex !== undefined && lastMatchIndex === inspectedCell?.index) findPlantingSite();
+  else findNextMatch(inspectedUnit?.kind ?? objectTypeSelect.value);
+});
 locateUnitButton.addEventListener("click", () => {
   if (!inspectedCell || !inspectedUnit) return;
   centerOnCell(inspectedCell);
@@ -1682,6 +1752,7 @@ function drawWorld(
     inspectedCell?.key,
     inspectedUnit?.entity,
     reducedMotionQuery.matches,
+    plantingMatches,
   );
   boardDirty = false;
   if (overviewDirty) updateOverview();
@@ -1726,9 +1797,16 @@ setupMenus({
   notify: showToast,
   specimens: () => simulation.specimens,
   armSpecimen: (number) => {
+    stopViewing();
     armSpecimen(number);
-    syncCellActions();
-    showToast("Select cells, then choose Plant.");
+    syncInterface();
+    showToast(
+      simulation.thingCount >= MAX_WORLD_THINGS
+        ? "World population limit reached."
+        : plantingMatches?.size
+          ? "Find match · Pink diamonds for pollen, blue rings for trade."
+          : "No nearby matches yet. Select any open hex to plant.",
+    );
   },
   lineageHabitats: (number) => simulation.lineageHabitats(number),
   locate: (coordinate) => {
