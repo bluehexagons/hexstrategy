@@ -115,6 +115,21 @@ Zoom in to read the gold and blue markings. The inspector and specimen collectio
 each specialization. Planting a specimen copies its traits. Mutations can shift a descendant’s
 preferences or carry it across the boundary into a different specialization.
 
+**Cross-pollination.** Plant forms of similar colors in adjacent hexes. When a mature
+form spreads into an empty hex during a pulse or collection, the closest distinct mature
+hue less than 72° away contributes pollen. The color wheel wraps around at 360°.
+The new sprout mixes both shapes, hues, dormancy and temperament. Growth and spread
+come from the seed parent, metabolism and lift from the pollen donor, then mutation
+applies. Lineage and generation follow the seed parent. Look for a pink trail and a
+second center in the donor’s color. The replacement on the collected hex still has
+one parent.
+
+**Trading.** Gold markings indicate a form that offers energy. Blue markings indicate
+a form that offers soil water. When a mature gold form acts, it can trade with a mature
+blue neighbor that has more water and less energy. It chooses the largest equal exchange,
+up to four percentage points each way, without reversing either advantage. Color
+matching is unnecessary. The inspector lists nearby partners and recent transfers.
+
 Sources alternate between 16-second surges and lulls. They release motes more often during surges.
 The HUD shows the current phase and the time to the next one. Motes favor similar hues, boost
 matching growers, and sometimes start colonies. A pale tail signals that a mote picked up a form’s

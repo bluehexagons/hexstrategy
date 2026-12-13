@@ -138,6 +138,7 @@ export interface Thing {
   storedEnergy?: number;
   storedHydration?: number;
   lastMove?: FormMove;
+  pollenHue?: number;
 }
 
 function temperament(genome: Genome): number {
@@ -158,6 +159,21 @@ export function flightRange(genome: Genome): number {
 
 function fluxChargePhase(genome: Genome): EnergyPhase {
   return temperament(genome) < 0.5 ? "surge" : "lull";
+}
+
+export function waterSpecialist(
+  behavior: FormBehavior,
+  traits: ReturnType<typeof anatomyTraits>,
+): boolean {
+  return behavior === "rooted"
+    ? traits.canopy < 0
+    : behavior === "flux"
+      ? traits.reservoir >= 0
+      : traits.feelers < 0;
+}
+
+function prefersWater(form: Thing): boolean {
+  return waterSpecialist(formBehavior(form.genome), anatomyTraits(form.genome, form.shape));
 }
 
 export function specialization({ genome, shape }: Pick<Thing, "genome" | "shape">): string {
@@ -322,6 +338,8 @@ export type WorldEventKind =
   | "salt-form"
   | "salt-wash"
   | "flux-release"
+  | "pollen"
+  | "exchange"
   | "energy-flow"
   | "water-flow";
 
@@ -443,6 +461,29 @@ function hueDistance(first: number, second: number): number {
 
 function affinity(first: number, second: number): number {
   return clamp(1 - hueDistance(first, second) / 72);
+}
+
+// Recombine before the usual mutation. Retaining the seed parent's point count
+// keeps the mutation draws aligned with a single-parent sprout.
+function cross(parent: Thing, partner: Thing): ParentTraits {
+  const a = parent.genome,
+    b = partner.genome;
+  const arc = ((b.hue - a.hue + 540) % 360) - 180;
+  return {
+    lineageNumber: parent.lineageNumber,
+    genome: {
+      hue: (a.hue + arc / 2 + 360) % 360,
+      growthRate: a.growthRate,
+      metabolism: b.metabolism,
+      dormancy: (a.dormancy + b.dormancy) / 2,
+      spread: a.spread,
+      temperament: (temperament(a) + temperament(b)) / 2,
+      lift: b.lift ?? BASE_LIFT,
+    },
+    shape: parent.shape.map((point, i) =>
+      i % 2 ? (partner.shape[i % partner.shape.length] ?? point) : point,
+    ),
+  };
 }
 
 function dormancyLevel(dormancy: number): number {
@@ -1773,6 +1814,18 @@ export class Simulation {
     const adjacent = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
       (candidate): candidate is SimulationCell => candidate?.buildable === true,
     );
+    // Only the gold partner initiates, once per behavior turn.
+    if (!prefersWater(thing)) {
+      const { trade } = this.partnersFor(cell, thing);
+      if (trade) {
+        const { site, amount } = trade;
+        cell.energy -= amount;
+        site.energy += amount;
+        site.hydration -= amount;
+        cell.hydration += amount;
+        this.onEvent?.("exchange", cell, site);
+      }
+    }
     switch (formBehavior(thing.genome)) {
       case "rooted": {
         const { canopy } = anatomyTraits(thing.genome, thing.shape);
@@ -2200,6 +2253,33 @@ export class Simulation {
     return 0;
   }
 
+  partnersFor(cell: SimulationCell, form: Thing) {
+    let pollen: { site: SimulationCell; donor: Thing; distance: number } | undefined;
+    let trade: { site: SimulationCell; amount: number } | undefined;
+    if (form.phase === "ready") {
+      const water = prefersWater(form);
+      for (const key of NEIGHBOR_KEYS[cell.index]!) {
+        const site = this.cells.get(key);
+        if (!site) continue;
+        for (const other of site.things) {
+          if (other.phase !== "ready" || (other.decaysAt ?? Infinity) <= this.ticks) continue;
+          const distance = hueDistance(form.genome.hue, other.genome.hue);
+          if (distance > 0 && distance < (pollen?.distance ?? 72))
+            pollen = { site, donor: other, distance };
+          if (water === prefersWater(other)) continue;
+          const direction = water ? -1 : 1;
+          const amount = Math.min(
+            0.04,
+            (direction * (cell.energy - site.energy)) / 2,
+            (direction * (site.hydration - cell.hydration)) / 2,
+          );
+          if (amount >= 0.01 && amount > (trade?.amount ?? 0)) trade = { site, amount };
+        }
+      }
+    }
+    return { pollen, trade };
+  }
+
   private spreadToNeighbor(cell: SimulationCell, parent: Thing): SimulationCell | undefined {
     const sites: { candidate: SimulationCell; weight: number }[] = [];
     let totalWeight = 0;
@@ -2215,7 +2295,14 @@ export class Simulation {
     for (const { candidate, weight } of sites) {
       roll -= weight;
       if (roll < 0) {
-        this.addThing(candidate, parent.generation + 1, parent);
+        const { pollen } = this.partnersFor(cell, parent);
+        const traits = pollen ? cross(parent, pollen.donor) : parent;
+        const child = this.addThing(candidate, parent.generation + 1, traits);
+        if (!child) return undefined;
+        if (pollen) {
+          child.pollenHue = pollen.donor.genome.hue;
+          this.onEvent?.("pollen", pollen.site, candidate);
+        }
         return candidate;
       }
     }

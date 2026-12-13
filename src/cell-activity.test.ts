@@ -40,3 +40,16 @@ describe("cell activity", () => {
     expect(activity.recent(basin)).toBeUndefined();
   });
 });
+
+it("describes each side of a reciprocal trade and a pollen delivery", () => {
+  const activity = new CellActivity();
+  activity.record("exchange", 2, origin, basin);
+  activity.record("pollen", 2, origin, slope);
+  expect(activity.recent(origin)?.map((e) => describeCellEvent(e, origin))).toEqual([
+    "Pollen carried to 7.3",
+    "Traded energy for water with 7.2",
+  ]);
+  expect(activity.recent(basin)?.map((e) => describeCellEvent(e, basin))).toEqual([
+    "Traded water for energy with 6.2",
+  ]);
+});

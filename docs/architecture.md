@@ -55,6 +55,13 @@ It collects one mature form per eligible hex, replaces it with a descendant, and
 Selection can persist through maturity, collection, and decay. The saved phase value for mature
 forms remains `ready`.
 
+Mature gold forms resolve one reciprocal trade before their usual action. Both transfers
+use the same amount, bounded by half of each resource difference. Neighbor order breaks
+ties. A successful spread from a pulse or collection checks adjacent mature pollen donors
+before mutation. Recombination retains the seed parent’s point count and random draw order.
+A direct hybrid has an optional `pollenHue` on the form, copied by planting and retained in
+snapshots. Absence indicates ordinary single-parent descent, including earlier saves.
+
 The simulation holds its own seeded random state. Tests can inject a custom random source, and
 such worlds cannot be saved. To replay an existing run, restore its starting snapshot and repeat
 the same actions at the same ticks. Changing random draws or tick order can change the replay, so

@@ -32,6 +32,8 @@ const EVENT_LABELS: Record<WorldEventKind, string> = {
   "salt-form": "Salt crust formed",
   "salt-wash": "Salt crust dissolved",
   "flux-release": "Flux form released reserves",
+  pollen: "Pollen carried",
+  exchange: "Energy traded for water",
   "energy-flow": "Energy flowed",
   "water-flow": "Water flowed",
 };
@@ -50,6 +52,9 @@ export function describeCellEvent(event: CellEvent, cell: Site): string {
   const { kind, from, to, count } = event;
   const outgoing = from.index === cell.index;
   const other = outgoing ? to : from;
+  if (kind === "exchange" && other) {
+    return `Traded ${outgoing ? "energy for water" : "water for energy"} with ${other.column + 1}.${other.row + 1}${count > 1 ? ` ×${count}` : ""}`;
+  }
   const connection = other
     ? ` ${outgoing ? "to" : "from"} ${other.column + 1}.${other.row + 1}`
     : "";

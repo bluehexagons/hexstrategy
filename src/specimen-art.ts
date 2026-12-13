@@ -1,13 +1,16 @@
 import { anatomyTraits } from "./morphology";
 import {
   flightRange,
+  waterSpecialist,
   formBehavior,
   type Genome,
   type Imprint,
   type ThingPhase,
 } from "./simulation";
 
-type SpecimenSource = Pick<Imprint, "genome" | "shape" | "fill" | "stroke">;
+type SpecimenSource = Pick<Imprint, "genome" | "shape" | "fill" | "stroke"> & {
+  readonly pollenHue?: number;
+};
 type SpecimenState = ThingPhase | "portrait" | "imprint";
 
 interface SpecimenArt {
@@ -145,12 +148,7 @@ function anatomy(genome: Genome, traits: Traits, points: Vertex[], detail: Path2
     spots = new Path2D(),
     tendrils = new Path2D();
   const behavior = formBehavior(genome);
-  const water =
-    behavior === "rooted"
-      ? traits.canopy < 0
-      : behavior === "flux"
-        ? traits.reservoir >= 0
-        : traits.feelers < 0;
+  const water = waterSpecialist(behavior, traits);
   const bead = (x: number, y: number, r: number) => {
     organs.moveTo(x + r, y);
     organs.arc(x, y, r, 0, Math.PI * 2);
@@ -398,6 +396,14 @@ export function paintSpecimen(
     context.arc(0, 0, parts.nucleus * 0.54, 0, Math.PI * 2);
     context.fillStyle = "#f6ffcc";
     context.fill();
+    if (source.pollenHue !== undefined) {
+      context.beginPath();
+      context.arc(parts.nucleus * 0.7, -parts.nucleus * 0.65, parts.nucleus * 0.52, 0, Math.PI * 2);
+      context.fillStyle = `hsl(${source.pollenHue} 95% 72%)`;
+      context.fill();
+      context.strokeStyle = "#fff0f8";
+      context.stroke();
+    }
     if (size > 70) {
       for (let i = 0; i < 12; i++) {
         const a = (i * Math.PI) / 6;

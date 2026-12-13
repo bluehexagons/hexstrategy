@@ -2570,3 +2570,101 @@ describe("inherited resource preferences", () => {
     }
   });
 });
+
+describe("mature neighbors", () => {
+  it("exchanges equal amounts of water and energy only between complementary forms", () => {
+    const { world, home, rich, form } = preferenceHabitat(0.65, false);
+    home.energy = rich.hydration = 0.7;
+    const partner = readyForm(world, rich, { ...form.genome });
+    partner.nextBehaviorTick = 12;
+    rich.things[0] = { ...partner, shape: partner.shape.map(() => ({ x: 0.33, y: 0.33 })) };
+    expect(world.partnersFor(home, form).trade?.site).toBe(rich);
+    expect(world.partnersFor(rich, rich.things[0]).trade?.site).toBe(home);
+    const control = Simulation.restore(world.snapshot());
+    fixWeather(control, {});
+    const other = control.cellAt(rich.key)!;
+    other.things[0] = { ...other.things[0]!, shape: form.shape };
+    expect(control.partnersFor(control.cellAt(home.key)!, form).trade).toBeUndefined();
+    const event = vi.fn();
+    world.onEvent = event;
+    world.advance(TICK_MS);
+    control.advance(TICK_MS);
+    expect(event).toHaveBeenCalledWith("exchange", home, rich);
+    expect(control.cellAt(home.key)!.energy - home.energy).toBeCloseTo(0.04);
+    expect(home.hydration - control.cellAt(home.key)!.hydration).toBeCloseTo(0.04);
+    expect(rich.energy - other.energy).toBeCloseTo(0.04);
+    expect(other.hydration - rich.hydration).toBeCloseTo(0.04);
+    home.energy = rich.energy;
+    expect(world.partnersFor(home, form).trade).toBeUndefined();
+  });
+
+  it("chooses the closest distinct mature hue across the color wheel and skips clones", () => {
+    const { world, home, rich, wet, form } = preferenceHabitat(0.45, false);
+    const seed = { ...form, genome: { ...form.genome, hue: 355 } };
+    home.things[0] = seed;
+    readyForm(world, rich, { hue: 355 });
+    readyForm(world, wet, { hue: 67 });
+    expect(world.partnersFor(home, seed).pollen).toBeUndefined();
+    wet.things.length = rich.things.length = 0;
+    readyForm(world, wet, { hue: 32 });
+    const donor = readyForm(world, rich, { hue: 4 });
+    expect(world.partnersFor(home, seed).pollen?.donor).toBe(donor);
+    donor.phase = "growing";
+    expect(world.partnersFor(home, seed).pollen?.site).toBe(wet);
+  });
+
+  it("mixes parental traits on spread and preserves the hybrid on restore and planting", () => {
+    const world = new Simulation(undefined, false, 91_118);
+    fixWeather(world, {});
+    const home = world.cellAt("20,20")!,
+      site = world.cellAt("21,20")!;
+    const seed = readyForm(world, home, {
+      hue: 350,
+      temperament: 0.1,
+      spread: 0.58,
+      metabolism: 0.5,
+      lift: 0,
+    });
+    home.things[0] = {
+      ...seed,
+      lineageNumber: 8,
+      maturePulseAt: 1,
+      nextBehaviorTick: 20,
+      shape: seed.shape.map(() => ({ x: -0.32, y: 0.1 })),
+    };
+    const donor = readyForm(world, site, { hue: 10, temperament: 0.9, metabolism: 1.55, lift: 1 });
+    site.things[0] = {
+      ...donor,
+      nextBehaviorTick: 20,
+      shape: donor.shape.map(() => ({ x: 0.32, y: 0.1 })),
+    };
+    const event = vi.fn();
+    world.onEvent = event;
+    const replay = Simulation.restore(world.snapshot());
+    fixWeather(replay, {});
+    world.advance(TICK_MS);
+    replay.advance(TICK_MS);
+    const target = neighbors(home)
+      .map((c) => world.cellAt(c)!)
+      .find((c) => c !== site && c.things.length)!;
+    expect(target).toBeDefined();
+    const child = target.things[0]!;
+    expect(event).toHaveBeenCalledWith("pollen", site, target);
+    expect(child).toMatchObject({ lineageNumber: 8, generation: 2, pollenHue: 10 });
+    expect(child.genome.metabolism).toBeGreaterThan(1.4);
+    expect(child.genome.lift).toBeGreaterThanOrEqual(0.75);
+    expect(Math.min(child.genome.hue, 360 - child.genome.hue)).toBeLessThanOrEqual(27);
+    expect(child.shape.some((p) => p.x > 0.25)).toBe(true);
+    expect(child.shape.some((p) => p.x < -0.25)).toBe(true);
+    expect(replay.cellAt(target.key)!.things[0]).toEqual(child);
+    const restored = Simulation.restore(world.snapshot());
+    restored.cellAt(target.key)!.things[0]!.phase = "ready";
+    restored.collectCells([target.key]);
+    expect(restored.cellAt(target.key)!.things[0]!.pollenHue).toBeUndefined();
+    restored.seedCells([home.key], 1);
+    expect(restored.cellAt(home.key)!.things.at(-1)).toMatchObject({
+      genome: child.genome,
+      pollenHue: 10,
+    });
+  });
+});

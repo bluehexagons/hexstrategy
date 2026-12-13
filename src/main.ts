@@ -344,7 +344,8 @@ function objectsMarkup(cell: SimulationCell): string {
     : "";
 }
 
-function formMarkup(form: Thing): string {
+function formMarkup(form: Thing, cell: SimulationCell): string {
+  const { pollen, trade } = simulation.partnersFor(cell, form);
   const {
     phase,
     genome,
@@ -379,8 +380,11 @@ function formMarkup(form: Thing): string {
       <div class="form-heading"><strong>${phaseLabel}</strong><span>Gen ${generation}</span></div>
       <p>${formBehaviorLabel(genome)} · ${progress}</p>
       <p>${specialization(form)}</p>
+      ${form.pollenHue !== undefined ? `<p>Hybrid · Pollen ${Math.round(form.pollenHue) % 360}°</p>` : ""}
+      ${pollen ? `<p>Pollen partner · ${pollen.site.column + 1}.${pollen.site.row + 1}</p>` : ""}
+      ${trade ? `<p>Potential trade · ${trade.site.column + 1}.${trade.site.row + 1}</p>` : ""}
       ${phase === "ready" && decaysAt !== undefined ? `<p>Dies in ${secondsForTicks(decaysAt - simulation.ticks)}s if uncollected</p>` : ""}
-      <p>Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}</p>
+      <p>Hue ${Math.round(genome.hue) % 360}° · Dormancy ${genome.dormancy.toFixed(2)}${lineageNumber === undefined ? "" : ` · Lineage ${lineageNumber}`}</p>
       ${range ? `<p>Can fly up to ${range} hexes</p>` : ""}
       ${lastMove ? `<p>${lastMove.mode === "flight" ? "Flew" : "Walked"} ${plural(lastMove.distance, "hex", "hexes")} · Used ${Math.round(lastMove.cost * 100)}% energy</p>` : ""}
       ${lastMove?.droppedEnergy ? `<p>Left an energy cache at ${lastMove.from.column + 1}.${lastMove.from.row + 1}</p>` : ""}
@@ -475,7 +479,7 @@ function selectionMarkup(): InspectorMarkup {
     ${resourceMarkup}
     <p class="selection-weather"><strong>${weatherLabel(weather)}</strong> · ${Math.round(weather.temperature)}°C · ${sunlightPercent(weather.sunlight)}% light<br>${Math.round(weather.cover * 100)}% cloud cover · ${Math.round(weather.vapor * 100)}% cloud water${pool}</p>
     ${objectsMarkup(singleCell)}
-    ${things ? `<ul class="selection-forms" aria-label="Forms">${singleCell.things.map(formMarkup).join("")}</ul>` : ""}
+    ${things ? `<ul class="selection-forms" aria-label="Forms">${singleCell.things.map((form) => formMarkup(form, singleCell)).join("")}</ul>` : ""}
     ${hint ? `<p>${hint}</p>` : ""}
     ${imprints > 0 ? `<p>${plural(imprints, "imprint")}</p>` : ""}
     ${links.length ? `<p class="energy-links">${links.join(" · ")}</p>` : ""}
@@ -500,7 +504,7 @@ function unitMarkup(target: MovingUnit, cell: SimulationCell): InspectorMarkup {
     return {
       profile,
       details: `
-      <ul class="selection-forms" aria-label="Specimen details">${formMarkup(form)}</ul>
+      <ul class="selection-forms" aria-label="Specimen details">${formMarkup(form, cell)}</ul>
       <dl class="selection-stats">
         <div><dt>Growth rate</dt><dd>${growthRate.toFixed(2)}</dd></div>
         <div><dt>Metabolism</dt><dd>${metabolism.toFixed(2)}</dd></div>

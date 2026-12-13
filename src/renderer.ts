@@ -134,6 +134,8 @@ const EVENT_STYLES: Record<WorldEventKind, EventStyle> = {
   "salt-form": { color: "#ddcfad", shape: "diamond", detail: true },
   "salt-wash": { color: "#aec9d5", shape: "sink", detail: true },
   "flux-release": { color: "#a1dce1", shape: "burst" },
+  pollen: { color: "#f6b8ed", shape: "flow" },
+  exchange: { color: "#ffce72", shape: "flow", lane: 1 },
   "energy-flow": { color: "#a1dce1", shape: "flow", lane: -1 },
   "water-flow": { color: "#8ec4f4", shape: "flow", lane: 1 },
 };
@@ -1332,6 +1334,10 @@ export class BoardRenderer {
       context.strokeStyle = color;
       if (shape === "flow" && to) {
         this.drawEventFlow(position, to, progress, reducedMotion, size, lane);
+        if (kind === "exchange") {
+          context.strokeStyle = "#8ef5ff";
+          this.drawEventFlow(to, position, progress, reducedMotion, size, lane);
+        }
       } else if (shape === "wave") {
         this.hexPath(context, position, size * (0.45 + progress * 0.9));
         context.stroke();

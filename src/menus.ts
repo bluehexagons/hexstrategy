@@ -368,12 +368,12 @@ export function setupMenus(actions: GameActions): void {
       pick.type = "button";
       const text = document.createElement("span");
       const title = document.createElement("b");
-      title.textContent = `Specimen ${specimen.number}`;
+      title.textContent = `Specimen ${specimen.number}${specimen.form.pollenHue !== undefined ? " · Hybrid" : ""}`;
       const origin = document.createElement("small");
       const range = flightRange(specimen.form.genome);
       origin.textContent = `${specimen.terrain} ${specimen.origin.column + 1}.${specimen.origin.row + 1} · Gen ${specimen.form.generation} · ${formBehaviorLabel(specimen.form.genome)}${range ? ` · Flies up to ${range} hexes` : ""}`;
       const genome = document.createElement("small");
-      genome.textContent = `Dormancy ${specimen.form.genome.dormancy.toFixed(2)} · Growth ${specimen.form.genome.growthRate.toFixed(2)}`;
+      genome.textContent = `Hue ${Math.round(specimen.form.genome.hue) % 360}° · Dormancy ${specimen.form.genome.dormancy.toFixed(2)} · Growth ${specimen.form.genome.growthRate.toFixed(2)}`;
       const trait = document.createElement("small");
       trait.textContent = specialization(specimen.form);
       text.append(title, origin, trait, genome);
