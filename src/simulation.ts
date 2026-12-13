@@ -892,7 +892,7 @@ export class Simulation {
   }
 
   get tickFraction(): number {
-    return this.paused ? 0 : this.accumulatorMs / TICK_MS;
+    return this.accumulatorMs / TICK_MS;
   }
 
   get energyPhase(): EnergyPhase {
@@ -1241,7 +1241,6 @@ export class Simulation {
   setPaused(paused: boolean): void {
     if (this.paused === paused) return;
     this.paused = paused;
-    this.accumulatorMs = 0;
     this.log(paused ? "World clock paused." : "World clock resumed.");
   }
 

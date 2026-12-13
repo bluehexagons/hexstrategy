@@ -1,3 +1,4 @@
+import { sizeCanvas } from "./canvas-size";
 import {
   collectibleForm,
   generatorProgress,
@@ -344,6 +345,7 @@ interface RenderScene {
   readonly objectPaths: ReadonlyMap<ObjectMarker, Path2D>;
   readonly features: readonly SimulationCell[];
   readonly habitats: readonly SimulationCell[];
+  readonly arrivals: readonly SimulationCell[];
   readonly lean: ReadonlyMap<number, number>;
   readonly links: readonly { source: SimulationCell; target: SimulationCell; amount: number }[];
 }
@@ -503,11 +505,14 @@ export class BoardRenderer {
     this.height = height;
     this.ratio = ratio;
     this.terrainMargin = margin;
-    this.canvas.width = Math.round(this.width * this.ratio);
-    this.canvas.height = Math.round(this.height * this.ratio);
+    sizeCanvas(
+      this.canvas,
+      Math.max(1, Math.round(width * ratio)),
+      Math.max(1, Math.round(height * ratio)),
+    );
     this.context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     this.terrainView = null;
-    this.scene = null;
+    this.invalidateWorld();
 
     this.fitSize = calculateHexSize(this.width, this.height, board.width, board.height);
     this.mapWidth = mapWidth;
@@ -589,8 +594,21 @@ export class BoardRenderer {
     return this.hasPendingZoomRedraw && time >= this.zoomSettleAt;
   }
 
+  private get boardUnavailable(): boolean {
+    return (
+      this.lostLayers.has(this.canvas) ||
+      this.lostLayers.has(this.terrainLayer) ||
+      this.lostLayers.has(this.groundLayer) ||
+      this.lostLayers.has(this.weatherLayer)
+    );
+  }
+
   get hasPendingZoomRedraw(): boolean {
-    return this.terrainView !== null && this.terrainView.hexSize !== this.hexSize;
+    return (
+      !this.boardUnavailable &&
+      this.terrainView !== null &&
+      this.terrainView.hexSize !== this.hexSize
+    );
   }
 
   showEvent(kind: WorldEventKind, cell: HexCoordinate, time: number, target?: HexCoordinate): void {
@@ -618,7 +636,10 @@ export class BoardRenderer {
   }
 
   get hasPendingEffects(): boolean {
-    return !!this.selectionCue || this.detailEffects.size > 0 || this.primaryEffects.size > 0;
+    return (
+      !this.boardUnavailable &&
+      (!!this.selectionCue || this.detailEffects.size > 0 || this.primaryEffects.size > 0)
+    );
   }
 
   effectsNeedRedraw(time: number, reducedMotion: boolean): boolean {
@@ -633,21 +654,16 @@ export class BoardRenderer {
     simulation: Simulation,
     hoveredKey: string | null,
     time: number,
-    animate = true,
     inspectedKey?: string,
     inspectedUnit?: Thing | Mote,
     reducedMotion = false,
     matches?: ReadonlyMap<number, PlantingMatch>,
   ): void {
     const context = this.context;
-    if (
-      this.lostLayers.has(this.canvas) ||
-      this.lostLayers.has(this.terrainLayer) ||
-      this.lostLayers.has(this.groundLayer) ||
-      this.lostLayers.has(this.weatherLayer)
-    )
-      return;
-    const tickFraction = simulation.tickFraction;
+    if (this.boardUnavailable) return;
+    // Pausing freezes world time. Keep sampling that pose on repaints.
+    const animate = !reducedMotion;
+    const tickFraction = animate ? simulation.tickFraction : 0;
     const worldTime = (simulation.ticks + tickFraction) * TICK_MS;
     const sourceRate = simulation.sourceRate;
     const scene = this.sceneFor(simulation, time);
@@ -738,6 +754,20 @@ export class BoardRenderer {
         );
       }
     }
+    if (animate) {
+      for (const cell of scene.arrivals) {
+        const center = this.center(cell);
+        if (!this.isVisible(center))
+          this.drawThings(
+            cell,
+            center,
+            tickFraction,
+            simulation.ticks,
+            scene.lean.get(cell.index) ?? 0,
+            inspectedUnit,
+          );
+      }
+    }
     this.drawMotes(simulation, animate ? tickFraction : 1, inspectedUnit);
     if (scene.objectPaths.size > 0) this.drawObjectMarkers(scene, scale);
     this.drawEventEffects(time, reducedMotion);
@@ -753,8 +783,8 @@ export class BoardRenderer {
     const bounds = overview.getBoundingClientRect();
     const width = Math.max(1, bounds.width);
     const height = Math.max(1, bounds.height);
-    const pixelWidth = Math.round(width * this.ratio);
-    const pixelHeight = Math.round(height * this.ratio);
+    const pixelWidth = Math.max(1, Math.round(width * this.ratio));
+    const pixelHeight = Math.max(1, Math.round(height * this.ratio));
     const view = this.viewBounds(simulation);
     const refresh =
       simulation !== this.overviewWorld ||
@@ -764,16 +794,12 @@ export class BoardRenderer {
     const resized = overview.width !== pixelWidth || overview.height !== pixelHeight;
     if (!refresh && !resized && sameBounds(this.overviewView, view)) return;
     if (refresh) {
-      if (this.overviewLayer.width !== pixelWidth) this.overviewLayer.width = pixelWidth;
-      if (this.overviewLayer.height !== pixelHeight) this.overviewLayer.height = pixelHeight;
+      sizeCanvas(this.overviewLayer, pixelWidth, pixelHeight);
       this.paintOverviewBase(simulation, width, height);
       this.overviewWorld = simulation;
       this.overviewTick = simulation.ticks;
     }
-    if (resized) {
-      overview.width = pixelWidth;
-      overview.height = pixelHeight;
-    }
+    if (resized) sizeCanvas(overview, pixelWidth, pixelHeight);
     const context = overview.getContext("2d");
     if (!context) return;
     this.overviewView = view;
@@ -1006,8 +1032,7 @@ export class BoardRenderer {
     layer: HTMLCanvasElement,
     { left, top, width, height }: TerrainSurface,
   ): CanvasRenderingContext2D {
-    if (layer.width !== width) layer.width = width;
-    if (layer.height !== height) layer.height = height;
+    sizeCanvas(layer, width, height);
     const context = layer.getContext("2d")!;
     context.resetTransform();
     context.clearRect(0, 0, width, height);
@@ -1079,7 +1104,14 @@ export class BoardRenderer {
         for (const link of world.energyLinksFrom(cell)) links.push({ source: cell, ...link });
       }
     }
+    // A flight can span six hexes and arc above the cached terrain. Keep
+    // current arrivals independent of the camera until the next tick.
+    const arrivals =
+      previous?.terrain.world === world && previous.tick === world.ticks
+        ? previous.arrivals
+        : this.movingCells(world);
     this.scene = {
+      arrivals,
       terrain,
       tick: world.ticks,
       ground: this.paintGround(terrain, energized, pools),
@@ -1090,6 +1122,15 @@ export class BoardRenderer {
       links,
     };
     return this.scene;
+  }
+
+  private movingCells(world: Simulation): SimulationCell[] {
+    const arrivals: SimulationCell[] = [];
+    for (const cell of world.cells.values()) {
+      if (cell.things.length && cell.things.some((form) => form.lastMove?.tick === world.ticks))
+        arrivals.push(cell);
+    }
+    return arrivals;
   }
 
   private paintGround(
@@ -1684,11 +1725,11 @@ export class BoardRenderer {
     const context = this.context;
     const thingCount = cell.things.length;
     const layout = SPECIMEN_LAYOUTS[Math.min(thingCount, SPECIMEN_LAYOUTS.length) - 1]!;
-    let leadingProgress = 0;
+    let leadingProgress = -1;
 
     for (const [index, thing] of cell.things.entries()) {
       const progress = thingProgress(thing, tickFraction);
-      leadingProgress = Math.max(leadingProgress, progress);
+      if (thing.phase === "growing") leadingProgress = Math.max(leadingProgress, progress);
       const offset = layout.offsets[index % layout.offsets.length]!;
       const position = {
         x: center.x + offset.x * this.hexSize,
@@ -1732,6 +1773,7 @@ export class BoardRenderer {
           }
         }
       }
+      if (!this.isVisible(position)) continue;
       const size = this.hexSize * 1.08 * thingScale(thing, progress) * layout.scale;
       if (thing === inspectedUnit) this.drawUnitFocus(position, Math.max(5, size * 0.65));
       const beat =
@@ -1750,11 +1792,7 @@ export class BoardRenderer {
       );
     }
 
-    if (
-      this.hexSize >= 8 &&
-      thingCount > 0 &&
-      cell.things.some(({ phase }) => phase === "growing")
-    ) {
+    if (this.hexSize >= 8 && leadingProgress >= 0 && this.isVisible(center)) {
       const barWidth = Math.min(82, this.hexSize * 0.86);
       const barHeight = Math.min(4, Math.max(1.5, this.hexSize * 0.07));
       const startX = center.x - barWidth / 2;

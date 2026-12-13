@@ -1024,7 +1024,7 @@ function pauseGame(): void {
   if (!showControlsButton.hidden) setControlsHidden(false);
   gameActive = false;
   stopFrames();
-  drawWorld(performance.now(), false);
+  drawWorld(performance.now());
 }
 
 function resumeGame(): void {
@@ -1737,19 +1737,15 @@ const resizeObserver = new ResizeObserver(() => {
   if (game.hidden || !renderer.resize(simulation)) return;
   resetInput();
   queueCameraRedraw();
-  drawWorld(performance.now(), false);
+  drawWorld(performance.now());
 });
 resizeObserver.observe(canvasWrap);
 
-function drawWorld(
-  time: number,
-  animate = !reducedMotionQuery.matches && !simulation.paused,
-): void {
+function drawWorld(time: number): void {
   renderer.draw(
     simulation,
     hoveredKey,
     time,
-    animate,
     inspectedCell?.key,
     inspectedUnit?.entity,
     reducedMotionQuery.matches,
@@ -1772,7 +1768,7 @@ function frame(time: number): void {
     overviewDirty ||
     renderer.needsZoomRedraw(time) ||
     renderer.effectsNeedRedraw(time, reducedMotionQuery.matches);
-  if (redraw) drawWorld(time, animate);
+  if (redraw) drawWorld(time);
   if (!simulation.paused) {
     if (redraw) framesSinceSample += 1;
     const fpsElapsed = time - fpsStart;

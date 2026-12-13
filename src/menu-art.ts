@@ -1,3 +1,4 @@
+import { sizeCanvas } from "./canvas-size";
 import { hashNoise, valueNoise } from "./noise";
 import {
   MAP_COLUMNS,
@@ -120,9 +121,9 @@ class Garden {
   private cy = 0;
 
   resize(width: number, height: number, compact: boolean) {
-    this.ground.width = width;
-    this.ground.height = height;
+    sizeCanvas(this.ground, width, height);
     const ctx = this.ground.getContext("2d")!;
+    ctx.resetTransform();
     const portrait = compact && width < height * 1.19;
     const u = (this.unit = Math.min(width * (portrait ? 0.165 : 0.103), height * 0.176));
     const cx = (this.cx = width * (portrait ? 0.5 : width < height * 1.19 ? 0.788 : 0.727));
@@ -243,6 +244,7 @@ export class MenuArt {
   private mode: Mode = "off";
   private frame = 0;
   private previous = 0;
+  private gardenCompact?: boolean;
   private compact = matchMedia("(max-width:560px)");
   private motion = matchMedia("(prefers-reduced-motion: reduce)");
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -269,7 +271,13 @@ export class MenuArt {
   show(mode: Mode) {
     this.mode = mode;
     cancelAnimationFrame(this.frame);
-    if (mode === "off" || document.hidden) return;
+    if (mode === "off") {
+      // The title owns two full-screen surfaces that aren't used in play.
+      sizeCanvas(this.canvas, 0, 0);
+      sizeCanvas(this.garden.ground, 0, 0);
+      return;
+    }
+    if (document.hidden) return;
     if (mode === "garden") {
       const ratio = Math.min(
         2,
@@ -279,9 +287,13 @@ export class MenuArt {
       const w = Math.round(this.canvas.clientWidth * ratio),
         h = Math.round(this.canvas.clientHeight * ratio);
       if (!w || !h) return;
-      if (w !== this.garden.ground.width || h !== this.garden.ground.height) {
-        this.canvas.width = w;
-        this.canvas.height = h;
+      if (
+        w !== this.garden.ground.width ||
+        h !== this.garden.ground.height ||
+        this.gardenCompact !== this.compact.matches
+      ) {
+        this.gardenCompact = this.compact.matches;
+        sizeCanvas(this.canvas, w, h);
         this.garden.resize(w, h, this.compact.matches);
       }
     }

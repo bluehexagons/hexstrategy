@@ -167,3 +167,44 @@ describe("board feedback", () => {
     expect(renderer.effectsNeedRedraw(1000, true)).toBe(true);
   });
 });
+
+describe("canvas allocation", () => {
+  it("shrinks the long side before rotating and skips writes at the same resolution", () => {
+    const { bounds, board, renderer, world, display } = cameraFixture();
+    display.devicePixelRatio = 1;
+    bounds.width = 1050;
+    bounds.height = 3600;
+    renderer.resize(world);
+    const areas: number[] = [];
+    for (const axis of ["width", "height"] as const) {
+      let value = board[axis];
+      Object.defineProperty(board, axis, {
+        get: () => value,
+        set: (next: number) => {
+          value = next;
+          areas.push(board.width * board.height);
+        },
+      });
+    }
+    bounds.width = 3600;
+    bounds.height = 1050;
+    renderer.resize(world);
+    bounds.width = 1050;
+    bounds.height = 3600;
+    renderer.resize(world);
+    bounds.width += 0.1;
+    renderer.resize(world);
+    expect(areas).toHaveLength(4);
+    expect(Math.max(...areas)).toBe(3600 * 1050);
+  });
+
+  it("suspends pending animation requests until the board can draw again", () => {
+    const { renderer, board, redraw } = cameraFixture();
+    renderer.highlightSelection("20,20", 0);
+    board.dispatchEvent(new Event("contextlost"));
+    expect(renderer.hasPendingEffects).toBe(false);
+    board.dispatchEvent(new Event("contextrestored"));
+    expect(redraw).toHaveBeenCalledOnce();
+    expect(renderer.hasPendingEffects).toBe(true);
+  });
+});

@@ -15,6 +15,7 @@ eggs, and imprints and deselects the hexes it clears. With several hexes selecte
 shows how many it can affect. For example, **Collect 2/5** collects one mature specimen on each of
 two eligible hexes.
 
+A green bar shows the most advanced growing form in a hex, even if a mature form shares it.
 Mature forms take on a bolder version of their inherited palette. A thin inset border marks hexes
 with a mature form or a cache that can release energy. Select a hex with a mature form and choose
 **Collect** or press **C** to leave an imprint and a successor with a mutated genome and shape. Collection also

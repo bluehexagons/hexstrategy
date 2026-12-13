@@ -35,7 +35,8 @@ The inspector uses one-based `column.row` labels. Internally that same void has 
 
 `Simulation.advance` accumulates time in 250 ms ticks. The browser render loop draws between
 ticks and interpolates some animations. Opening the game menu suspends the loop. The world-clock
-control pauses simulation while leaving the board available for inspection. A background tab
+control freezes the current fractional tick, including in saves. On resume, the clock
+finishes that tick before starting the next one. A background tab
 also stops advancing the world.
 
 Each tick follows this order.
@@ -78,7 +79,13 @@ The board uses a backing buffer of roughly 4.2 million pixels at most. Large win
 can render below native resolution while camera and pointer coordinates stay in CSS pixels.
 After a canvas context is restored, rebuild the terrain, weather, scene and overview caches
 and request a frame even if the world clock is paused. The camera and simulation survive
-the graphics reset.
+the graphics reset. Canvas resizes shrink a dimension before enlarging the other,
+and the menu releases its title buffers during play.
+
+Moving forms interpolate from their previous hex during the tick of arrival. The renderer
+checks those moves independently of the terrain cache so a flight can pass through the
+viewport even if the destination is outside it. Reduced motion shows the destination
+immediately.
 
 The terrain cache includes a contour mesh across adjacent cell centers. The tick cache
 holds colored colony light, roots and pooled water channels. Moving details draw only

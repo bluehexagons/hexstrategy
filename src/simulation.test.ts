@@ -517,6 +517,21 @@ describe("Simulation", () => {
     expect(simulation.averageEnergy).toBeGreaterThan(0);
   });
 
+  it("preserves the fractional frame across pause, save and resume", () => {
+    const world = new Simulation(undefined, false, 118);
+    fixWeather(world, {});
+    world.advance(75);
+    world.setPaused(true);
+    world.advance(600);
+    const restored = Simulation.restore(world.snapshot());
+    fixWeather(restored, {});
+    expect(restored.tickFraction).toBeCloseTo(75 / TICK_MS);
+    restored.setPaused(false);
+    expect(restored.advance(TICK_MS - 76)).toBe(0);
+    expect(restored.advance(1)).toBe(1);
+    expect(restored.tickFraction).toBe(0);
+  });
+
   it("freezes the complete simulation while paused", () => {
     const simulation = new Simulation(undefined, true, 55);
     const initialMotes = simulation.motes.map(({ key }) => key);
