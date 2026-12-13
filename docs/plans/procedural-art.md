@@ -14,7 +14,7 @@ Verify each stage with the project checks, tests and build. Inspect terrain, lay
 camera motion at compact and desktop sizes. Check a fresh start, save, Continue, specimen
 collection and pause. Check that reduced motion produces still art.
 
-### Progress
+### Completed work
 
 Terrain and close zoom landed in `594a26e` with 118 tests passing. Desktop and compact
 checks covered layer switching and close zoom. The second stage (`8eb0c03`) adds inherited geometry,
@@ -23,7 +23,9 @@ colored colony lighting, affinity filaments and moving weather details.
 The title garden uses a separate seed and clock. Slot maps use the terrain seed, so
 opening the menu never has to read a snapshot. Browser checks covered manual save and load,
 Continue, compact and desktop menus, and animated and reduced-motion frames for both the
-garden and the specimen gallery. The complete suite passed with 119 tests.
+garden and the specimen gallery. At that checkpoint the complete suite passed with 119 tests.
+Later work expanded inherited shapes and coupled their appearance to behavior. See
+[inherited specializations](specializations.md) for that follow-up.
 
 See [rendering](../architecture.md#rendering-and-input) and the
 [field guide](../field-guide.md#habitats-and-forms).

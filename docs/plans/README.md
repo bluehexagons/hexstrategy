@@ -5,8 +5,9 @@
 ## Current direction
 
 Hex Strategy is a sandbox for observing how inherited traits, terrain, energy, and weather interact.
-Near-term work should make those interactions distinguishable in play and easier to explain at the
-cell level.
+Forms now have inherited silhouettes and specializations, and neighbors can exchange resources or
+contribute pollen. Near-term work should make those interactions distinguishable in play and easier
+to explain at the cell level.
 
 | Area             | Direction                                                                                  | Status                              |
 | ---------------- | ------------------------------------------------------------------------------------------ | ----------------------------------- |
@@ -17,7 +18,9 @@ cell level.
 | Visual feedback  | Show brief board cues and preserve recent events in the hex inspector.                     | [Done](interaction-effects.md)      |
 | Performance      | Keep zoomed-out play and weather or hydration overlays responsive as systems evolve.       | Ongoing                             |
 
-The [field guide](../field-guide.md) describes the rules currently in the game.
+The [field guide](../field-guide.md) describes the rules currently in the game. The completed plans
+in the table preserve their original goals and verification notes. They are historical records, so their
+test counts refer to the time of the work.
 
 ## How to keep a plan
 

@@ -44,26 +44,29 @@ generation, and mean dormancy. **Locate** centers the view on a relative.
 While planting, **Find match** cycles through empty hexes beside mature partners.
 Pink diamonds suggest pollen donors and blue rings suggest trade partners. Sites with
 both come first. The inspector shows partner coordinates and the potential hybrid
-before mutation. Use **Next match** to compare sites, then **Select hex** and **Plant**. Planting still creates a copy. Its neighbors
-may move or die before it matures, and trades need complementary resource surpluses.
+before mutation. Use **Next match** to compare sites, then **Select hex** and **Plant**. Planting
+still creates a copy. Its neighbors may move or die before it matures, and trades need
+complementary resource surpluses.
 You can plant away from the markers, too.
 
-The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Choose **Inspect** or press **I** to toggle the inspector. Use **×**, **X** or
+The inspector shows energy, hydration, local weather, objects, and the stages of any forms. Choose
+**Inspect** or press **I** to toggle the inspector. Use **×**, **X** or
 **Deselect cells** to leave selected cells alone. Void cells cannot support forms.
 With nothing selected, the **A**, **S**, and **D** shortcuts can act on the hex under the map cursor.
 From a finder result, choose **Select hex** to target that hex with actions or shortcuts.
 
 ## Move and inspect
 
-| Action                | Mouse and keyboard                                                                                                                              | Touch or pen                       |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Select                | Left-click, or focus the board, move the cursor with arrows, and press Enter                                                                    | Tap                                |
-| Select several cells  | Left-drag, Shift-click or Shift+Enter to add, or Ctrl/Command-click or Ctrl/Command+Enter to toggle                                             | Turn on **Multi** and tap cells    |
-| Pan                   | Right-, middle-, or Space-drag. Right-click to clear selection. Swipe sideways on a trackpad, use Shift + scroll, or hold Shift with arrow keys | Drag with one finger or with a pen |
-| Zoom                  | Scroll around the pointer, or use + and − around the center                                                                                     | Pinch or use the zoom buttons      |
-| Recenter              | Press 0                                                                                                                                         | Use the center button              |
-| Seed, pulse, or clear | A, S, or D                                                                                                                                      | Use the action buttons             |
-| Pause the world clock | P                                                                                                                                               | Use the pause button               |
+| Action                | Mouse and keyboard                                                                                              | Touch or pen                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Select                | Left-click, or focus the board, move the cursor with arrows, and press Enter                                    | Tap                                |
+| Select several cells  | Left-drag, Shift-click or Shift+Enter to add, or Ctrl/Command-click or Ctrl/Command+Enter to toggle             | Turn on **Multi** and tap cells    |
+| Pan                   | Right-, middle-, or Space-drag. Swipe sideways on a trackpad, use Shift + scroll, or hold Shift with arrow keys | Drag with one finger or with a pen |
+| Deselect              | Right-click, press X, or choose **×**                                                                           | Choose **×**                       |
+| Zoom                  | Scroll around the pointer, or use + and − around the center                                                     | Pinch or use the zoom buttons      |
+| Recenter              | Press 0                                                                                                         | Use the center button              |
+| Seed, pulse, or clear | A, S, or D                                                                                                      | Use the action buttons             |
+| Pause the world clock | P                                                                                                               | Use the pause button               |
 
 Click or tap the overview to jump to another part of the world. When the overview has keyboard focus,
 the arrow keys pan and Enter recenters. Choose **Map** or press **M** to toggle the overview. It starts closed on compact screens.
@@ -124,8 +127,9 @@ each specialization. Planting a specimen copies its traits. Mutations can shift 
 preferences or carry it across the boundary into a different specialization.
 
 **Cross-pollination.** Plant forms of similar colors in adjacent hexes. When a mature
-form spreads into an empty hex during a pulse or collection, the closest distinct mature
-hue less than 72° away contributes pollen. The color wheel wraps around at 360°.
+form spreads into an empty hex during a pulse or collection, it can receive pollen from a mature
+form next to the seed parent. The closest distinct hue less than 72° away contributes pollen.
+The donor does not have to be next to the new sprout. The color wheel wraps around at 360°.
 The new sprout mixes both shapes, hues, dormancy and temperament. Growth and spread
 come from the seed parent, metabolism and lift from the pollen donor, then mutation
 applies. Lineage and generation follow the seed parent. Look for a pink trail and a
@@ -176,12 +180,14 @@ the same world share them. Check the tick, sample count and date to tell those s
 Open **Menu** or press Esc to suspend play. **Save game** has three manual slots. Use **Load game**
 to choose or delete a save. **Continue** opens the newest save, including the autosave.
 
-The game autosaves every 30 seconds during play and when you choose **Save and return to title**.
-Opening the game menu pauses the countdown. It continues where it left off when you resume.
-The game also tries to autosave when you switch tabs or put the browser in the background. The world clock
-stops while the tab is hidden. A **New game** generates a fresh world and can replace the current
-autosave the next time it saves. Use a manual slot to keep the previous world or to keep your
-current world if another tab updated the autosave.
+The game autosaves every 30 seconds while the board is open, even when the world clock is paused,
+and when you choose **Save and return to title**. Opening the game menu pauses the countdown. It
+continues where it left off when you resume. The game also tries to autosave when you switch tabs
+or put the browser in the background. The world clock stops while the tab is hidden.
+
+A **New game** generates a fresh world and can replace the current autosave the next time it saves.
+Use a manual slot to keep the previous world or to keep your current world if another tab updated
+the autosave. If a save upgrade is blocked, close older game tabs and retry **Load game**.
 
 Saves belong to the browser profile and site address where you created them. Open the same profile
 and address to find your saves. Clearing that site’s browser data removes them.

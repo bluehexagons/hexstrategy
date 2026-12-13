@@ -10,6 +10,8 @@ that preference survive planting and restoration.
 4. Show each specialization in the inspector and collection. Use fixed weather and
    identical genomes with different inherited points to verify resource choices.
 
-Paired simulation tests cover transfers, release after restore and both movement modes.
+Paired simulation tests cover transfers, release after restore and both movement modes. Subsequent
+work added cross-pollination and resource trading between mature neighbors. The field guide describes
+the conditions and visual cues for both interactions.
 See the [field guide](../field-guide.md) for the cues and [architecture](../architecture.md)
 for the derivation.

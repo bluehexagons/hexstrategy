@@ -17,6 +17,9 @@
 | [`renderer.ts`](../src/renderer.ts) and [`specimen-art.ts`](../src/specimen-art.ts) | Canvas rendering, camera geometry, picking, overview, and form art  |
 | [`landscape.ts`](../src/landscape.ts) and [`ecology-art.ts`](../src/ecology-art.ts) | Habitat geometry, contour lines and colony lighting                 |
 | [`menu-art.ts`](../src/menu-art.ts)                                                 | Independent title garden, seed maps and animated specimen portraits |
+| [`morphology.ts`](../src/morphology.ts)                                             | Shared derivation of visible and behavioral traits                  |
+| [`canvas-size.ts`](../src/canvas-size.ts)                                           | Canvas resize ordering and allocation                               |
+| [`autosave.ts`](../src/autosave.ts)                                                 | Menu-aware autosave countdown                                       |
 | [`saves.ts`](../src/saves.ts)                                                       | IndexedDB schema, slot summaries, and transactional save access     |
 
 ## Game lifecycle
@@ -58,8 +61,9 @@ forms remains `ready`.
 
 Mature gold forms resolve one reciprocal trade before their usual action. Both transfers
 use the same amount, bounded by half of each resource difference. Neighbor order breaks
-ties. A successful spread from a pulse or collection checks adjacent mature pollen donors
-before mutation. Recombination retains the seed parent’s point count and random draw order.
+ties. A successful spread from a pulse or collection checks mature pollen donors adjacent to the
+seed parent before mutation. The donor need not be adjacent to the destination. Recombination
+retains the seed parent’s point count and random draw order.
 A direct hybrid has an optional `pollenHue` on the form, copied by planting and retained in
 snapshots. Absence indicates ordinary single-parent descent, including earlier saves.
 
@@ -121,6 +125,11 @@ rules using the simulation’s status and interaction methods. Cell Actions uses
 eligibility rules to count targets across the selection. Use the same eligibility rule for an
 action and its board marker when the action calls for one.
 
+Mouse selection samples the path between pointer events in board units, so a fast drag can select
+intervening cells. A drag visits each cell once, including in toggle mode. A small movement threshold
+distinguishes a right-click, which deselects, from a right-drag, which pans. Touch and pen contacts
+use a separate movement threshold to distinguish taps from camera gestures.
+
 Unit inspection follows a live form or mote between hexes. The view belongs to the client session
 and leaves the simulation selection in place. **Select hex** targets the unit’s current location.
 The inspector returns to the top when its target changes. A tracked unit keeps its scroll position
@@ -134,13 +143,20 @@ the world-clock pause state, timers, and random state. Restore supplies defaults
 that lack newer optional fields. Check `Simulation.snapshot` and `Simulation.restore` together when
 changing persisted state.
 
+Restore rejects an invalid cell count, tick accumulators, and counters. It clamps finite cell
+energy and resonance values and keeps regenerated defaults for nonfinite values. Other optional
+resource fields have their own bounds and defaults. These checks do not constitute full validation
+of every nested object in a save.
+
 The IndexedDB database is named `hexstrategy`. The `worlds` store uses slot 0 for the autosave
 and slots 1–3 for manual saves. The database is at schema version 2 and individual records carry
 format version 1. A compound index keeps slot listings from deserializing full snapshots. Slot
 updates and deletes check the expected `savedAt` within the write transaction, so a second tab
 cannot silently replace a newer save using an older listing.
-The 30-second autosave timer pauses in menus and resets when entering a new or loaded world.
-Blocked database upgrades release the menu immediately and close any late connection.
+The 30-second autosave timer counts while the board is active, including when the world clock is
+paused. It pauses in menus and resets when entering a new or loaded world. Hiding the tab attempts
+an autosave, while the world stops advancing. Blocked database upgrades release the menu and close
+any late connection. Once the older tab releases the database, the player can retry the save list.
 **Continue** chooses the newest save across all slots. Storage is scoped to the browser profile
 and origin, including the scheme and port.
 

@@ -4,14 +4,15 @@
 
 ## Goal
 
-Check that different habitats give the player observable tradeoffs after recent changes to pool
-depth, rooted water transfer, and salt. The comparison should reveal why the same lineage fares
+Check that different habitats give the player observable tradeoffs involving pool depth, rooted
+water transfer, and salt. The comparison should reveal why the same lineage fares
 differently across habitats, and the inspector should explain the conditions that hold it back.
 
 ## Scope
 
 Compare seed establishment, growth, and egg incubation under typical field, basin, and ridge
-conditions. Use current world objects, traits, and weather. Start by identifying a repeatable
+conditions. Use current world objects, inherited specializations, neighbor interactions, and weather.
+Record nearby pollen and trade partners when they could affect a comparison. Start by identifying a repeatable
 difference that is hard to see or explain in the game. Treat new objects, traits, and overlays as
 separate design work.
 
