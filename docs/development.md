@@ -5,7 +5,7 @@
 ## Set up the project
 
 Hex Strategy is a TypeScript browser game using Canvas 2D, Vite, and Vitest. It has no runtime
-package dependencies. Use Node.js 24.22.3+ within 24.x or 26.13.1+ within 26.x as declared in
+package dependencies. Use Node.js 24.24.0+ within 24.x or 26.15.0+ within 26.x as declared in
 [`package.json`](../package.json). [`.nvmrc`](../.nvmrc) pins the version used by CI.
 
 From the repository root on Basaltwater, install dependencies and check the project with its
