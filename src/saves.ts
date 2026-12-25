@@ -42,7 +42,10 @@ let blockedUpgrade: IDBOpenDBRequest | undefined;
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     // Later opens would queue silently behind a blocked upgrade.
-    if (blockedUpgrade) return reject(new SaveBlockedError());
+    if (blockedUpgrade) {
+      reject(new SaveBlockedError());
+      return;
+    }
     const request = indexedDB.open("hexstrategy", 2);
     request.addEventListener("blocked", () => {
       blockedUpgrade = request;
