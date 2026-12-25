@@ -46,23 +46,43 @@ const DEEP_POOL_WATER = 0.024;
 const EGG_COLD_TEMPERATURE = 18;
 const SALT_DRYNESS = 0.6;
 const FRESH_SALT_CRUST = 0.04;
+const MAP_CELLS = MAP_COLUMNS * MAP_ROWS;
+const WEATHER_COLUMNS = Math.ceil(MAP_COLUMNS / WEATHER_PATCH_SIZE);
+const CELL_KEYS: string[] = [];
 const NEIGHBOR_KEYS: string[][] = [];
-const NEIGHBOR_INDICES: number[][] = [];
+const NEIGHBOR_TABLE = new Int16Array(MAP_CELLS * 6);
+const NEIGHBOR_COUNTS = new Uint8Array(MAP_CELLS);
+const DIRECTION_INDICES = new Int16Array(MAP_CELLS * 6);
+const PATCH_INDEX = new Uint16Array(MAP_CELLS);
+const LINK_AMOUNTS = new Float64Array(6);
+const LINK_MATCHES = new Float64Array(6);
 for (let row = 0; row < MAP_ROWS; row += 1) {
+  const patchRow = Math.floor(row / WEATHER_PATCH_SIZE) * WEATHER_COLUMNS;
   for (let column = 0; column < MAP_COLUMNS; column += 1) {
+    const cellIndex = row * MAP_COLUMNS + column;
+    CELL_KEYS.push(`${column},${row}`);
+    PATCH_INDEX[cellIndex] = patchRow + Math.floor(column / WEATHER_PATCH_SIZE);
     const adjacent = neighbors({ column, row });
     NEIGHBOR_KEYS.push(adjacent.map(hexKey));
-    NEIGHBOR_INDICES.push(
-      adjacent
-        .filter(
-          (neighbor) =>
-            neighbor.column >= 0 &&
-            neighbor.column < MAP_COLUMNS &&
-            neighbor.row >= 0 &&
-            neighbor.row < MAP_ROWS,
-        )
-        .map((neighbor) => neighbor.row * MAP_COLUMNS + neighbor.column),
-    );
+    const base = cellIndex * 6;
+    let count = 0;
+    for (let direction = 0; direction < adjacent.length; direction += 1) {
+      const neighbor = adjacent[direction]!;
+      if (
+        neighbor.column >= 0 &&
+        neighbor.column < MAP_COLUMNS &&
+        neighbor.row >= 0 &&
+        neighbor.row < MAP_ROWS
+      ) {
+        const neighborIndex = neighbor.row * MAP_COLUMNS + neighbor.column;
+        DIRECTION_INDICES[base + direction] = neighborIndex;
+        NEIGHBOR_TABLE[base + count] = neighborIndex;
+        count += 1;
+      } else {
+        DIRECTION_INDICES[base + direction] = -1;
+      }
+    }
+    NEIGHBOR_COUNTS[cellIndex] = count;
   }
 }
 
@@ -555,6 +575,49 @@ function decompositionAt(cell: SimulationCell, temperature: number) {
   return DECOMPOSITION.mild;
 }
 
+function cloneThing(thing: Thing): Thing {
+  const copy: Thing = {
+    ...thing,
+    genome: { ...thing.genome },
+    shape: thing.shape.map(({ x, y }) => ({ x, y })),
+  };
+  if (thing.lastMove) {
+    copy.lastMove = {
+      ...thing.lastMove,
+      from: { column: thing.lastMove.from.column, row: thing.lastMove.from.row },
+    };
+  }
+  return copy;
+}
+
+function cloneImprint(imprint: Imprint): Imprint {
+  return {
+    ...imprint,
+    shape: imprint.shape.map(({ x, y }) => ({ x, y })),
+    ...(imprint.genome ? { genome: { ...imprint.genome } } : {}),
+  };
+}
+
+function cloneItems(items: WorldItems): WorldItems {
+  const copy: WorldItems = {};
+  if (items.fruit) copy.fruit = { ...items.fruit };
+  if (items.egg) copy.egg = { ...items.egg, offspring: cloneThing(items.egg.offspring) };
+  if (items.pod) copy.pod = { ...items.pod };
+  if (items.husk) copy.husk = { ...items.husk };
+  if (items.litter) copy.litter = { ...items.litter };
+  if (items.saltCrust !== undefined) copy.saltCrust = items.saltCrust;
+  return copy;
+}
+
+function cloneSpecimen(specimen: Specimen): Specimen {
+  return {
+    number: specimen.number,
+    origin: { column: specimen.origin.column, row: specimen.origin.row },
+    terrain: specimen.terrain,
+    form: cloneThing(specimen.form),
+  };
+}
+
 function addLitter(cell: SimulationCell, energy: number, water: number): void {
   const items = (cell.items ??= {});
   const litter = (items.litter ??= { energy: 0, water: 0 });
@@ -676,11 +739,16 @@ export class Simulation {
   private readonly random: () => number;
   private readonly hasCustomRandom: boolean;
   private randomState: number;
-  private readonly nextEnergy = new Float32Array(MAP_COLUMNS * MAP_ROWS);
-  private readonly nextHydration = new Float32Array(MAP_COLUMNS * MAP_ROWS);
-  private readonly nextSurfaceWater = new Float64Array(MAP_COLUMNS * MAP_ROWS);
-  private readonly runoff = new Float32Array(MAP_COLUMNS * MAP_ROWS);
-  private readonly runoffTarget = new Int16Array(MAP_COLUMNS * MAP_ROWS);
+  private readonly nextEnergy = new Float32Array(MAP_CELLS);
+  private readonly nextHydration = new Float32Array(MAP_CELLS);
+  private readonly nextSurfaceWater = new Float64Array(MAP_CELLS);
+  private readonly cellEnergy = new Float64Array(MAP_CELLS);
+  private readonly cellHydration = new Float64Array(MAP_CELLS);
+  private readonly cellElevation = new Float64Array(MAP_CELLS);
+  private readonly cellActive = new Uint8Array(MAP_CELLS);
+  private readonly runoff = new Float32Array(MAP_CELLS);
+  private readonly runoffTarget = new Int16Array(MAP_CELLS);
+  private readonly liveCells: SimulationCell[] = [];
   private readonly litterTransfers: {
     origin: SimulationCell;
     target: SimulationCell;
@@ -732,7 +800,21 @@ export class Simulation {
 
   snapshot(): SimulationSnapshot {
     if (this.hasCustomRandom) throw new Error("Custom random sources cannot be saved");
-    return structuredClone({
+    const cells: CellSnapshot[] = [];
+    for (const cell of this.cells.values()) {
+      cells.push({
+        energy: cell.energy,
+        cachedEnergy: cell.cachedEnergy || undefined,
+        hydration: cell.hydration,
+        surfaceWater: cell.surfaceWater || undefined,
+        resonance: cell.resonance,
+        generator: cell.generator ? { ...cell.generator } : null,
+        things: cell.things.length > 0 ? cell.things.map(cloneThing) : [],
+        imprints: cell.imprints.length > 0 ? cell.imprints.map(cloneImprint) : [],
+        items: cell.items ? cloneItems(cell.items) : undefined,
+      });
+    }
+    return {
       seed: this.seed,
       randomState: this.randomState,
       ticks: this.ticks,
@@ -741,35 +823,13 @@ export class Simulation {
       accumulatorMs: this.accumulatorMs,
       nextThingId: this.nextThingId,
       nextMoteId: this.nextMoteId,
-      cells: [...this.cells.values()].map(
-        ({
-          energy,
-          cachedEnergy,
-          hydration,
-          surfaceWater,
-          resonance,
-          generator,
-          things,
-          imprints,
-          items,
-        }) => ({
-          energy,
-          cachedEnergy: cachedEnergy || undefined,
-          hydration,
-          surfaceWater: surfaceWater || undefined,
-          resonance,
-          generator,
-          things,
-          imprints,
-          items,
-        }),
-      ),
-      motes: this.motes,
+      cells,
+      motes: this.motes.map((mote) => ({ ...mote })),
       selectedKeys: [...this.selectedKeys],
-      activity: this.activity,
-      specimens: this.specimens,
+      activity: [...this.activity],
+      specimens: this.specimens.map(cloneSpecimen),
       weather: this.weather.snapshot(),
-    });
+    };
   }
 
   static restore(snapshot: SimulationSnapshot): Simulation {
@@ -787,22 +847,25 @@ export class Simulation {
     ) {
       throw new Error("Saved world has invalid timing or counters");
     }
-    const state = structuredClone(snapshot);
-    const simulation = new Simulation(undefined, false, state.seed);
-    simulation.randomState = state.randomState;
-    simulation.ticks = state.ticks;
-    simulation.weather.restore(state.weather, state.ticks);
-    simulation.samples = state.samples;
-    simulation.paused = state.paused;
-    simulation.accumulatorMs = state.accumulatorMs;
-    simulation.nextThingId = state.nextThingId;
-    simulation.nextMoteId = state.nextMoteId;
-    simulation.motes.push(...state.motes);
-    simulation.specimens.push(...(state.specimens ?? []));
-    simulation.activity = state.activity;
-    for (const key of state.selectedKeys) simulation.selectCell(key, "add");
+    const simulation = new Simulation(undefined, false, seed);
+    simulation.randomState = randomState;
+    simulation.ticks = ticks;
+    simulation.weather.restore(snapshot.weather, ticks);
+    simulation.samples = samples;
+    simulation.paused = snapshot.paused;
+    simulation.accumulatorMs = accumulatorMs;
+    simulation.nextThingId = nextThingId;
+    simulation.nextMoteId = nextMoteId;
+    for (const mote of snapshot.motes) simulation.motes.push({ ...mote });
+    if (snapshot.specimens) {
+      for (const specimen of snapshot.specimens) {
+        simulation.specimens.push(cloneSpecimen(specimen));
+      }
+    }
+    simulation.activity = [...snapshot.activity];
+    for (const key of snapshot.selectedKeys) simulation.selectCell(key, "add");
     for (const cell of simulation.cells.values()) {
-      const saved = state.cells[cell.index]!;
+      const saved = snapshot.cells[cell.index]!;
       if (Number.isFinite(saved.energy)) cell.energy = clamp(saved.energy);
       if (cell.buildable && saved.hydration !== undefined && Number.isFinite(saved.hydration)) {
         cell.hydration = clamp(saved.hydration);
@@ -822,9 +885,9 @@ export class Simulation {
         cell.cachedEnergy = clamp(saved.cachedEnergy, 0, MAX_CACHE_ENERGY);
       }
       if (Number.isFinite(saved.resonance)) cell.resonance = clamp(saved.resonance);
-      cell.generator = saved.generator;
+      cell.generator = saved.generator ? { ...saved.generator } : null;
       if (cell.buildable) {
-        cell.items = saved.items;
+        cell.items = saved.items ? cloneItems(saved.items) : undefined;
         const { husk, litter } = cell.items ?? {};
         if (husk?.water !== undefined) {
           husk.water = Number.isFinite(husk.water) ? clamp(husk.water, 0, HUSK_WATER_CAPACITY) : 0;
@@ -836,8 +899,8 @@ export class Simulation {
         }
         pruneItems(cell);
       }
-      cell.things.push(...saved.things);
-      cell.imprints.push(...saved.imprints);
+      for (const thing of saved.things) cell.things.push(cloneThing(thing));
+      for (const imprint of saved.imprints) cell.imprints.push(cloneImprint(imprint));
     }
     return simulation;
   }
@@ -1028,39 +1091,85 @@ export class Simulation {
   }
 
   energyLinksFrom(cell: SimulationCell): EnergyLink[] {
-    const donors = cell.things.filter(({ phase }) => phase === "ready");
-    if (donors.length === 0) return [];
-    const targets = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
-      (target): target is SimulationCell =>
-        Boolean(target?.things.some(({ phase }) => phase === "growing")),
-    );
-    if (targets.length === 0) return [];
+    return this.energyLinksFor(cell, false);
+  }
 
-    const amounts = targets.map(() => 0);
-    for (const donor of donors) {
-      const matches = targets.map((target) =>
-        target.things.reduce(
-          (best, thing) =>
-            thing.phase === "growing"
-              ? Math.max(best, affinity(donor.genome.hue, thing.genome.hue))
-              : best,
-          0,
-        ),
-      );
-      const totalMatch = matches.reduce((sum, match) => sum + match, 0);
+  private energyLinksFor(cell: SimulationCell, useTickIndex: boolean): EnergyLink[] {
+    let hasDonor = false;
+    const cellThings = cell.things;
+    for (let i = 0; i < cellThings.length; i += 1) {
+      if (cellThings[i]!.phase === "ready") {
+        hasDonor = true;
+        break;
+      }
+    }
+    if (!hasDonor) return [];
+
+    const targets: SimulationCell[] = [];
+    if (useTickIndex) {
+      const base = cell.index * 6;
+      const count = NEIGHBOR_COUNTS[cell.index]!;
+      for (let i = 0; i < count; i += 1) {
+        const target = this.resourceCells[NEIGHBOR_TABLE[base + i]!];
+        if (!target || target.things.length === 0) continue;
+        for (let j = 0; j < target.things.length; j += 1) {
+          if (target.things[j]!.phase === "growing") {
+            targets.push(target);
+            break;
+          }
+        }
+      }
+    } else {
+      const keys = NEIGHBOR_KEYS[cell.index]!;
+      for (let i = 0; i < keys.length; i += 1) {
+        const target = this.cells.get(keys[i]!);
+        if (!target || target.things.length === 0) continue;
+        for (let j = 0; j < target.things.length; j += 1) {
+          if (target.things[j]!.phase === "growing") {
+            targets.push(target);
+            break;
+          }
+        }
+      }
+    }
+    const targetCount = targets.length;
+    if (targetCount === 0) return [];
+
+    LINK_AMOUNTS.fill(0, 0, targetCount);
+    for (let d = 0; d < cellThings.length; d += 1) {
+      const donor = cellThings[d]!;
+      if (donor.phase !== "ready") continue;
+      let totalMatch = 0;
+      let bestMatch = 0;
+      for (let t = 0; t < targetCount; t += 1) {
+        let best = 0;
+        const things = targets[t]!.things;
+        for (let j = 0; j < things.length; j += 1) {
+          const thing = things[j]!;
+          if (thing.phase === "growing") {
+            const match = affinity(donor.genome.hue, thing.genome.hue);
+            if (match > best) best = match;
+          }
+        }
+        LINK_MATCHES[t] = best;
+        totalMatch += best;
+        if (best > bestMatch) bestMatch = best;
+      }
       if (totalMatch === 0) continue;
       // More neighbors split the surplus. The best match limits how much leaves the source hex.
       const surplus = MATURE_OUTPUT * donor.genome.metabolism * (0.25 + donor.genome.spread);
-      const shared = surplus * Math.max(...matches);
-      matches.forEach((match, index) => {
-        amounts[index] = amounts[index]! + (shared * match) / totalMatch;
-      });
+      const shared = surplus * bestMatch;
+      for (let t = 0; t < targetCount; t += 1) {
+        LINK_AMOUNTS[t] = LINK_AMOUNTS[t]! + (shared * LINK_MATCHES[t]!) / totalMatch;
+      }
     }
 
-    return targets.flatMap((target, index) => {
-      const amount = amounts[index]!;
-      return amount > 0 ? [{ target, amount }] : [];
-    });
+    const links: EnergyLink[] = [];
+    for (let t = 0; t < targetCount; t += 1) {
+      const amount = LINK_AMOUNTS[t]!;
+      if (amount > 0) links.push({ target: targets[t]!, amount });
+    }
+    return links;
   }
 
   inspectInteractions(cell: SimulationCell): {
@@ -1276,13 +1385,13 @@ export class Simulation {
     let index = 0;
     for (let row = 0; row < this.rows; row += 1) {
       for (let column = 0; column < this.columns; column += 1) {
-        const coordinate = { column, row };
-        const key = hexKey(coordinate);
+        const key = CELL_KEYS[index]!;
         const { elevation, moisture, terrain } = terrainAt(column, row, this.seed);
         const buildable = terrain !== "void";
         const landmark = terrainLandmark(terrain, hashNoise(column, row, this.seed + 97_043));
         this.cells.set(key, {
-          ...coordinate,
+          column,
+          row,
           index,
           key,
           buildable,
@@ -1389,47 +1498,120 @@ export class Simulation {
   private balanceResources(): void {
     const sourceOutput = this.energyPhase === "surge" ? 1.45 : 0.46;
     const activeCells = this.resourceCells;
+    const nextEnergy = this.nextEnergy;
+    const nextHydration = this.nextHydration;
     const nextSurfaceWater = this.nextSurfaceWater;
+    const cellEnergy = this.cellEnergy;
+    const cellHydration = this.cellHydration;
+    const cellElevation = this.cellElevation;
+    const cellActive = this.cellActive;
+    const runoffBuffer = this.runoff;
+    const runoffTarget = this.runoffTarget;
+    const liveCells = this.liveCells;
+    const weatherPatches = this.weather.patches;
     nextSurfaceWater.fill(0);
-    this.runoff.fill(0);
-    this.runoffTarget.fill(-1);
+    runoffBuffer.fill(0);
+    runoffTarget.fill(-1);
     this.itemCells.length = 0;
     this.generatorCells.length = 0;
     this.populatedCells.length = 0;
     // Index the live map before reading any neighbors, including after cells are removed.
-    activeCells.fill(undefined);
-    for (const cell of this.cells.values()) {
-      if (cell.resonance > 0) cell.resonance = cell.resonance < 0.02 ? 0 : cell.resonance * 0.78;
-      if (cell.buildable) activeCells[cell.index] = cell;
+    const partialMap = this.cells.size !== MAP_CELLS;
+    if (partialMap) {
+      activeCells.fill(undefined);
+      cellActive.fill(0);
     }
-
+    let liveCount = 0;
     for (const cell of this.cells.values()) {
+      liveCells[liveCount++] = cell;
+      if (cell.resonance > 0) cell.resonance = cell.resonance < 0.02 ? 0 : cell.resonance * 0.78;
+      const idx = cell.index;
+      if (cell.buildable) {
+        activeCells[idx] = cell;
+        cellActive[idx] = 1;
+        cellEnergy[idx] = cell.energy;
+        cellHydration[idx] = cell.hydration;
+        cellElevation[idx] = cell.elevation;
+      } else if (!partialMap) {
+        activeCells[idx] = undefined;
+        cellActive[idx] = 0;
+      }
+    }
+    liveCells.length = liveCount;
+
+    for (let i = 0; i < liveCount; i += 1) {
+      const cell = liveCells[i]!;
+      const idx = cell.index;
       if (!cell.buildable) {
-        this.nextEnergy[cell.index] = 0;
-        this.nextHydration[cell.index] = 0;
+        nextEnergy[idx] = 0;
+        nextHydration[idx] = 0;
         continue;
       }
       let adjacentEnergy = 0;
       let adjacentHydration = 0;
       let adjacentCount = 0;
-      const weather = this.weather.at(cell);
+      const weather = weatherPatches[PATCH_INDEX[idx]!]!;
       const surfaceWater = cell.surfaceWater + weather.rain;
-      let downhill: SimulationCell | undefined;
-      for (const index of NEIGHBOR_INDICES[cell.index]!) {
-        const neighbor = activeCells[index];
-        if (!neighbor) continue;
-        adjacentEnergy += neighbor.energy;
-        adjacentHydration += neighbor.hydration;
-        adjacentCount += 1;
-        if (surfaceWater > 0 && neighbor.elevation < (downhill ?? cell).elevation) {
-          downhill = neighbor;
+      let downhillIndex = -1;
+      const base = idx * 6;
+      const end = base + NEIGHBOR_COUNTS[idx]!;
+      if (surfaceWater > 0) {
+        let downhillElevation = cell.elevation;
+        for (let n = base; n < end; n += 1) {
+          const neighborIdx = NEIGHBOR_TABLE[n]!;
+          if (!cellActive[neighborIdx]) continue;
+          adjacentEnergy += cellEnergy[neighborIdx]!;
+          adjacentHydration += cellHydration[neighborIdx]!;
+          adjacentCount += 1;
+          const elevation = cellElevation[neighborIdx]!;
+          if (elevation < downhillElevation) {
+            downhillElevation = elevation;
+            downhillIndex = neighborIdx;
+          }
+        }
+      } else {
+        for (let n = base; n < end; n += 1) {
+          const neighborIdx = NEIGHBOR_TABLE[n]!;
+          if (!cellActive[neighborIdx]) continue;
+          adjacentEnergy += cellEnergy[neighborIdx]!;
+          adjacentHydration += cellHydration[neighborIdx]!;
+          adjacentCount += 1;
         }
       }
       const neighboringEnergy = adjacentCount > 0 ? adjacentEnergy / adjacentCount : cell.energy;
-      const ambient = cell.moisture * 0.003 + (cell.terrain === "basin" ? 0.002 : 0);
-      const generated = (cell.generator?.output ?? 0) * sourceOutput;
-      const retention = cell.terrain === "basin" ? 0.94 : cell.terrain === "ridge" ? 0.85 : 0.9;
-      const diffusion = cell.terrain === "ridge" ? 0.115 : 0.975 - retention;
+      let retention: number;
+      let diffusion: number;
+      let ambient: number;
+      let baseHydration: number;
+      let evaporationRate: number;
+      let infiltrationRate: number;
+      let poolDepth: number;
+      if (cell.terrain === "field") {
+        retention = 0.9;
+        diffusion = 0.975 - 0.9;
+        ambient = cell.moisture * 0.003;
+        baseHydration = TERRAIN_HYDRATION.field;
+        evaporationRate = TERRAIN_EVAPORATION.field;
+        infiltrationRate = TERRAIN_INFILTRATION.field;
+        poolDepth = TERRAIN_POOL_DEPTH.field;
+      } else if (cell.terrain === "basin") {
+        retention = 0.94;
+        diffusion = 0.975 - 0.94;
+        ambient = cell.moisture * 0.003 + 0.002;
+        baseHydration = TERRAIN_HYDRATION.basin;
+        evaporationRate = TERRAIN_EVAPORATION.basin;
+        infiltrationRate = TERRAIN_INFILTRATION.basin;
+        poolDepth = TERRAIN_POOL_DEPTH.basin;
+      } else {
+        retention = 0.85;
+        diffusion = 0.115;
+        ambient = cell.moisture * 0.003;
+        baseHydration = TERRAIN_HYDRATION.ridge;
+        evaporationRate = TERRAIN_EVAPORATION.ridge;
+        infiltrationRate = TERRAIN_INFILTRATION.ridge;
+        poolDepth = TERRAIN_POOL_DEPTH.ridge;
+      }
+      const generated = cell.generator ? cell.generator.output * sourceOutput : 0;
       let energy = clamp(
         cell.energy * retention + neighboringEnergy * diffusion + ambient + generated,
       );
@@ -1442,22 +1624,16 @@ export class Simulation {
         cell.cachedEnergy -= release;
         energy += release;
       }
-      this.nextEnergy[cell.index] = energy;
-      const terrainTarget = terrainHydration(cell.terrain, cell.moisture, cell.landmark);
+      nextEnergy[idx] = energy;
+      const terrainTarget =
+        baseHydration + (cell.moisture - 0.5) * 0.14 + (cell.landmark === "seep-stone" ? 0.12 : 0);
       const seepage = (adjacentHydration - cell.hydration * adjacentCount) * 0.003;
       const soil = cell.hydration + (terrainTarget - cell.hydration) * 0.018 + seepage;
       const shelter =
         (cell.landmark === "outcrop" ? OUTCROP_EXPOSURE : 1) * (cell.items?.husk ? 0.72 : 1);
-      const hydration = this.weather.evaporate(
-        weather,
-        soil,
-        TERRAIN_EVAPORATION[cell.terrain] * shelter,
-      );
-      const infiltration = Math.min(
-        surfaceWater,
-        TERRAIN_INFILTRATION[cell.terrain] * (1 - hydration),
-      );
-      this.nextHydration[cell.index] = hydration + infiltration;
+      const hydration = this.weather.evaporate(weather, soil, evaporationRate * shelter);
+      const infiltration = Math.min(surfaceWater, infiltrationRate * (1 - hydration));
+      nextHydration[idx] = hydration + infiltration;
       if (surfaceWater > infiltration) {
         const remaining = this.weather.evaporate(
           weather,
@@ -1465,30 +1641,33 @@ export class Simulation {
           0.12 * shelter,
         );
         let runoff = 0;
-        if (downhill) {
-          runoff = Math.max(0, remaining - TERRAIN_POOL_DEPTH[cell.terrain]) * 0.32;
-          nextSurfaceWater[downhill.index] = nextSurfaceWater[downhill.index]! + runoff;
-          this.runoff[cell.index] = runoff;
+        if (downhillIndex >= 0) {
+          runoff = Math.max(0, remaining - poolDepth) * 0.32;
+          nextSurfaceWater[downhillIndex] = nextSurfaceWater[downhillIndex]! + runoff;
+          runoffBuffer[idx] = runoff;
         }
         // Incoming runoff soaks in or flows on the following tick, independent of map order.
-        nextSurfaceWater[cell.index] = nextSurfaceWater[cell.index]! + remaining - runoff;
+        nextSurfaceWater[idx] = nextSurfaceWater[idx]! + remaining - runoff;
       }
-      if (downhill) this.runoffTarget[cell.index] = downhill.index;
+      if (downhillIndex >= 0) runoffTarget[idx] = downhillIndex;
     }
 
-    for (const cell of this.cells.values()) {
-      cell.energy = this.nextEnergy[cell.index]!;
-      const hydration = this.nextHydration[cell.index]!;
+    const onEvent = this.onEvent;
+    for (let i = 0; i < liveCount; i += 1) {
+      const cell = liveCells[i]!;
+      const idx = cell.index;
+      cell.energy = nextEnergy[idx]!;
+      const hydration = nextHydration[idx]!;
       const previousWater = cell.surfaceWater;
       // The deepest pools drain excess water below the simulated soil layer.
-      cell.surfaceWater = Math.min(nextSurfaceWater[cell.index]!, MAX_SURFACE_WATER);
+      cell.surfaceWater = Math.min(nextSurfaceWater[idx]!, MAX_SURFACE_WATER);
       if (
-        this.onEvent &&
+        onEvent &&
         previousWater < DEEP_POOL_WATER &&
         cell.surfaceWater >= DEEP_POOL_WATER &&
         (cell.things.length || cell.items?.egg)
       ) {
-        this.onEvent("pool-deep", cell);
+        onEvent("pool-deep", cell);
       }
       if (
         cell.terrain === "basin" &&
@@ -1497,10 +1676,10 @@ export class Simulation {
         !cell.items?.saltCrust &&
         cell.surfaceWater < VISIBLE_SURFACE_WATER
       ) {
-        const { rain, temperature } = this.weather.at(cell);
+        const { rain, temperature } = weatherPatches[PATCH_INDEX[idx]!]!;
         if (rain === 0 && temperature >= 46) {
           (cell.items ??= {}).saltCrust = FRESH_SALT_CRUST;
-          this.onEvent?.("salt-form", cell);
+          onEvent?.("salt-form", cell);
         }
       }
       cell.hydration = hydration;
@@ -1688,14 +1867,15 @@ export class Simulation {
   }
 
   private distributeMatureEnergy(): void {
-    for (const cell of this.populatedCells) {
-      let output = cell.things.reduce(
-        (total, thing) =>
-          thing.phase === "ready" ? total + MATURE_OUTPUT * thing.genome.metabolism : total,
-        0,
-      );
+    for (let i = 0; i < this.populatedCells.length; i += 1) {
+      const cell = this.populatedCells[i]!;
+      let output = 0;
+      for (let j = 0; j < cell.things.length; j += 1) {
+        const thing = cell.things[j]!;
+        if (thing.phase === "ready") output += MATURE_OUTPUT * thing.genome.metabolism;
+      }
       if (output === 0) continue;
-      for (const { target, amount } of this.energyLinksFrom(cell)) {
+      for (const { target, amount } of this.energyLinksFor(cell, true)) {
         target.energy = clamp(target.energy + amount);
         output -= amount;
       }
@@ -1840,9 +2020,13 @@ export class Simulation {
   }
 
   private actMatureForm(cell: SimulationCell, thing: Thing): void {
-    const adjacent = NEIGHBOR_KEYS[cell.index]!.map((key) => this.cells.get(key)).filter(
-      (candidate): candidate is SimulationCell => candidate?.buildable === true,
-    );
+    const adjacent: SimulationCell[] = [];
+    const base = cell.index * 6;
+    const count = NEIGHBOR_COUNTS[cell.index]!;
+    for (let i = 0; i < count; i += 1) {
+      const candidate = this.resourceCells[NEIGHBOR_TABLE[base + i]!];
+      if (candidate) adjacent.push(candidate);
+    }
     // Only the gold partner initiates, once per behavior turn.
     if (!prefersWater(thing)) {
       const { trade } = this.partnersFor(cell, thing);
@@ -2218,11 +2402,12 @@ export class Simulation {
   ): { readonly cell: SimulationCell; readonly direction: number } | null {
     let best: { readonly cell: SimulationCell; readonly direction: number } | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
-    const keys = NEIGHBOR_KEYS[cell.index]!;
+    const base = cell.index * 6;
     const dormancy = mote.carriedDormancy ?? 1;
-    for (let direction = 0; direction < keys.length; direction += 1) {
-      const candidate = this.cells.get(keys[direction]!);
-      if (!candidate?.buildable) continue;
+    for (let direction = 0; direction < 6; direction += 1) {
+      const neighborIndex = DIRECTION_INDICES[base + direction]!;
+      const candidate = neighborIndex >= 0 ? this.resourceCells[neighborIndex] : undefined;
+      if (!candidate) continue;
       const momentum = direction === mote.direction ? 0.2 : 0;
       const energyGradient = (1 - candidate.energy) * 0.28;
       let score = momentum + energyGradient + this.random() * 0.24;

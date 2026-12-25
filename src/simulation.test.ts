@@ -750,6 +750,57 @@ describe("saved worlds", () => {
 
     expect(loaded.cellAt(cell.key)?.items).toBeUndefined();
   });
+
+  it("keeps nested snapshot items, moves, and specimens detached across snapshot and restore", () => {
+    const original = new Simulation(undefined, false, 55);
+    const [cell, neighbor] = buildableCells(original, 2);
+    original.seedCells([cell!.key]);
+    const form = cell!.things[0]!;
+    form.phase = "ready";
+    form.lastMove = {
+      from: { column: neighbor!.column, row: neighbor!.row },
+      tick: 3,
+      mode: "walk",
+      distance: 1,
+      cost: 0.02,
+    };
+    cell!.items = {
+      fruit: { energy: 0.08, hydration: 0.04, expiresAt: 50 },
+      egg: {
+        offspring: { ...form, id: "egg-child" },
+        incubationTicks: 10,
+        remaining: 4,
+        expiresAt: 60,
+      },
+      litter: { energy: 0.03, water: 0.01 },
+    };
+    original.collectCells([cell!.key]);
+
+    const snapshot = original.snapshot();
+    const restored = Simulation.restore(snapshot);
+
+    // Mutating the live world does not affect the snapshot or restored world.
+    cell!.items.fruit!.hydration = 0;
+    cell!.items.egg!.offspring.phase = "waiting";
+    cell!.items.litter!.energy = 0;
+    form.lastMove.from.column = 99;
+    original.specimens[0]!.origin.column = 99;
+
+    const restoredCell = restored.cellAt(cell!.key)!;
+    expect(snapshot.cells[cell!.index]!.items?.fruit?.hydration).toBe(0.04);
+    expect(restoredCell.items?.fruit?.hydration).toBe(0.04);
+    expect(restoredCell.items?.egg?.offspring.phase).toBe("ready");
+    expect(restoredCell.items?.litter?.energy).toBe(0.03);
+    expect(restored.specimens[0]!.origin.column).toBe(cell!.column);
+
+    // Mutating the restored world does not affect the snapshot.
+    restoredCell.items!.fruit!.hydration = 0.01;
+    restoredCell.items!.egg!.offspring.phase = "growing";
+    restored.specimens[0]!.origin.column = 77;
+    expect(snapshot.cells[cell!.index]!.items?.fruit?.hydration).toBe(0.04);
+    expect(snapshot.cells[cell!.index]!.items?.egg?.offspring.phase).toBe("ready");
+    expect(snapshot.specimens![0]!.origin.column).toBe(cell!.column);
+  });
 });
 
 describe("world items", () => {
