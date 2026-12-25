@@ -773,14 +773,18 @@ export class BoardRenderer {
     this.drawEventEffects(time, reducedMotion);
   }
 
-  drawOverview(overview: HTMLCanvasElement, simulation: Simulation): void {
+  drawOverview(
+    overview: HTMLCanvasElement,
+    simulation: Simulation,
+    size?: { readonly width: number; readonly height: number },
+  ): void {
     if (
       this.lostLayers.has(this.overviewLayer) ||
       this.lostLayers.has(this.overviewTerrain) ||
       this.lostLayers.has(this.weatherLayer)
     )
       return;
-    const bounds = overview.getBoundingClientRect();
+    const bounds = size ?? overview.getBoundingClientRect();
     const width = Math.max(1, bounds.width);
     const height = Math.max(1, bounds.height);
     const pixelWidth = Math.max(1, Math.round(width * this.ratio));

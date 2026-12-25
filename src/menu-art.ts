@@ -268,6 +268,10 @@ export class MenuArt {
     this.portraits.set(thumb, specimen);
     return thumb;
   }
+  clearPortraits() {
+    for (const thumb of this.portraits.keys()) sizeCanvas(thumb, 0, 0);
+    this.portraits.clear();
+  }
   show(mode: Mode) {
     this.mode = mode;
     cancelAnimationFrame(this.frame);

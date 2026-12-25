@@ -740,6 +740,16 @@ describe("saved worlds", () => {
     expect(loaded.paused).toBe(true);
     expect(loaded.advance(TICK_MS * 8)).toBe(0);
   });
+
+  it("drops an empty items container when damaged litter is zeroed on restore", () => {
+    const original = new Simulation(undefined, false, 55);
+    const cell = buildableCells(original, 1)[0]!;
+    cell.items = { litter: { energy: Number.NaN, water: 0 } };
+
+    const loaded = Simulation.restore(original.snapshot());
+
+    expect(loaded.cellAt(cell.key)?.items).toBeUndefined();
+  });
 });
 
 describe("world items", () => {

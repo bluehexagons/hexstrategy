@@ -562,6 +562,21 @@ function addLitter(cell: SimulationCell, energy: number, water: number): void {
   litter.water += water;
 }
 
+function pruneItems(cell: SimulationCell): void {
+  const items = cell.items;
+  if (
+    items &&
+    !items.fruit &&
+    !items.egg &&
+    !items.pod &&
+    !items.husk &&
+    !items.saltCrust &&
+    !items.litter
+  ) {
+    cell.items = undefined;
+  }
+}
+
 function returnGroundWater(cell: SimulationCell, amount: number): void {
   const soilWater = Math.min(amount, 1 - cell.hydration);
   cell.hydration += soilWater;
@@ -819,6 +834,7 @@ export class Simulation {
           litter.water = Number.isFinite(litter.water) ? Math.max(0, litter.water) : 0;
           if (!litter.energy && !litter.water) delete cell.items?.litter;
         }
+        pruneItems(cell);
       }
       cell.things.push(...saved.things);
       cell.imprints.push(...saved.imprints);
@@ -861,10 +877,11 @@ export class Simulation {
   }
 
   get growingCount(): number {
-    return [...this.cells.values()].reduce(
-      (total, cell) => total + cell.things.filter(({ phase }) => phase === "growing").length,
-      0,
-    );
+    let growing = 0;
+    for (const cell of this.cells.values()) {
+      for (const thing of cell.things) if (thing.phase === "growing") growing += 1;
+    }
+    return growing;
   }
 
   get waitingCount(): number {
@@ -1174,7 +1191,7 @@ export class Simulation {
       cell.imprints.length = 0;
       if (cell.items?.egg) {
         delete cell.items.egg;
-        if (Object.keys(cell.items).length === 0) cell.items = undefined;
+        pruneItems(cell);
       }
       this.selectedKeys.delete(key);
       cleared += 1;
@@ -1556,16 +1573,7 @@ export class Simulation {
         delete items.husk;
         this.onEvent?.("decay", cell);
       }
-      if (
-        !items.fruit &&
-        !items.egg &&
-        !items.pod &&
-        !items.husk &&
-        !items.saltCrust &&
-        !items.litter
-      ) {
-        cell.items = undefined;
-      }
+      pruneItems(cell);
     }
     this.finishPodDrifts();
     // Transport follows this tick's runoff. Incoming litter starts decaying on the next tick.
@@ -1661,7 +1669,7 @@ export class Simulation {
     for (const [target, { origin, pod }] of this.podDrifts) {
       const items = origin.items!;
       delete items.pod;
-      if (!WORLD_ITEM_KINDS.some((kind) => items[kind])) origin.items = undefined;
+      pruneItems(origin);
       pod.nextDriftTick = this.ticks + 4;
       (target.items ??= {}).pod = pod;
       this.onEvent?.("pod-drift", origin, target);
@@ -2053,6 +2061,7 @@ export class Simulation {
     }
     drawWater(cell, drinking);
     const eggCost = this.layEgg(cell, thing, eaten, fruitWater + drinking, Boolean(fruit));
+    pruneItems(cell);
     return (eaten - eggCost) * spread;
   }
 

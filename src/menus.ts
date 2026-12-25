@@ -1,4 +1,5 @@
 import { AutosaveClock } from "./autosave";
+import { sizeCanvas } from "./canvas-size";
 import type { HexCoordinate } from "./hex";
 import {
   SaveBlockedError,
@@ -204,6 +205,7 @@ export function setupMenus(actions: GameActions): void {
         return;
       }
       actions.start(saved);
+      clearSpecimens();
       autosaveClock.reset();
       autosaveSavedAt = target?.slot === AUTOSAVE_SLOT && saved ? saved.savedAt : expectedAutosave;
       autosaveConflict = false;
@@ -285,8 +287,19 @@ export function setupMenus(actions: GameActions): void {
     } else void enter(saved);
   }
 
-  function renderSlots(): void {
+  function clearSlots(): void {
+    for (const thumb of slotsElement.querySelectorAll("canvas")) sizeCanvas(thumb, 0, 0);
     slotsElement.replaceChildren();
+  }
+
+  function clearSpecimens(): void {
+    art.clearPortraits();
+    specimenList.replaceChildren();
+    comparisonSource = undefined;
+  }
+
+  function renderSlots(): void {
+    clearSlots();
     const visibleSlots: readonly Slot[] =
       slotMode === "load" ? [AUTOSAVE_SLOT, ...SAVE_SLOTS] : SAVE_SLOTS;
     for (const slot of visibleSlots) {
@@ -341,7 +354,7 @@ export function setupMenus(actions: GameActions): void {
     if (busy) return;
     busy = true;
     slotMode = mode;
-    slotsElement.replaceChildren();
+    clearSlots();
     show("slots", slotTitle(), "Reading saves…");
     try {
       await autosaveWork;
@@ -357,6 +370,8 @@ export function setupMenus(actions: GameActions): void {
 
   function resume(): void {
     art.show("off");
+    clearSlots();
+    clearSpecimens();
     dialog.close();
     actions.resume();
     autosaveClock.resume();
@@ -376,8 +391,7 @@ export function setupMenus(actions: GameActions): void {
     specimenHelp.textContent = specimens.length
       ? `Choose a specimen to plant a copy. This list shows the last ${SPECIMEN_LIMIT} collected.`
       : "Select a hex with a mature form, then choose Collect in Cell Actions.";
-    specimenList.replaceChildren();
-    art.portraits.clear();
+    clearSpecimens();
     for (const specimen of specimens) {
       const row = document.createElement("div");
       row.className = "save-slot specimen-row";
@@ -453,6 +467,8 @@ export function setupMenus(actions: GameActions): void {
   }
 
   function returnToTitle(message = ""): void {
+    clearSlots();
+    clearSpecimens();
     actions.leave();
     root = "title";
     home(message);

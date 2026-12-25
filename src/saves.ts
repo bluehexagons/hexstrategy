@@ -128,9 +128,9 @@ export async function loadSave(
   if (record.version !== 1) throw new Error("Save uses an unsupported format");
   const { camera, simulation } = record;
   if (
-    !Number.isFinite(camera.center.x) ||
-    !Number.isFinite(camera.center.y) ||
-    !Number.isFinite(camera.zoom) ||
+    !Number.isFinite(camera?.center?.x) ||
+    !Number.isFinite(camera?.center?.y) ||
+    !Number.isFinite(camera?.zoom) ||
     camera.zoom <= 0
   ) {
     throw new Error("Saved camera position is invalid");

@@ -190,6 +190,8 @@ let lastInspectorSubject: string | undefined;
 let lastSelectionProfile = "";
 let lastSelectionMarkup = "";
 let lastActivityMarkup = "";
+let lastCanvasDescription = "";
+let overviewSize = { width: 0, height: 0 };
 const cellActivity = new CellActivity();
 const renderer = new BoardRenderer(canvas, queueCameraRedraw);
 overviewCanvas.addEventListener("contextrestored", () => renderer.restoreGraphics());
@@ -316,12 +318,13 @@ function updateCanvasDescription(): void {
     keyboardMode && hoveredKey
       ? ` Cursor: ${describeCell(simulation.cellAt(hoveredKey) ?? simulation.cellAt(cursorStartingKey())!)}`
       : "";
-  canvas.setAttribute(
-    "aria-label",
-    coarsePointerQuery.matches
-      ? `Hex map. ${selection}${cursor} Tap to select, drag to pan, pinch to zoom, and use the on-screen action buttons.`
-      : `Hex map. ${selection}${cursor} Use arrow keys to move, Enter to select, A to seed, S to pulse, and D to clear.`,
-  );
+  const description = coarsePointerQuery.matches
+    ? `Hex map. ${selection}${cursor} Tap to select, drag to pan, pinch to zoom, and use the on-screen action buttons.`
+    : `Hex map. ${selection}${cursor} Use arrow keys to move, Enter to select, A to seed, S to pulse, and D to clear.`;
+  if (description !== lastCanvasDescription) {
+    canvas.setAttribute("aria-label", description);
+    lastCanvasDescription = description;
+  }
 }
 
 function secondsForTicks(ticks: number): number {
@@ -651,12 +654,21 @@ function queueCameraRedraw(): void {
   queueFrame();
 }
 
+function setText(node: HTMLElement, value: string): void {
+  if (node.textContent !== value) node.textContent = value;
+}
+
 function updateOverview(): void {
   const percent = renderer.camera.zoomPercent;
   const zoom = coarsePointerQuery.matches ? `${(percent / 100).toFixed(1)}×` : `${percent}%`;
-  if (zoomValue.textContent !== zoom) zoomValue.textContent = zoom;
-  if (!overviewPanel.hidden && showControlsButton.hidden)
-    renderer.drawOverview(overviewCanvas, simulation);
+  setText(zoomValue, zoom);
+  if (!overviewPanel.hidden && showControlsButton.hidden) {
+    renderer.drawOverview(
+      overviewCanvas,
+      simulation,
+      overviewSize.width > 0 && overviewSize.height > 0 ? overviewSize : undefined,
+    );
+  }
   overviewDirty = false;
 }
 
@@ -791,21 +803,25 @@ function syncSelection(population?: number): void {
 
 function syncInterface(): void {
   const stats = simulation.worldStats;
-  sampleCount.textContent = String(simulation.samples).padStart(3, "0");
-  worldSeed.textContent = simulation.seedLabel;
-  thingCount.textContent = String(stats.forms);
+  setText(sampleCount, String(simulation.samples).padStart(3, "0"));
+  setText(worldSeed, simulation.seedLabel);
+  setText(thingCount, String(stats.forms));
 
-  moteCount.textContent = String(simulation.motes.length);
-  sourceCount.textContent = String(stats.sources);
-  energyValue.textContent = `${Math.round(stats.averageEnergy * 100)}%`;
+  setText(moteCount, String(simulation.motes.length));
+  setText(sourceCount, String(stats.sources));
+  setText(energyValue, `${Math.round(stats.averageEnergy * 100)}%`);
   const sourcePhase = simulation.energyPhase === "surge" ? "Surge" : "Lull";
-  cycleValue.textContent = `${sourcePhase} ${Math.ceil(simulation.energyPhaseRemaining / 1000)}s`;
-  cycleValue.dataset.phase = simulation.energyPhase;
-  tickCount.textContent = String(simulation.ticks).padStart(5, "0");
+  setText(cycleValue, `${sourcePhase} ${Math.ceil(simulation.energyPhaseRemaining / 1000)}s`);
+  if (cycleValue.dataset.phase !== simulation.energyPhase)
+    cycleValue.dataset.phase = simulation.energyPhase;
+  setText(tickCount, String(simulation.ticks).padStart(5, "0"));
   clockIndicator.classList.toggle("paused", simulation.paused);
-  clockLabel.textContent = simulation.paused ? "Resume" : "Pause";
-  pauseButton.title = simulation.paused ? "Resume the world clock" : "Pause the world clock";
-  pauseButton.setAttribute("aria-pressed", String(simulation.paused));
+  setText(clockLabel, simulation.paused ? "Resume" : "Pause");
+  const pauseTitle = simulation.paused ? "Resume the world clock" : "Pause the world clock";
+  if (pauseButton.title !== pauseTitle) pauseButton.title = pauseTitle;
+  const pausedAttr = String(simulation.paused);
+  if (pauseButton.getAttribute("aria-pressed") !== pausedAttr)
+    pauseButton.setAttribute("aria-pressed", pausedAttr);
   if (armedSpecimen !== undefined) {
     const specimen = simulation.specimens.find((s) => s.number === armedSpecimen);
     if (!specimen) armSpecimen();
@@ -814,7 +830,7 @@ function syncInterface(): void {
         stats.forms < MAX_WORLD_THINGS ? simulation.plantingMatches(specimen.form) : new Map();
   }
   const count = plantingMatches?.size ?? stats.ready;
-  readyCount.textContent = String(count);
+  setText(readyCount, String(count));
   findReadyButton.disabled = count === 0;
   syncSelection(stats.forms);
   if (cellHint.classList.contains("visible")) refreshCellHint();
@@ -979,6 +995,12 @@ function startWorld(saved?: SavedGame): void {
   cellActivity.clear();
   cellActivityPanel.open = false;
   lastInspectorSubject = undefined;
+  lastSelectionProfile = "";
+  lastSelectionMarkup = "";
+  lastActivityMarkup = "";
+  listedUnits = [];
+  cellUnitList.replaceChildren();
+  cellUnits.hidden = true;
   simulation.onEvent = (kind, cell, target) => {
     cellActivity.record(kind, simulation.ticks, cell, target);
     renderer.showEvent(kind, cell, performance.now(), target);
@@ -1764,6 +1786,17 @@ const resizeObserver = new ResizeObserver(() => {
   drawWorld(performance.now());
 });
 resizeObserver.observe(canvasWrap);
+const overviewResizeObserver = new ResizeObserver(([entry]) => {
+  if (!entry) return;
+  const { width, height } = entry.contentRect;
+  if (width === overviewSize.width && height === overviewSize.height) return;
+  overviewSize = { width, height };
+  if (gameActive && !overviewPanel.hidden && width > 0 && height > 0) {
+    overviewDirty = true;
+    queueFrame();
+  }
+});
+overviewResizeObserver.observe(overviewCanvas);
 
 function drawWorld(time: number): void {
   renderer.draw(

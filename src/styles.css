@@ -1566,6 +1566,8 @@ button.primary:not(:disabled) {
   }
 
   .hud-button {
+    gap: 4px;
+    padding-inline: 5px;
     font-size: 12px;
   }
 
@@ -1592,11 +1594,6 @@ button.primary:not(:disabled) {
 
   .cycle-stat {
     min-width: 58px;
-  }
-
-  .hud-button {
-    gap: 4px;
-    padding-inline: 5px;
   }
 
   .action-toolbar .hud-button {
