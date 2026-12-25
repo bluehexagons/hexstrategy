@@ -63,6 +63,13 @@ const MAX_LAYER_SIDE = 4096;
 const MAX_TERRAIN_MARGIN = 144;
 const ZOOM_SETTLE_MS = 120;
 const MAX_CACHED_ZOOM_SCALE = 1.28;
+const ENERGIZED_BUCKETS = 24;
+const ENERGIZED_MIN_ENERGY = 0.08 + 0.004 / 0.21;
+const ENERGIZED_STYLES = Array.from({ length: ENERGIZED_BUCKETS }, (_, index) => {
+  const alpha = ((index + 0.5) / ENERGIZED_BUCKETS) * (0.92 * 0.21);
+  return `rgba(110, 198, 174, ${alpha.toFixed(4)})`;
+});
+const HEX_BATCH_SIZE = 64;
 const DETAIL_HEX_SIZE = 9;
 const SPECIMEN_LAYOUTS = [
   { scale: 1, offsets: [{ x: 0, y: 0 }] },
@@ -85,6 +92,10 @@ const SPECIMEN_LAYOUTS = [
 const HEX_CORNERS = Array.from({ length: 6 }, (_, index) => {
   const angle = (Math.PI / 180) * (60 * index - 30);
   return { x: Math.cos(angle), y: Math.sin(angle) };
+});
+const MOTE_DIRECTIONS = Array.from({ length: 6 }, (_, direction) => {
+  const angle = (direction / 6) * Math.PI * 2;
+  return { cos: Math.cos(angle), sin: Math.sin(angle) };
 });
 const TERRAIN_COLORS: Readonly<
   Record<Terrain, { readonly stroke: string; readonly overview: string }>
@@ -151,6 +162,13 @@ interface EventEffect {
 }
 
 export const HYDRATION_COLORS = ["#4a3024", "#574638", "#435963", "#386e87", "#549ab0"] as const;
+const HYDRATION_RGB: readonly (readonly [number, number, number])[] = [
+  [0x4a, 0x30, 0x24],
+  [0x57, 0x46, 0x38],
+  [0x43, 0x59, 0x63],
+  [0x38, 0x6e, 0x87],
+  [0x54, 0x9a, 0xb0],
+];
 export const WEATHER_SWATCHES = {
   "extreme-heat": { label: WEATHER_LABELS["extreme-heat"], color: "#935832" },
   "broken-cloud": { label: WEATHER_LABELS["broken-cloud"], color: "#505447" },
@@ -159,6 +177,22 @@ export const WEATHER_SWATCHES = {
   rain: { label: WEATHER_LABELS.rain, color: "#2b6587" },
   "heavy-rain": { label: WEATHER_LABELS["heavy-rain"], color: "#498fb3" },
 } as const satisfies Record<WeatherCondition, { label: string; color: string }>;
+const WEATHER_COLORS = [
+  WEATHER_SWATCHES["extreme-heat"].color,
+  WEATHER_SWATCHES["broken-cloud"].color,
+  WEATHER_SWATCHES.cloudy.color,
+  WEATHER_SWATCHES["dense-cloud"].color,
+  WEATHER_SWATCHES.rain.color,
+  WEATHER_SWATCHES["heavy-rain"].color,
+] as const;
+const WEATHER_CONDITION_INDEX: Readonly<Record<WeatherCondition, number>> = {
+  "extreme-heat": 0,
+  "broken-cloud": 1,
+  cloudy: 2,
+  "dense-cloud": 3,
+  rain: 4,
+  "heavy-rain": 5,
+};
 export type MapLayer = "terrain" | "hydration" | "weather";
 
 type ObjectMarker =
@@ -315,13 +349,6 @@ function traceObject(
   path.closePath();
 }
 
-function fillHydration(context: CanvasRenderingContext2D, bands: Path2D[]): void {
-  for (const [index, color] of HYDRATION_COLORS.entries()) {
-    context.fillStyle = color;
-    context.fill(bands[index]!);
-  }
-}
-
 interface TerrainView {
   readonly world: Simulation;
   readonly hexSize: number;
@@ -397,6 +424,10 @@ export class BoardRenderer {
   private readonly terrainLayer = document.createElement("canvas");
   private readonly groundLayer = document.createElement("canvas");
   private mapLayer: MapLayer = "terrain";
+  private overlayTerrain: TerrainView | null = null;
+  private overlayLayer: MapLayer | null = null;
+  private overlayState = new Uint8Array(0);
+  private weatherConditionBands = new Uint8Array(0);
   private readonly weatherLayer = document.createElement("canvas");
   private weatherPixels: ImageData | null = null;
   private weatherWorld: Simulation | null = null;
@@ -407,6 +438,8 @@ export class BoardRenderer {
   private readonly detailEffects = new Map<string, EventEffect>();
   private readonly primaryEffects = new Map<string, EventEffect>();
   private readonly overviewTerrain = document.createElement("canvas");
+  private readonly overviewHydration = document.createElement("canvas");
+  private overviewHydrationPixels: ImageData | null = null;
   private readonly lostLayers = new Set<HTMLCanvasElement>();
   private overviewSeed = -1;
   private readonly overviewLayer = document.createElement("canvas");
@@ -427,6 +460,7 @@ export class BoardRenderer {
       this.weatherLayer,
       this.overviewLayer,
       this.overviewTerrain,
+      this.overviewHydration,
     ]) {
       layer.addEventListener("contextlost", () => this.lostLayers.add(layer));
       layer.addEventListener("contextrestored", () => {
@@ -525,6 +559,8 @@ export class BoardRenderer {
 
   invalidateWorld(): void {
     this.scene = null;
+    this.overlayTerrain = null;
+    this.overlayLayer = null;
     this.overviewWorld = null;
   }
 
@@ -781,6 +817,7 @@ export class BoardRenderer {
     if (
       this.lostLayers.has(this.overviewLayer) ||
       this.lostLayers.has(this.overviewTerrain) ||
+      this.lostLayers.has(this.overviewHydration) ||
       this.lostLayers.has(this.weatherLayer)
     )
       return;
@@ -840,17 +877,7 @@ export class BoardRenderer {
     const cellWidth = width / simulation.columns;
     const cellHeight = height / simulation.rows;
     if (this.mapLayer === "hydration") {
-      const bands = HYDRATION_COLORS.map(() => new Path2D());
-      for (const cell of simulation.cells.values()) {
-        if (!cell.buildable) continue;
-        bands[hydrationBand(cell.hydration)]!.rect(
-          cell.column * cellWidth,
-          cell.row * cellHeight,
-          cellWidth,
-          cellHeight,
-        );
-      }
-      fillHydration(context, bands);
+      this.paintOverviewHydration(context, simulation, width, height);
     } else if (this.mapLayer === "weather") {
       const { columns, patches } = simulation.weather;
       const patchWidth = cellWidth * WEATHER_PATCH_SIZE;
@@ -889,6 +916,42 @@ export class BoardRenderer {
         );
       }
     }
+  }
+
+  private paintOverviewHydration(
+    context: CanvasRenderingContext2D,
+    simulation: Simulation,
+    width: number,
+    height: number,
+  ): void {
+    const layer = this.overviewHydration;
+    const { columns, rows } = simulation;
+    if (layer.width !== columns) layer.width = columns;
+    if (layer.height !== rows) layer.height = rows;
+    const layerContext = layer.getContext("2d");
+    if (!layerContext) return;
+    if (
+      this.overviewHydrationPixels?.width !== columns ||
+      this.overviewHydrationPixels.height !== rows
+    ) {
+      this.overviewHydrationPixels = layerContext.createImageData(columns, rows);
+    }
+    const pixels = this.overviewHydrationPixels;
+    const data = pixels.data;
+    data.fill(0);
+    for (const cell of simulation.cells.values()) {
+      if (!cell.buildable) continue;
+      const [r, g, b] = HYDRATION_RGB[hydrationBand(cell.hydration)]!;
+      const offset = (cell.row * columns + cell.column) * 4;
+      data[offset] = r;
+      data[offset + 1] = g;
+      data[offset + 2] = b;
+      data[offset + 3] = 255;
+    }
+    layerContext.putImageData(pixels, 0, 0);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(layer, 0, 0, width, height);
+    context.imageSmoothingEnabled = true;
   }
 
   private paintOverviewTerrain(
@@ -1014,7 +1077,7 @@ export class BoardRenderer {
     const view = this.viewBounds(world, margin + this.hexSize);
     for (let row = view.minimumRow; row <= view.maximumRow; row += 1) {
       for (let column = view.minimumColumn; column <= view.maximumColumn; column += 1) {
-        const cell = world.cellAt(hexKey({ column, row }));
+        const cell = world.cellAtCoords(column, row);
         if (!cell) continue;
         const center = this.center(cell);
         this.drawTerrain(context, cell, center, world);
@@ -1076,7 +1139,8 @@ export class BoardRenderer {
     const links: RenderScene["links"][number][] = [];
     for (const tile of terrain.tiles) {
       const { cell, center } = tile;
-      if (this.mapLayer === "terrain" && cell.buildable && cell.energy > 0.08) energized.push(tile);
+      if (this.mapLayer === "terrain" && cell.buildable && cell.energy >= ENERGIZED_MIN_ENERGY)
+        energized.push(tile);
       if (cell.surfaceWater >= VISIBLE_SURFACE_WATER) {
         const radius = terrain.hexSize * 0.58;
         pools ??= new Path2D();
@@ -1089,9 +1153,10 @@ export class BoardRenderer {
         cell.buildable &&
         (cell.surfaceWater >= VISIBLE_SURFACE_WATER ||
           cell.items?.saltCrust ||
-          cell.things.length ||
+          cell.things[0]?.phase === "ready" ||
           (hashNoise(cell.index, 42, world.seed) < 0.3 &&
-            (cell.terrain === "basin" || terrain.hexSize >= 28)))
+            (cell.terrain === "basin" ||
+              (terrain.hexSize >= 28 && cell.terrain === "field" && cell.hydration > 0.26))))
       )
         habitats.push(cell);
       if (cell.landmark) traceObject(objectPaths, cell.landmark, center, terrain.hexSize);
@@ -1115,7 +1180,7 @@ export class BoardRenderer {
         if (terrain.hexSize >= 24) {
           let pull = 0;
           for (const point of neighbors(cell)) {
-            const adjacent = world.cellAt(hexKey(point));
+            const adjacent = world.cellAtCoords(point.column, point.row);
             if (!adjacent?.buildable) continue;
             const difference = adjacent.energy - cell.energy;
             const side = point.column - cell.column + ((point.row & 1) - (cell.row & 1)) * 0.5;
@@ -1160,91 +1225,204 @@ export class BoardRenderer {
     energized: TerrainView["tiles"],
     pools: Path2D | undefined,
   ): HTMLCanvasElement {
+    // Inset the tint by half a stroke at the hex edge to leave the grid lines clear.
+    const radius = terrain.hexSize * 0.98 - terrainLineWidth(terrain.hexSize) / SQRT_THREE;
+    if (this.mapLayer === "hydration" || this.mapLayer === "weather") {
+      return this.paintOverlayGround(terrain, radius, pools);
+    }
+    this.overlayTerrain = null;
+    this.overlayLayer = null;
     const context = this.prepareGround(this.groundLayer, terrain.surface);
     context.save();
     context.resetTransform();
     context.drawImage(this.terrainLayer, 0, 0);
     context.restore();
 
-    // Inset the tint by half a stroke at the hex edge to leave the grid lines clear.
-    const radius = terrain.hexSize * 0.98 - terrainLineWidth(terrain.hexSize) / SQRT_THREE;
-    if (this.mapLayer === "hydration" || this.mapLayer === "weather") {
-      // A single hex is cheap to fill. Large compound paths stall canvas rasterization.
-      const hydration = this.mapLayer === "hydration";
-      for (const { cell, center } of terrain.tiles) {
-        if (!cell.buildable) continue;
-        this.hexPath(context, center, radius);
-        context.fillStyle = hydration
-          ? HYDRATION_COLORS[hydrationBand(cell.hydration)]!
-          : WEATHER_SWATCHES[weatherCondition(terrain.world.weather.at(cell))].color;
-        context.fill();
+    if (energized.length > 0) {
+      const buckets: TerrainView["tiles"][number][][] = Array.from(
+        { length: ENERGIZED_BUCKETS },
+        () => [],
+      );
+      const scale = ENERGIZED_BUCKETS / 0.92;
+      for (let i = 0; i < energized.length; i += 1) {
+        const tile = energized[i]!;
+        const bucket = Math.min(
+          ENERGIZED_BUCKETS - 1,
+          Math.floor((tile.cell.energy - 0.08) * scale),
+        );
+        buckets[bucket]!.push(tile);
       }
-    } else {
-      for (const { cell, center } of energized) {
-        this.hexPath(context, center, radius);
-        context.fillStyle = `rgba(110, 198, 174, ${(cell.energy - 0.08) * 0.21})`;
-        context.fill();
+      for (let bucket = 0; bucket < ENERGIZED_BUCKETS; bucket += 1) {
+        const group = buckets[bucket]!;
+        if (group.length === 0) continue;
+        context.fillStyle = ENERGIZED_STYLES[bucket]!;
+        this.fillHexTiles(context, group, radius);
       }
-      this.paintWeather(context, terrain);
-      context.save();
-      context.globalCompositeOperation = "source-atop";
-      for (const { cell, center } of terrain.tiles) {
-        if (cell.buildable && cell.energy < 0.04 && terrain.hexSize >= 13) {
-          this.hexPath(context, center, radius);
-          context.fillStyle = "rgba(26,30,34,0.38)";
-          context.fill();
-        }
-        if (cell.surfaceWater >= VISIBLE_SURFACE_WATER && terrain.hexSize >= 20) {
-          context.beginPath();
-          for (const point of neighbors(cell)) {
-            const adjacent = terrain.world.cellAt(hexKey(point));
-            if (
-              !adjacent ||
-              adjacent.index <= cell.index ||
-              adjacent.surfaceWater < VISIBLE_SURFACE_WATER
-            )
-              continue;
-            const dx =
-              (point.column - cell.column + ((point.row & 1) - (cell.row & 1)) * 0.5) *
-              SQRT_THREE *
-              terrain.hexSize;
-            const dy = (point.row - cell.row) * 1.5 * terrain.hexSize;
-            context.moveTo(center.x, center.y);
-            context.quadraticCurveTo(
-              center.x + dx * 0.5 - dy * 0.13,
-              center.y + dy * 0.5 + dx * 0.13,
-              center.x + dx,
-              center.y + dy,
-            );
-          }
-          context.strokeStyle = "#76c7ed4d";
-          context.lineWidth = terrain.hexSize * 0.09;
-          context.stroke();
-        }
-        if (cell.things.length) paintColony(context, terrain.world, cell, center, terrain.hexSize);
-        if (terrain.hexSize >= 24 && cell.items?.litter) {
-          context.beginPath();
-          for (let i = 0; i < 5; i++) {
-            const a = i * 1.257 + cell.index;
-            context.moveTo(center.x, center.y);
-            context.lineTo(
-              center.x + Math.cos(a) * radius * 0.62,
-              center.y + Math.sin(a) * radius * 0.62,
-            );
-          }
-          context.lineWidth = 1;
-          context.strokeStyle = `rgba(233,185,117,${Math.min(0.45, cell.items.litter.energy * 2)})`;
-          context.stroke();
-        }
-      }
-      context.restore();
     }
+    this.paintWeather(context, terrain);
+    context.save();
+    context.globalCompositeOperation = "source-atop";
+    const lowEnergy: TerrainView["tiles"][number][] = [];
+    for (const tile of terrain.tiles) {
+      const { cell, center } = tile;
+      if (cell.buildable && cell.energy < 0.04 && terrain.hexSize >= 13) {
+        lowEnergy.push(tile);
+      }
+      if (cell.surfaceWater >= VISIBLE_SURFACE_WATER && terrain.hexSize >= 20) {
+        context.beginPath();
+        for (const point of neighbors(cell)) {
+          const adjacent = terrain.world.cellAtCoords(point.column, point.row);
+          if (
+            !adjacent ||
+            adjacent.index <= cell.index ||
+            adjacent.surfaceWater < VISIBLE_SURFACE_WATER
+          )
+            continue;
+          const dx =
+            (point.column - cell.column + ((point.row & 1) - (cell.row & 1)) * 0.5) *
+            SQRT_THREE *
+            terrain.hexSize;
+          const dy = (point.row - cell.row) * 1.5 * terrain.hexSize;
+          context.moveTo(center.x, center.y);
+          context.quadraticCurveTo(
+            center.x + dx * 0.5 - dy * 0.13,
+            center.y + dy * 0.5 + dx * 0.13,
+            center.x + dx,
+            center.y + dy,
+          );
+        }
+        context.strokeStyle = "#76c7ed4d";
+        context.lineWidth = terrain.hexSize * 0.09;
+        context.stroke();
+      }
+      if (cell.things.length) paintColony(context, terrain.world, cell, center, terrain.hexSize);
+      if (terrain.hexSize >= 24 && cell.items?.litter) {
+        context.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a = i * 1.257 + cell.index;
+          context.moveTo(center.x, center.y);
+          context.lineTo(
+            center.x + Math.cos(a) * radius * 0.62,
+            center.y + Math.sin(a) * radius * 0.62,
+          );
+        }
+        context.lineWidth = 1;
+        context.strokeStyle = `rgba(233,185,117,${Math.min(0.45, cell.items.litter.energy * 2)})`;
+        context.stroke();
+      }
+    }
+    if (lowEnergy.length > 0) {
+      context.fillStyle = "rgba(26,30,34,0.38)";
+      this.fillHexTiles(context, lowEnergy, radius);
+    }
+    context.restore();
     if (pools) {
       context.fillStyle = "rgba(74, 163, 213, 0.19)";
       context.strokeStyle = "rgba(145, 216, 245, 0.66)";
       context.lineWidth = 1;
       context.fill(pools);
       context.stroke(pools);
+    }
+    return this.groundLayer;
+  }
+
+  private paintOverlayGround(
+    terrain: TerrainView,
+    radius: number,
+    pools: Path2D | undefined,
+  ): HTMLCanvasElement {
+    const world = terrain.world;
+    const totalCells = world.columns * world.rows;
+    if (this.overlayState.length !== totalCells) this.overlayState = new Uint8Array(totalCells);
+    const state = this.overlayState;
+    const hydration = this.mapLayer === "hydration";
+    const colors = hydration ? HYDRATION_COLORS : WEATHER_COLORS;
+    let patchBands: Uint8Array | undefined;
+    if (!hydration) {
+      const patches = world.weather.patches;
+      if (this.weatherConditionBands.length !== patches.length) {
+        this.weatherConditionBands = new Uint8Array(patches.length);
+      }
+      patchBands = this.weatherConditionBands;
+      for (let i = 0; i < patches.length; i += 1) {
+        patchBands[i] = WEATHER_CONDITION_INDEX[weatherCondition(patches[i]!)];
+      }
+    }
+    const incremental =
+      this.overlayTerrain === terrain &&
+      this.overlayLayer === this.mapLayer &&
+      this.groundLayer.width === terrain.surface.width &&
+      this.groundLayer.height === terrain.surface.height;
+
+    if (!incremental) {
+      const context = this.prepareGround(this.groundLayer, terrain.surface);
+      context.save();
+      context.resetTransform();
+      context.drawImage(this.terrainLayer, 0, 0);
+      context.restore();
+      // A single hex is cheap to fill. Large compound paths stall canvas rasterization.
+      for (const { cell, center } of terrain.tiles) {
+        if (!cell.buildable) continue;
+        const band = hydration
+          ? hydrationBand(cell.hydration)
+          : patchBands![world.weather.patchIndex(cell)]!;
+        const hasPool = cell.surfaceWater >= VISIBLE_SURFACE_WATER ? 8 : 0;
+        state[cell.index] = band | hasPool;
+        this.hexPath(context, center, radius);
+        context.fillStyle = colors[band]!;
+        context.fill();
+      }
+      if (pools) {
+        context.fillStyle = "rgba(74, 163, 213, 0.19)";
+        context.strokeStyle = "rgba(145, 216, 245, 0.66)";
+        context.lineWidth = 1;
+        context.fill(pools);
+        context.stroke(pools);
+      }
+      this.overlayTerrain = terrain;
+      this.overlayLayer = this.mapLayer;
+      return this.groundLayer;
+    }
+
+    // Update only the hexes whose overlay band or pool state changed since the last tick.
+    let context: CanvasRenderingContext2D | null = null;
+    let updatedPools: Path2D | undefined;
+    const poolRadius = terrain.hexSize * 0.58;
+    for (const { cell, center } of terrain.tiles) {
+      if (!cell.buildable) continue;
+      const band = hydration
+        ? hydrationBand(cell.hydration)
+        : patchBands![world.weather.patchIndex(cell)]!;
+      const hasPool = cell.surfaceWater >= VISIBLE_SURFACE_WATER ? 8 : 0;
+      const next = band | hasPool;
+      if (state[cell.index] === next) continue;
+      state[cell.index] = next;
+      if (!context) {
+        context = this.groundLayer.getContext("2d")!;
+        context.setTransform(
+          this.ratio,
+          0,
+          0,
+          this.ratio,
+          -terrain.surface.left,
+          -terrain.surface.top,
+        );
+      }
+      this.hexPath(context, center, radius);
+      context.fillStyle = colors[band]!;
+      context.fill();
+      if (hasPool) {
+        updatedPools ??= new Path2D();
+        updatedPools.moveTo(center.x + poolRadius, center.y);
+        updatedPools.ellipse(center.x, center.y, poolRadius, poolRadius * 0.61, 0, 0, Math.PI * 2);
+      }
+    }
+    if (context && updatedPools) {
+      context.fillStyle = "rgba(74, 163, 213, 0.19)";
+      context.strokeStyle = "rgba(145, 216, 245, 0.66)";
+      context.lineWidth = 1;
+      context.fill(updatedPools);
+      context.stroke(updatedPools);
     }
     return this.groundLayer;
   }
@@ -1358,9 +1536,7 @@ export class BoardRenderer {
   ): void {
     const palette = TERRAIN_COLORS[cell.terrain];
     this.hexPath(context, center, this.hexSize * 0.98);
-    const northwest = world.cellAt(
-      hexKey({ column: cell.column - 1 + (cell.row & 1), row: cell.row - 1 }),
-    );
+    const northwest = world.cellAtCoords(cell.column - 1 + (cell.row & 1), cell.row - 1);
     context.fillStyle = terrainInk(cell, northwest);
     context.fill();
 
@@ -1844,30 +2020,38 @@ export class BoardRenderer {
 
   private drawMotes(simulation: Simulation, fraction: number, inspectedUnit?: Thing | Mote): void {
     const eased = 1 - (1 - fraction) ** 3;
-    for (const mote of simulation.motes) {
+    const context = this.context;
+    const showTrails = fraction < 1 && this.hexSize >= 12;
+    for (let i = 0; i < simulation.motes.length; i += 1) {
+      const mote = simulation.motes[i]!;
       const current = simulation.cellAt(mote.key);
-      const previous = simulation.cellAt(mote.previousKey) ?? current;
-      if (!current || !previous) continue;
-      const from = this.center(previous);
-      const to = this.center(current);
-      const point = {
-        x: from.x + (to.x - from.x) * eased,
-        y: from.y + (to.y - from.y) * eased,
-      };
-      if (!this.isVisible(point)) continue;
-      if (fraction < 1 && this.hexSize >= 12 && previous !== current) {
-        const context = this.context;
-        const tail = Math.max(0, fraction - 0.32);
-        const start = 1 - (1 - tail) ** 3;
-        context.save();
-        context.strokeStyle = `hsla(${mote.hue} 92% 73% / 0.54)`;
-        context.lineWidth = Math.min(3, this.hexSize * 0.075);
-        context.lineCap = "round";
-        context.beginPath();
-        context.moveTo(from.x + (to.x - from.x) * start, from.y + (to.y - from.y) * start);
-        context.lineTo(point.x, point.y);
-        context.stroke();
-        context.restore();
+      if (!current) continue;
+      let point: Point;
+      if (mote.previousKey === mote.key) {
+        point = this.center(current);
+        if (!this.isVisible(point)) continue;
+      } else {
+        const previous = simulation.cellAt(mote.previousKey) ?? current;
+        const from = this.center(previous);
+        const to = this.center(current);
+        point = {
+          x: from.x + (to.x - from.x) * eased,
+          y: from.y + (to.y - from.y) * eased,
+        };
+        if (!this.isVisible(point)) continue;
+        if (showTrails && previous !== current) {
+          const tail = Math.max(0, fraction - 0.32);
+          const start = 1 - (1 - tail) ** 3;
+          context.save();
+          context.strokeStyle = `hsla(${mote.hue} 92% 73% / 0.54)`;
+          context.lineWidth = Math.min(3, this.hexSize * 0.075);
+          context.lineCap = "round";
+          context.beginPath();
+          context.moveTo(from.x + (to.x - from.x) * start, from.y + (to.y - from.y) * start);
+          context.lineTo(point.x, point.y);
+          context.stroke();
+          context.restore();
+        }
       }
       if (mote === inspectedUnit) this.drawUnitFocus(point, Math.max(5, this.hexSize * 0.25));
       this.drawMote(mote, point);
@@ -1877,34 +2061,38 @@ export class BoardRenderer {
   private drawMote(mote: Mote, point: Point): void {
     const context = this.context;
     const radius = Math.max(1.3, Math.min(3.8, this.hexSize * 0.13));
-    context.save();
-    context.translate(point.x, point.y);
-    context.rotate((mote.direction / 6) * Math.PI * 2);
+    const { cos, sin } = MOTE_DIRECTIONS[mote.direction % 6]!;
+    const { x, y } = point;
     context.beginPath();
-    context.moveTo(radius * 1.8, 0);
-    context.lineTo(-radius, radius * 0.8);
-    context.lineTo(-radius * 0.55, 0);
-    context.lineTo(-radius, -radius * 0.8);
+    context.arc(x, y, radius * 2.1, 0, Math.PI * 2);
+    context.fillStyle = `hsla(${mote.hue} 90% 68% / 0.24)`;
+    context.fill();
+    context.beginPath();
+    context.moveTo(x + cos * radius * 1.8, y + sin * radius * 1.8);
+    context.lineTo(x - cos * radius - sin * radius * 0.8, y - sin * radius + cos * radius * 0.8);
+    context.lineTo(x - cos * radius * 0.55, y - sin * radius * 0.55);
+    context.lineTo(x - cos * radius + sin * radius * 0.8, y - sin * radius - cos * radius * 0.8);
     context.closePath();
     context.fillStyle = `hsl(${mote.hue} 90% 68%)`;
-    context.shadowColor = context.fillStyle;
-    context.shadowBlur = radius * 2.4;
     context.fill();
     if (mote.carriedDormancy !== undefined) {
+      const tailX = x - cos * radius * 1.59;
+      const tailY = y - sin * radius * 1.59;
+      const half = radius * 0.26;
       context.fillStyle = "#eafdb2";
-      context.shadowBlur = 0;
-      context.fillRect(-radius * 1.85, -radius * 0.26, radius * 0.52, radius * 0.52);
+      context.fillRect(tailX - half, tailY - half, half * 2, half * 2);
     }
-    context.restore();
   }
 
   private rawCenter({ column, row }: HexCoordinate): Point {
     return { x: SQRT_THREE * (column + 0.5 * (row & 1)), y: 1.5 * row };
   }
 
-  private center(coordinate: HexCoordinate): Point {
-    const raw = this.rawCenter(coordinate);
-    return { x: this.origin.x + raw.x * this.hexSize, y: this.origin.y + raw.y * this.hexSize };
+  private center({ column, row }: HexCoordinate): Point {
+    return {
+      x: this.origin.x + SQRT_THREE * (column + 0.5 * (row & 1)) * this.hexSize,
+      y: this.origin.y + 1.5 * row * this.hexSize,
+    };
   }
 
   private boardBounds(simulation: Simulation): {
@@ -1951,6 +2139,29 @@ export class BoardRenderer {
 
   private clampHexSize(size: number): number {
     return Math.max(MINIMUM_HEX_SIZE, Math.min(MAXIMUM_HEX_SIZE, size));
+  }
+
+  private fillHexTiles(
+    context: CanvasRenderingContext2D,
+    tiles: readonly { readonly center: Point }[],
+    radius: number,
+  ): void {
+    for (let start = 0; start < tiles.length; start += HEX_BATCH_SIZE) {
+      const end = Math.min(tiles.length, start + HEX_BATCH_SIZE);
+      context.beginPath();
+      for (let i = start; i < end; i += 1) {
+        const { x: cx, y: cy } = tiles[i]!.center;
+        for (let corner = 0; corner < 6; corner += 1) {
+          const offset = HEX_CORNERS[corner]!;
+          const x = cx + radius * offset.x;
+          const y = cy + radius * offset.y;
+          if (corner === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        }
+        context.closePath();
+      }
+      context.fill();
+    }
   }
 
   private hexPath(context: CanvasRenderingContext2D, center: Point, radius: number): void {

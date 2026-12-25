@@ -10,6 +10,8 @@ const shades = {
   void: [7, 10, 18],
 } as const;
 
+const contourTiles: (Tile | undefined)[] = [];
+
 // A triangular mesh connects neighboring hex centers. Each shared edge is
 // sampled in increasing height order, including exact contour crossings.
 export function traceContours(
@@ -18,7 +20,10 @@ export function traceContours(
   columns: number,
   size: number,
 ): void {
-  const byIndex = new Map(tiles.map((tile) => [tile.cell.index, tile]));
+  for (let i = 0; i < tiles.length; i += 1) {
+    const tile = tiles[i]!;
+    contourTiles[tile.cell.index] = tile;
+  }
   const interval = size >= 36 ? 0.035 : 0.06;
   function triangle(a: Tile, b: Tile, c: Tile | undefined) {
     if (!c || !a.cell.buildable || !b.cell.buildable || !c.cell.buildable) return;
@@ -42,17 +47,22 @@ export function traceContours(
     }
   }
   ctx.beginPath();
-  for (const a of tiles) {
+  for (let i = 0; i < tiles.length; i += 1) {
+    const a = tiles[i]!;
     const { index, column, row } = a.cell;
-    const b = byIndex.get(index + 1);
-    if (!b || column === columns - 1) continue;
+    if (column === columns - 1) continue;
+    const b = contourTiles[index + 1];
+    if (!b) continue;
     const middle = index + (row & 1);
-    triangle(a, b, byIndex.get(middle - columns));
-    triangle(a, b, byIndex.get(middle + columns));
+    triangle(a, b, contourTiles[middle - columns]);
+    triangle(a, b, contourTiles[middle + columns]);
   }
   ctx.strokeStyle = "#adddce20";
   ctx.lineWidth = Math.max(0.65, size * 0.012);
   ctx.stroke();
+  for (let i = 0; i < tiles.length; i += 1) {
+    contourTiles[tiles[i]!.cell.index] = undefined;
+  }
 }
 
 export function terrainInk(cell: SimulationCell, northwest: SimulationCell | undefined): string {
@@ -94,20 +104,24 @@ export function engrave(
     ctx.save();
     ctx.rotate(noise(21) * Math.PI);
     ctx.lineWidth = 0.85 / size;
-    for (let i = 0; i < depth * 5; i++) {
-      const y = (noise(200 + i) - 0.5) * 1.27;
-      const x = (noise(250 + i) - 0.5) * 0.66;
-      const span = 0.08 + noise(300 + i) * 0.19;
-      ctx.strokeStyle = i % 3 === 0 ? "#01040942" : "#c3f7df1c";
+    const total = depth * 5;
+    for (let pass = 0; pass < 2; pass += 1) {
+      ctx.strokeStyle = pass === 0 ? "#01040942" : "#c3f7df1c";
       ctx.beginPath();
-      ctx.moveTo(x - span, y);
-      ctx.quadraticCurveTo(x, y + noise(350 + i) * 0.16, x + span, y - 0.05);
-      ctx.stroke();
-      if (depth === 3) {
-        ctx.beginPath();
-        ctx.ellipse(x - span, y, 0.012 + noise(390 + i) * 0.024, 0.012, 0, 0, Math.PI * 2);
-        ctx.stroke();
+      for (let i = 0; i < total; i += 1) {
+        if ((i % 3 === 0 ? 0 : 1) !== pass) continue;
+        const y = (noise(200 + i) - 0.5) * 1.27;
+        const x = (noise(250 + i) - 0.5) * 0.66;
+        const span = 0.08 + noise(300 + i) * 0.19;
+        ctx.moveTo(x - span, y);
+        ctx.quadraticCurveTo(x, y + noise(350 + i) * 0.16, x + span, y - 0.05);
+        if (depth === 3) {
+          const rx = 0.012 + noise(390 + i) * 0.024;
+          ctx.moveTo(x - span + rx, y);
+          ctx.ellipse(x - span, y, rx, 0.012, 0, 0, Math.PI * 2);
+        }
       }
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -160,14 +174,14 @@ export function engrave(
       }
     } else if (!dry) {
       ctx.fillStyle = "#b5e78a38";
+      ctx.beginPath();
       for (let i = -1; i <= 1; i++) {
         const lean = i * 0.13 + noise(6) * 0.09;
-        ctx.beginPath();
         ctx.moveTo(0, 0.12);
         ctx.quadraticCurveTo(lean * 0.35, -0.01, lean, -0.16 + Math.abs(i) * 0.08);
         ctx.quadraticCurveTo(lean * 0.6 + 0.04, 0.01, 0, 0.12);
-        ctx.fill();
       }
+      ctx.fill();
     }
   }
   ctx.restore();

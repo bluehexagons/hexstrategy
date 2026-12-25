@@ -21,10 +21,42 @@ interface SpecimenArt {
   readonly height: number;
   readonly fill: string;
   readonly stroke: string;
+  readonly glow?: { readonly base: string; readonly mature: string; readonly edge: string };
   readonly mature?: { readonly fill: string; readonly stroke: string; readonly detail: string };
 }
 
 const artCache = new WeakMap<SpecimenSource, SpecimenArt>();
+const gradientCache = new WeakMap<
+  CanvasRenderingContext2D,
+  WeakMap<SpecimenArt, { base?: CanvasGradient; mature?: CanvasGradient }>
+>();
+
+function specimenGradient(
+  context: CanvasRenderingContext2D,
+  art: SpecimenArt,
+  mature: boolean,
+): CanvasGradient {
+  let byArt = gradientCache.get(context);
+  if (!byArt) {
+    byArt = new WeakMap();
+    gradientCache.set(context, byArt);
+  }
+  let entry = byArt.get(art);
+  if (!entry) {
+    entry = {};
+    byArt.set(art, entry);
+  }
+  const cached = mature ? entry.mature : entry.base;
+  if (cached) return cached;
+  const glow = art.glow!;
+  const gradient = context.createRadialGradient(-0.065, -0.12, 0.025, 0, 0, 0.51);
+  gradient.addColorStop(0, mature ? glow.mature : glow.base);
+  gradient.addColorStop(0.53, mature ? art.mature!.fill : art.fill);
+  gradient.addColorStop(1, glow.edge);
+  if (mature) entry.mature = gradient;
+  else entry.base = gradient;
+  return gradient;
+}
 
 type Traits = ReturnType<typeof anatomyTraits>;
 type Vertex = [number, number];
@@ -294,14 +326,20 @@ function createArt({ genome, shape, fill, stroke }: SpecimenSource): SpecimenArt
   traceOutline(outline, points, traits.roundness);
   const hue = Math.round(genome.hue);
   const accentHue = hue + Math.round(24 + genome.spread * 70);
+  const parts = anatomy(genome, traits, points, detail);
   return {
     outline,
     detail,
-    anatomy: anatomy(genome, traits, points, detail),
+    anatomy: parts,
     width: traits.width,
     height: traits.height,
     fill: `hsl(${hue} 46% 29%)`,
     stroke: `hsl(${hue} 73% 75%)`,
+    glow: {
+      base: `hsl(${parts.accent} 82% 64%)`,
+      mature: `hsl(${parts.accent} 82% 79%)`,
+      edge: `hsl(${genome.hue} 68% 15%)`,
+    },
     mature: {
       fill: `hsl(${hue} 76% 49%)`,
       stroke: `hsl(${accentHue} 88% 84%)`,
@@ -353,11 +391,7 @@ export function paintSpecimen(
   context.strokeStyle = mature?.stroke ?? art.stroke;
   context.lineWidth = Math.max(mature ? 1.15 : 0.85, size * (mature ? 0.072 : 0.052)) / size;
   if (close) {
-    const gradient = context.createRadialGradient(-0.065, -0.12, 0.025, 0, 0, 0.51);
-    gradient.addColorStop(0, `hsl(${parts.accent} 82% ${mature ? 79 : 64}%)`);
-    gradient.addColorStop(0.53, mature?.fill ?? art.fill);
-    gradient.addColorStop(1, `hsl(${source.genome!.hue} 68% 15%)`);
-    context.fillStyle = gradient;
+    context.fillStyle = specimenGradient(context, art, Boolean(mature));
     context.lineWidth = Math.max(0.018, 1.35 / size);
   }
   context.fill(art.outline);

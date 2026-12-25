@@ -232,3 +232,100 @@ describe("drag selection", () => {
     expect([...new Set(reverse.map((cell) => cell.key))]).toEqual(keys.toReversed());
   });
 });
+
+describe("overlay ground cache", () => {
+  it("repaints only changed hydration hexes across ticks and rebuilds after context recovery", () => {
+    const bounds = { width: 220, height: 180 };
+    const fillCounts = new Map<EventTarget, number>();
+    const drawImageCounts = new Map<EventTarget, number>();
+    const layers: EventTarget[] = [];
+    const makeContext = (owner: EventTarget) => ({
+      setTransform: vi.fn(),
+      resetTransform: vi.fn(),
+      clearRect: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      rotate: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      bezierCurveTo: vi.fn(),
+      closePath: vi.fn(),
+      ellipse: vi.fn(),
+      arc: vi.fn(),
+      stroke: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      setLineDash: vi.fn(),
+      createRadialGradient: () => ({ addColorStop: vi.fn() }),
+      fill: vi.fn(() => {
+        fillCounts.set(owner, (fillCounts.get(owner) ?? 0) + 1);
+      }),
+      drawImage: vi.fn(() => {
+        drawImageCounts.set(owner, (drawImageCounts.get(owner) ?? 0) + 1);
+      }),
+    });
+    vi.stubGlobal(
+      "Path2D",
+      class {
+        moveTo() {}
+        lineTo() {}
+        closePath() {}
+        ellipse() {}
+      },
+    );
+    vi.stubGlobal("document", {
+      createElement: () => {
+        const layer = Object.assign(new EventTarget(), {
+          width: 0,
+          height: 0,
+          getBoundingClientRect: () => bounds,
+          getContext: () => ctx,
+        });
+        const ctx = makeContext(layer);
+        layers.push(layer);
+        return layer;
+      },
+    });
+    vi.stubGlobal("window", { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
+
+    const world = new Simulation(undefined, false, 118);
+    const board = document.createElement("canvas");
+    const renderer = new BoardRenderer(board, vi.fn());
+    renderer.resize(world);
+    renderer.setMapLayer("hydration");
+    renderer.draw(world, null, 0);
+
+    // layers[0] = board, layers[1] = terrainLayer, layers[2] = groundLayer
+    const groundLayer = layers[2]!;
+    const initialFills = fillCounts.get(groundLayer) ?? 0;
+    const initialBlits = drawImageCounts.get(groundLayer) ?? 0;
+    expect(initialFills).toBeGreaterThan(20);
+    expect(initialBlits).toBe(1);
+
+    // Same overlay bands on the next tick require no groundLayer writes.
+    world.ticks += 1;
+    renderer.draw(world, null, 250);
+    expect(fillCounts.get(groundLayer)).toBe(initialFills);
+    expect(drawImageCounts.get(groundLayer)).toBe(initialBlits);
+
+    // Changing one visible buildable hex's hydration band repaints only that hex.
+    const centerCell = renderer.cellAtCenter(world);
+    expect(centerCell.buildable).toBe(true);
+    centerCell.hydration = centerCell.hydration > 0.5 ? 0.05 : 0.95;
+    world.ticks += 1;
+    renderer.draw(world, null, 500);
+    expect(fillCounts.get(groundLayer)).toBe(initialFills + 1);
+    expect(drawImageCounts.get(groundLayer)).toBe(initialBlits);
+
+    // Context recovery forces a full overlay rebuild on the next draw.
+    groundLayer.dispatchEvent(new Event("contextlost"));
+    groundLayer.dispatchEvent(new Event("contextrestored"));
+    renderer.draw(world, null, 500);
+    expect(drawImageCounts.get(groundLayer)).toBe(initialBlits + 1);
+    expect(fillCounts.get(groundLayer)).toBe(initialFills * 2 + 1);
+  });
+});

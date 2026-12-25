@@ -1,4 +1,4 @@
-import { neighbors, hexKey } from "./hex";
+import { neighbors } from "./hex";
 import { hashNoise, clamp } from "./noise";
 import {
   formBehavior,
@@ -41,7 +41,7 @@ export function paintColony(
     ctx.strokeStyle = `hsla(${hue} 80% 72% / .38)`;
     ctx.beginPath();
     for (const point of neighbors(cell)) {
-      const adjacent = world.cellAt(hexKey(point));
+      const adjacent = world.cellAtCoords(point.column, point.row);
       if (!adjacent || adjacent.index <= cell.index || !adjacent.things.length) continue;
       const x =
         Math.sqrt(3) * (point.column - cell.column + ((point.row & 1) - (cell.row & 1)) * 0.5);
@@ -90,10 +90,10 @@ export function paintHabitat(
   world: Simulation,
 ): void {
   const { x, y } = center;
-  const phase = cell.index * 2.4 + time * 0.0016;
   const pool = cell.surfaceWater >= VISIBLE_SURFACE_WATER;
   const wet = pool || cell.terrain === "basin";
-  const wind = Math.sin(time * 0.0017 - cell.column * 0.76 + cell.row * 0.21);
+  const grass = size >= 30 && (pool || cell.terrain === "field") && cell.hydration > 0.26;
+  const wind = pool || grass ? Math.sin(time * 0.0017 - cell.column * 0.76 + cell.row * 0.21) : 0;
   if (wet) {
     const patch = world.weather.at(cell);
     ctx.beginPath();
@@ -109,7 +109,7 @@ export function paintHabitat(
       ctx.fillRect(x + size * 0.12, y + size * 0.09, size * 0.13, 1);
     }
   }
-  if (size >= 30 && (pool || cell.terrain === "field") && cell.hydration > 0.26) {
+  if (grass) {
     ctx.strokeStyle = pool ? "#acce8880" : "#aad58847";
     ctx.lineWidth = Math.max(0.85, size * 0.014);
     ctx.beginPath();
@@ -143,6 +143,7 @@ export function paintHabitat(
   }
   const form = cell.things[0];
   if (form?.phase === "ready") {
+    const phase = cell.index * 2.4 + time * 0.0016;
     const age = (time / 2300 + hashNoise(cell.index, 10, world.seed)) % 1;
     ctx.fillStyle = `hsla(${form.genome.hue} 96% 79% / ${Math.sin(age * Math.PI) * 0.84})`;
     ctx.beginPath();

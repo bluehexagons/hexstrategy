@@ -55,20 +55,47 @@ function emblem(ctx: Context, seed: number) {
   ctx.restore();
 }
 
+const THUMBNAIL_COLORS = {
+  ridge: [0x99, 0x7d, 0xa0],
+  field: [0x47, 0x7d, 0x6a],
+  basin: [0x31, 0x7b, 0xa3],
+  void: [0x08, 0x12, 0x1b],
+} as const;
+
 // Use only the summary key. Never open a save to paint the slot browser.
 export function saveThumbnail(seed: number) {
-  const thumb = makeCanvas(MAP_COLUMNS * 2, MAP_ROWS * 2);
+  const width = MAP_COLUMNS * 2;
+  const height = MAP_ROWS * 2;
+  const thumb = makeCanvas(width, height);
   const ctx = thumb.getContext("2d")!;
-  const colors = { ridge: "#997da0", field: "#477d6a", basin: "#317ba3", void: "#08121b" };
+  const image = ctx.createImageData(width, height);
+  const data = image.data;
+  const stride = width * 4;
   for (let row = 0; row < MAP_ROWS; row++) {
+    const rowOffset = row * 2 * stride;
     for (let column = 0; column < MAP_COLUMNS; column++) {
       const { terrain, elevation } = terrainAt(column, row, seed);
-      ctx.fillStyle = colors[terrain];
-      ctx.fillRect(column * 2, row * 2, 2, 2);
-      ctx.fillStyle = `rgba(5,16,27,${0.7 - elevation * 0.7})`;
-      ctx.fillRect(column * 2, row * 2, 2, 2);
+      const [br, bg, bb] = THUMBNAIL_COLORS[terrain];
+      const alpha = Math.max(0, Math.min(1, 0.7 - elevation * 0.7));
+      const inv = 1 - alpha;
+      const r = Math.round(br * inv + 5 * alpha);
+      const g = Math.round(bg * inv + 16 * alpha);
+      const b = Math.round(bb * inv + 27 * alpha);
+      const x = column * 8;
+      for (let dy = 0; dy < 2; dy++) {
+        const base = rowOffset + dy * stride + x;
+        data[base] = r;
+        data[base + 1] = g;
+        data[base + 2] = b;
+        data[base + 3] = 255;
+        data[base + 4] = r;
+        data[base + 5] = g;
+        data[base + 6] = b;
+        data[base + 7] = 255;
+      }
     }
   }
+  ctx.putImageData(image, 0, 0);
   emblem(ctx, seed);
   return thumb;
 }

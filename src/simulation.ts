@@ -1002,6 +1002,11 @@ export class Simulation {
     return this.cells.get(typeof coordinate === "string" ? coordinate : hexKey(coordinate));
   }
 
+  cellAtCoords(column: number, row: number): SimulationCell | undefined {
+    if (column < 0 || column >= MAP_COLUMNS || row < 0 || row >= MAP_ROWS) return undefined;
+    return this.cells.get(CELL_KEYS[row * MAP_COLUMNS + column]!);
+  }
+
   nextReadyCell(afterIndex: number): SimulationCell | undefined {
     return this.nextMatchingCell(afterIndex, (cell) => Boolean(collectibleForm(cell)));
   }
@@ -1069,7 +1074,7 @@ export class Simulation {
 
       for (let row = top; row < top + WEATHER_PATCH_SIZE; row += 1) {
         for (let column = left; column < left + WEATHER_PATCH_SIZE; column += 1) {
-          const cell = this.cellAt({ column, row });
+          const cell = this.cellAtCoords(column, row);
           if (cell?.buildable) return cell;
         }
       }
@@ -2184,7 +2189,7 @@ export class Simulation {
           const coordinate = { column, row };
           const distance = hexDistance(cell, coordinate);
           if (distance < 2 || distance > range) continue;
-          const landing = this.cellAt(coordinate);
+          const landing = this.cellAtCoords(column, row);
           if (!landing?.buildable) continue;
           const rain = Math.max(launchRain, this.weather.at(landing).rain);
           if (rain < HEAVY_RAIN) consider(landing, distance, flightCost(distance, rain));
@@ -2672,7 +2677,7 @@ export class Simulation {
             radius
           )
             continue;
-          const cell = this.cellAt({ column, row });
+          const cell = this.cellAtCoords(column, row);
           if (cell?.buildable) return cell;
         }
       }
