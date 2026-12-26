@@ -124,26 +124,43 @@ export function synthesize(
   layers: readonly ReturnType<typeof tone>[],
   rate: number,
 ): Float32Array<ArrayBuffer> {
-  const end = Math.max(...layers.map((layer) => layer.delay + layer.duration));
+  let end = 0;
+  for (let i = 0; i < layers.length; i += 1) {
+    const layer = layers[i]!;
+    const layerEnd = layer.delay + layer.duration;
+    if (layerEnd > end) end = layerEnd;
+  }
   const samples = new Float32Array(Math.ceil((end * rate) / 1000));
-  for (const { from, to, duration, level, delay, cutoff } of layers) {
+  const attackSamples = rate * 0.003;
+  const invAttack = 1 / attackSamples;
+  const twoPiOverRate = (2 * Math.PI) / rate;
+  for (let l = 0; l < layers.length; l += 1) {
+    const { from, to, duration, level, delay, cutoff } = layers[l]!;
     const start = Math.floor((delay * rate) / 1000);
     const length = Math.floor((duration * rate) / 1000);
-    const filter = 1 - Math.exp((-2 * Math.PI * cutoff) / rate);
-    let phase = 0;
-    let sample = 0;
-    for (let i = 0; i < length; i++) {
-      const remaining = 1 - i / length;
-      const attack = Math.min(1, i / (rate * 0.003));
-      if (cutoff) {
+    if (length <= 0) continue;
+    const invLength = 1 / length;
+    if (cutoff) {
+      const filter = 1 - Math.exp(-twoPiOverRate * cutoff);
+      let sample = 0;
+      for (let i = 0; i < length; i += 1) {
+        const remaining = 1 - i * invLength;
+        const attack = i < attackSamples ? i * invAttack : 1;
         const white = hashNoise(i, start, cutoff) * 2 - 1;
         sample += filter * (white - sample);
-      } else {
-        const frequency = to + (from - to) * remaining ** 6;
-        phase += (2 * Math.PI * frequency) / rate;
-        sample = Math.sin(phase);
+        samples[start + i]! += sample * level * attack * (remaining * remaining * remaining);
       }
-      samples[start + i]! += sample * level * attack * remaining ** 3;
+    } else {
+      const delta = from - to;
+      let phase = 0;
+      for (let i = 0; i < length; i += 1) {
+        const remaining = 1 - i * invLength;
+        const r3 = remaining * remaining * remaining;
+        const attack = i < attackSamples ? i * invAttack : 1;
+        const frequency = to + delta * (r3 * r3);
+        phase += twoPiOverRate * frequency;
+        samples[start + i]! += Math.sin(phase) * level * attack * r3;
+      }
     }
   }
   return samples;

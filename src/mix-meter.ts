@@ -24,8 +24,10 @@ export class MixMeter {
       this.analyser.getFloatTimeDomainData(samples);
       let peak = 0;
       let energy = 0;
-      for (const value of samples) {
-        peak = Math.max(peak, Math.abs(value));
+      for (let i = 0; i < samples.length; i += 1) {
+        const value = samples[i]!;
+        const abs = value < 0 ? -value : value;
+        if (abs > peak) peak = abs;
         energy += value * value;
       }
       return { peak, rms: Math.sqrt(energy / samples.length) };
