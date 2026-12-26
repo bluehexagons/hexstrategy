@@ -685,7 +685,8 @@ export class BoardRenderer {
     }
     effects.set(key, { kind, cell, target, startedAt: time });
     return {
-      ...this.relativePoint(point),
+      x: (2 * point.x) / this.width - 1,
+      y: (2 * point.y) / this.height - 1,
       delayMs: (EVENT_STYLES[kind].delay ?? 0) * EVENT_DURATION_MS,
     };
   }
@@ -1009,7 +1010,8 @@ export class BoardRenderer {
   }
 
   cellAtPoint(simulation: Simulation, x: number, y: number): SimulationCell | null {
-    const cell = simulation.cellAt(this.coordinateAtPoint(x, y));
+    const { column, row } = this.coordinateAtPoint(x, y);
+    const cell = simulation.cellAtCoords(column, row);
     return cell && isPointInHex({ x, y }, this.center(cell), this.hexSize) ? cell : null;
   }
 
@@ -1033,10 +1035,10 @@ export class BoardRenderer {
 
   cellAtCenter(simulation: Simulation): SimulationCell {
     const { column, row } = this.coordinateAtPoint(this.width / 2, this.height / 2);
-    return simulation.cellAt({
-      column: Math.max(0, Math.min(simulation.columns - 1, column)),
-      row: Math.max(0, Math.min(simulation.rows - 1, row)),
-    })!;
+    return simulation.cellAtCoords(
+      Math.max(0, Math.min(simulation.columns - 1, column)),
+      Math.max(0, Math.min(simulation.rows - 1, row)),
+    )!;
   }
 
   // Fixed screen samples bound the cost even with the entire map visible.

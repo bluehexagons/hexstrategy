@@ -35,7 +35,8 @@ export function setupSound(): GameSound {
     const readout = input.nextElementSibling!;
     const key = `hexstrategy.sound.${channel}`;
     const stored = preference(key) ?? (channel !== "interface" ? previousWorld : null);
-    if (stored && Number(stored) >= 0 && Number(stored) <= 100) input.value = stored;
+    const parsed = stored !== null && stored.trim() !== "" ? Number(stored) : Number.NaN;
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) input.value = String(parsed);
     function updateLevel(): void {
       sound.volume[channel] = input.valueAsNumber / 100;
       readout.textContent = `${input.value}%`;
@@ -70,7 +71,7 @@ export function setupSound(): GameSound {
       type,
       (event) => {
         if (event.target instanceof Element && event.target.closest(".sound-toggle")) return;
-        void sound.unlock();
+        if (sound.needsUnlock) void sound.unlock();
       },
       true,
     );

@@ -105,7 +105,7 @@ export class GameSound {
   private readonly ambience = new AmbienceBank();
   private readonly loops = new Map<
     Layer,
-    { source: AudioBufferSourceNode; level: AudioParam; fading: boolean }
+    { source: AudioBufferSourceNode; level: AudioParam; target: number; fading: boolean }
   >();
   private pending?: WorldCue;
   private nextEvent = 0;
@@ -134,6 +134,10 @@ export class GameSound {
     this.mix?.disconnect();
   }
 
+  get needsUnlock(): boolean {
+    return this.active && typeof AudioContext !== "undefined" && this.context?.state !== "running";
+  }
+
   // Only create the device in response to input. Returning to a visible tab
   // can resume a previously unlocked context without opening a new one.
   async unlock(): Promise<void> {
@@ -146,6 +150,7 @@ export class GameSound {
         this.context = undefined;
         this.buffers.clear();
         this.voiceBuffers.clear();
+        this.ambience.reset();
       }
       const context = (this.context ??= new AudioContext());
       try {
@@ -359,9 +364,12 @@ export class GameSound {
       return;
     }
     if (!loop || loop.fading) {
-      if (loop) this.stop(loop.source);
       const buffer = this.ambience.get(context, layer, immediate);
       if (!buffer) return;
+      if (loop) {
+        this.stop(loop.source);
+        this.loops.delete(layer);
+      }
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.loop = true;
@@ -377,10 +385,13 @@ export class GameSound {
         { once: true },
       );
       source.start();
-      loop = { source, level: gain.gain, fading: false };
+      loop = { source, level: gain.gain, target: -1, fading: false };
       this.loops.set(layer, loop);
     }
-    loop.level.setTargetAtTime(target, now, 0.25);
+    if (Math.abs(target - loop.target) >= 1e-6) {
+      loop.target = target;
+      loop.level.setTargetAtTime(target, now, 0.25);
+    }
   }
 
   private effectBuffer(context: AudioContext, effect: Effect, voice?: Voice): AudioBuffer {

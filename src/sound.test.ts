@@ -512,7 +512,7 @@ describe("game sound", () => {
 
   it("keeps working without an audio device", async () => {
     const { sound, device, start } = audioFixture();
-    device.mockImplementation(() => {
+    device.mockImplementation(function () {
       throw new Error("Unavailable");
     });
     await sound.unlock();
@@ -628,5 +628,45 @@ describe("game sound", () => {
     context.state = "running";
     ready.resolve();
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  });
+
+  it("rebuilds ambience and effect buffers after a closed audio device is replaced", async () => {
+    const { context, device, sound, start } = audioFixture();
+    await sound.unlock();
+    sound.setAmbience(shower, 1);
+    sound.playUI("click");
+    expect(context.createBuffer).toHaveBeenCalledTimes(2);
+    expect(sound.needsUnlock).toBe(false);
+
+    context.state = "closed";
+    expect(sound.needsUnlock).toBe(true);
+    const recoveredContext = {
+      ...context,
+      state: "running",
+      createBuffer: vi.fn(() => ({ copyToChannel: vi.fn() })),
+      createBufferSource: vi.fn(() =>
+        Object.assign(new EventTarget(), {
+          playbackRate: { value: 1 },
+          start,
+          stop: vi.fn(),
+          connect: vi.fn(),
+        }),
+      ),
+      createGain: vi.fn(() => ({
+        disconnect: vi.fn(),
+        gain: { value: 0, setTargetAtTime: vi.fn() },
+        connect: (node: unknown) => node,
+      })),
+    };
+    device.mockImplementationOnce(function () {
+      return recoveredContext;
+    });
+
+    await sound.unlock();
+    expect(sound.needsUnlock).toBe(false);
+    sound.setAmbience(shower, 1);
+    sound.playUI("click");
+    expect(recoveredContext.createBuffer).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledTimes(4);
   });
 });

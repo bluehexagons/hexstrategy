@@ -11,6 +11,7 @@ interface StereoSamples {
 export class AmbienceBank {
   private readonly samples = new Map<Layer, StereoSamples>();
   private readonly buffers = new Map<Layer, AudioBuffer>();
+  private worker?: Worker;
   private requested = false;
   private loading = false;
 
@@ -21,12 +22,16 @@ export class AmbienceBank {
       const worker = new Worker(new URL("./ambience-worker.ts", import.meta.url), {
         type: "module",
       });
+      this.worker = worker;
       this.loading = true;
       const finish = () => {
+        if (this.worker !== worker) return;
+        this.worker = undefined;
         this.loading = false;
         worker.terminate();
       };
       worker.addEventListener("message", ({ data }: MessageEvent<StereoSamples>) => {
+        if (this.worker !== worker) return;
         if (!this.buffers.has(data.layer)) this.samples.set(data.layer, data);
         if (this.samples.size + this.buffers.size === layers.length) finish();
       });
@@ -36,6 +41,18 @@ export class AmbienceBank {
       // Restricted browsers can synthesize individual layers on demand.
       this.loading = false;
     }
+  }
+
+  reset(): void {
+    if (this.worker) {
+      const worker = this.worker;
+      this.worker = undefined;
+      worker.terminate();
+    }
+    this.samples.clear();
+    this.buffers.clear();
+    this.requested = false;
+    this.loading = false;
   }
 
   get(context: AudioContext, layer: Layer, immediate = false): AudioBuffer | undefined {

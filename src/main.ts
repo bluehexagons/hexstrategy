@@ -189,6 +189,7 @@ let fpsStart = previousFrame;
 let framesSinceSample = 0;
 let boardDirty = true;
 let overviewDirty = true;
+let eventFrameTime = 0;
 let lastReadyIndex: number | undefined;
 let lastFindCell: SimulationCell | undefined;
 let inspectedCell: SimulationCell | undefined;
@@ -1063,7 +1064,7 @@ function startWorld(saved?: SavedGame): void {
   cellUnits.hidden = true;
   simulation.onEvent = (kind, cell, target, form) => {
     cellActivity.record(kind, simulation.ticks, cell, target);
-    const position = renderer.showEvent(kind, cell, performance.now(), target);
+    const position = renderer.showEvent(kind, cell, eventFrameTime || performance.now(), target);
     if (command) {
       if (command.action === kind) {
         const { x, y } = position ?? renderer.relativePosition(cell);
@@ -1913,7 +1914,13 @@ function frame(time: number): void {
   frameId = 0;
   const elapsed = Math.min(1000, Math.max(0, time - previousFrame));
   previousFrame = time;
-  const processedTicks = simulation.advance(elapsed);
+  eventFrameTime = time;
+  let processedTicks: number;
+  try {
+    processedTicks = simulation.advance(elapsed);
+  } finally {
+    eventFrameTime = 0;
+  }
   if (processedTicks > 0) {
     const { zoomFraction } = renderer.camera;
     sound.playWorld(zoomFraction);
