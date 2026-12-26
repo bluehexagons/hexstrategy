@@ -1,6 +1,6 @@
 # Procedural sound
 
-**Status** · Done
+**Status** · In progress
 
 ## Goal
 
@@ -16,6 +16,9 @@ simulation randomness and saves.
    the title and pause menus.
 2. Cover menu navigation, selection and HUD commands across input methods. Check that a
    shortcut and its button give the same feedback and that automatic updates stay quiet.
+3. Review rapid gestures, device startup and failure, menu routing and repeated world sounds.
+4. Give players separate control of world and interface volume. Distinguish quieter events and
+   make rainfall audible near the camera. Verify that weather sounds stop with the world.
 
 ## Verification
 
@@ -32,5 +35,10 @@ The second pass added interface sounds. In Chromium, menu navigation, map layers
 and the clock each triggered one cue per activation. Pulsing 16 selected cells produced one
 sound. A Web Audio analyser confirmed the change in output level across
 the zoom range. Confirmation after unmuting waits for the audio device to resume.
+
+The follow-up review of `99709bb` and `5a780f4` found that a failed audio source could
+interrupt selection, repeated zoom reversals could exhaust playback capacity, and lineage
+location played two cues. Chromium reproduced each issue and verified the fixes. A delayed
+device also played the first menu navigation sound after startup.
 
 See the [field guide](../field-guide.md) and [rendering and input notes](../architecture.md#rendering-and-input).

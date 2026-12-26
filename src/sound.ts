@@ -34,8 +34,8 @@ export class GameSound {
   private readonly voices = new Set<AudioBufferSourceNode>();
   private pending?: { effect: Effect; level: number; pan: number; pitch: number };
   private nextEvent = 0;
-  private lastEffect?: Effect;
-  private lastUI?: { effect: InterfaceEffect; time: number };
+  private readonly cooldowns = new Map<Effect, number>();
+  private waiting?: { until: number; play: () => void };
   private active = true;
 
   // Only create the device in response to input. Returning to a visible tab
@@ -43,8 +43,17 @@ export class GameSound {
   async unlock(): Promise<void> {
     if (!this.active || typeof AudioContext === "undefined") return;
     try {
+      if (this.context?.state === "closed") {
+        this.silence();
+        this.context = undefined;
+        this.buffers.clear();
+      }
       const context = (this.context ??= new AudioContext());
       if (context.state !== "running") await context.resume();
+      if (this.context !== context || context.state !== "running") return;
+      const waiting = this.waiting;
+      this.waiting = undefined;
+      if (waiting && performance.now() < waiting.until) waiting.play();
     } catch {
       // Audio can be unavailable even in browsers that expose AudioContext.
     }
@@ -55,34 +64,55 @@ export class GameSound {
     if (!active) {
       this.silence();
       void this.context?.suspend().catch(() => {});
-    } else if (confirmation) {
-      void this.unlock().then(() => this.playUI(confirmation));
-    } else if (this.context) void this.unlock();
+    } else if (this.context || confirmation) {
+      void this.unlock();
+      if (confirmation) this.playUI(confirmation);
+    }
   }
 
   silence(): void {
     this.pending = undefined;
-    this.lastUI = undefined;
-    for (const voice of this.voices) voice.stop();
+    this.waiting = undefined;
+    this.cooldowns.clear();
+    this.nextEvent = 0;
+    for (const voice of this.voices) {
+      try {
+        voice.stop();
+      } catch {
+        // A disconnected device may already have discarded this source.
+      }
+    }
     this.voices.clear();
   }
 
-  playUI(effect: InterfaceEffect): void {
+  // Keep just the latest input while a user gesture is unlocking audio.
+  // Never replay old feedback when a browser defers permission indefinitely.
+  private onInput(play: (now: number) => void): void {
     const context = this.context;
-    if (!context || !this.active || context.state !== "running") return;
-    // Continuous gestures can report a new position on every frame.
-    const now = context.currentTime;
-    const interval = effect === "zoomIn" || effect === "zoomOut" ? 0.14 : 0.07;
-    if (effect === this.lastUI?.effect && now - this.lastUI.time < interval) return;
-    this.lastUI = { effect, time: now };
-    this.play(effect, 0.14);
+    if (!context || !this.active) return;
+    if (context.state === "running") {
+      this.waiting = undefined;
+      play(context.currentTime);
+    } else this.waiting = { until: performance.now() + 200, play: () => play(context.currentTime) };
+  }
+
+  playUI(effect: InterfaceEffect): void {
+    this.onInput((now) => {
+      // Small reversals during a pinch or a toggle drag are still one gesture.
+      const group = effect === "zoomOut" ? "zoomIn" : effect === "deselect" ? "select" : effect;
+      if (now < (this.cooldowns.get(group) ?? 0)) return;
+      this.cooldowns.set(group, now + (group === "zoomIn" ? 0.14 : 0.07));
+      this.play(effect, 0.14);
+    });
   }
 
   // Keep only the most prominent visible event across all ticks in this frame.
   observe(kind: WorldEventKind, position: Point): void {
     const cue = ecology[kind];
-    if (!cue || !this.active || !this.context) return;
+    if (!cue || !this.active || this.context?.state !== "running") return;
     const [effect, volume] = cue;
+    const now = this.context.currentTime;
+    if (now < this.nextEvent || now < (this.cooldowns.get(effect) ?? 0)) return;
     const { x, y } = position;
     const level = volume / (1 + x * x + y * y);
     if (this.pending && level <= this.pending.level) return;
@@ -90,7 +120,7 @@ export class GameSound {
       effect,
       level,
       pan: clamp(x, -1, 1) * 0.7,
-      pitch: 0.9 + 0.2 * hashNoise(x * 100, y * 100, Math.floor(this.context.currentTime * 10)),
+      pitch: 0.9 + 0.2 * hashNoise(x * 100, y * 100, Math.floor(now * 10)),
     };
   }
 
@@ -98,24 +128,37 @@ export class GameSound {
   playWorld(zoomFraction: number, action?: CellAction): void {
     const event = this.pending;
     this.pending = undefined;
-    const context = this.context;
-    if (!context || !this.active || context.state !== "running") return;
-    const now = context.currentTime;
     const gain = 0.07 + 0.23 * zoomFraction;
     if (action) {
-      this.play(action, gain);
-    } else {
-      if (!event || now < this.nextEvent) return;
-      if (event.effect === this.lastEffect && now < this.nextEvent + 0.7) return;
+      this.onInput((now) => {
+        this.play(action, gain);
+        this.nextEvent = now + 0.38;
+      });
+    } else if (event && this.context?.state === "running") {
+      const now = this.context.currentTime;
       this.play(event.effect, gain * event.level, event.pan, event.pitch);
-      this.lastEffect = event.effect;
+      this.nextEvent = now + 0.38;
+      this.cooldowns.set(event.effect, now + 1.08);
     }
-    this.nextEvent = now + 0.38;
   }
 
   private play(effect: Effect, volume: number, pan = 0, pitch = 1): void {
     const context = this.context;
     if (!context || this.voices.size >= 8) return;
+    try {
+      this.startVoice(context, effect, volume, pan, pitch);
+    } catch {
+      // Device or allocation errors must not interrupt input or the game loop.
+    }
+  }
+
+  private startVoice(
+    context: AudioContext,
+    effect: Effect,
+    volume: number,
+    pan: number,
+    pitch: number,
+  ): void {
     let buffer = this.buffers.get(effect);
     if (!buffer) {
       const samples = synthesize(effects[effect], context.sampleRate);
@@ -134,9 +177,9 @@ export class GameSound {
       stereo.pan.value = pan;
       gain.connect(stereo).connect(context.destination);
     } else gain.connect(context.destination);
-    this.voices.add(source);
     source.addEventListener("ended", () => this.voices.delete(source), { once: true });
     source.start();
+    this.voices.add(source);
   }
 }
 

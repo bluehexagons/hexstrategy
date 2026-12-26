@@ -122,13 +122,16 @@ inspector reads its event history from `CellActivity`.
 
 The renderer returns the position of a visible event relative to the viewport center.
 `GameSound` uses this position to pan and attenuate sounds. It takes one prominent event
-per frame across any catch-up ticks and spaces out automatic sounds on the audio clock.
+per frame across any catch-up ticks. It skips effects still on cooldown before ranking events
+so a recently played sound cannot mask a different one.
 A successful player command plays once for the whole selection and takes precedence over
 its secondary events. Both use a logarithmic zoom fraction between the camera limits.
 
 Short pitch sweeps and filtered noise are synthesized once per effect at the device sample rate.
 Web Audio starts on user input and reuses those buffers. Interface sounds have a fixed gain
-and use a separate timer to limit repeated feedback during selection and zoom gestures.
+and share a timer for both directions of each continuous gesture. During device startup,
+only the latest input can play and it expires after 200 ms. Playback failures leave the
+interface and frame loop running.
 Hiding the tab or muting stops active sounds and suspends the audio device. The sound preference
 lives in local storage when available, separate from world saves. Audio uses no simulation randomness.
 

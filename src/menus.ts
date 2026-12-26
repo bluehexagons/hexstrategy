@@ -574,14 +574,13 @@ export function setupMenus(actions: GameActions): void {
   button("controls-back-button").addEventListener("click", back);
   button("cancel-button").addEventListener("click", back);
   confirmButton.addEventListener("click", () => confirmation?.());
-  // Include dynamically generated save and specimen buttons. Back and sound
-  // switches handle their own feedback, including keyboard navigation.
+  // Back, sound switches and map jumps handle feedback in their command handlers.
   dialog.addEventListener(
     "click",
     (event) => {
       if (!(event.target instanceof Element)) return;
       const choice = event.target.closest("button:enabled");
-      if (!choice || choice.matches(".secondary, .sound-toggle")) return;
+      if (!choice || choice.matches(".secondary, .sound-toggle, .locate-lineage")) return;
       if (choice.id === "resume-button" || choice.id === "hide-controls-button")
         actions.playUI("back");
       else actions.playUI(choice.closest(".save-slots") ? "click" : "open");

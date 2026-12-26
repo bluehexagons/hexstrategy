@@ -88,8 +88,58 @@ describe("game sound", () => {
     expect(gains()[2]).toBeGreaterThan(gains()[0]);
     sound.playUI("zoomIn");
     context.currentTime += 0.05;
-    sound.playUI("zoomIn");
+    for (let i = 0; i < 12; i++) sound.playUI(i % 2 ? "zoomIn" : "zoomOut");
     expect(start).toHaveBeenCalledTimes(5);
+    sound.playWorld(1, "pulse");
+    expect(start).toHaveBeenCalledTimes(6);
+  });
+
+  it("lets another visible event play while a louder effect is on cooldown", async () => {
+    const { sound, context, start } = audioFixture();
+    await sound.unlock();
+    sound.observe("hatch", center);
+    sound.playWorld(1);
+    context.currentTime = 0.5;
+    sound.observe("hatch", center);
+    sound.observe("splash", { x: 0.4, y: 0 });
+    sound.playWorld(1);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(context.createStereoPanner.mock.results[0]?.value.pan.value).toBeGreaterThan(0);
+  });
+
+  it("isolates playback errors and never tries to stop a voice that failed to start", async () => {
+    const { sound, start, stop } = audioFixture();
+    await sound.unlock();
+    start.mockImplementationOnce(() => {
+      throw new DOMException("Device lost");
+    });
+    sound.playUI("select");
+    sound.silence();
+    expect(stop).not.toHaveBeenCalled();
+    sound.playWorld(1, "pulse");
+    sound.silence();
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it("keeps only recent input when the audio device takes time to start", async () => {
+    const { sound, context, start } = audioFixture();
+    context.state = "suspended";
+    const unlocking = sound.unlock();
+    sound.playUI("select");
+    sound.playWorld(1, "pulse");
+    expect(start).not.toHaveBeenCalled();
+    context.state = "running";
+    await unlocking;
+    expect(start).toHaveBeenCalledOnce();
+
+    context.state = "suspended";
+    const retry = sound.unlock();
+    sound.playUI("move");
+    sound.silence();
+    context.state = "running";
+    await retry;
+    expect(start).toHaveBeenCalledOnce();
   });
 
   it("favors prominent events near the center and drops bursts without delaying commands", async () => {
