@@ -1,8 +1,16 @@
 import { clamp, hashNoise } from "./noise";
 import { ambienceBuffer, layers, type Layer, type Soundscape } from "./ambience";
 import type { Point } from "./renderer";
-import type { WorldEventKind } from "./simulation";
-import { effects, synthesize, type Effect, type InterfaceEffect } from "./sound-effects";
+import type { Thing, WorldEventKind } from "./simulation";
+import {
+  effects,
+  synthesize,
+  voiceOf,
+  voicedEffect,
+  type Voice,
+  type Effect,
+  type InterfaceEffect,
+} from "./sound-effects";
 
 export type CellAction = "seed" | "pulse" | "collect" | "clear" | "cache-release";
 const ecology: Partial<Record<WorldEventKind, [effect: Effect, level: number]>> = {
@@ -47,6 +55,20 @@ const highlights = new Set<WorldEventKind>([
 const MAX_VOICES = 8;
 const ambienceGain: Soundscape = { rain: 0.038, wind: 0.024, water: 0.034, field: 0.028 };
 
+// Ease to silence over the outer third of either axis, including corners.
+function edgeGain(coordinate: number): number {
+  const t = clamp(3 * (1 - Math.abs(coordinate)));
+  return t * t * (3 - 2 * t);
+}
+
+function distanceGain({ x, y }: Point): number {
+  return (edgeGain(x) * edgeGain(y)) / (1 + x * x + y * y);
+}
+
+function stereoPan(x: number): number {
+  return clamp(x, -1, 1) * 0.7;
+}
+
 interface WorldCue {
   effect: Effect;
   highlight: boolean;
@@ -54,12 +76,14 @@ interface WorldCue {
   pan: number;
   pitch: number;
   delayMs: number;
+  form?: Readonly<Thing>;
 }
 
 export class GameSound {
   readonly volume = { world: 1, interface: 1 };
   private context?: AudioContext;
-  private readonly buffers = new Map<Effect, AudioBuffer>();
+  private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly voiceBuffers = new Map<string, AudioBuffer>();
   private readonly voices = new Map<AudioBufferSourceNode, Effect>();
   private variation = 0;
   private readonly loopBuffers = new Map<Layer, AudioBuffer>();
@@ -83,6 +107,7 @@ export class GameSound {
         this.silence();
         this.context = undefined;
         this.buffers.clear();
+        this.voiceBuffers.clear();
       }
       const context = (this.context ??= new AudioContext());
       if (context.state !== "running") await context.resume();
@@ -146,8 +171,19 @@ export class GameSound {
     });
   }
 
+  get canListen(): boolean {
+    return this.active && !!this.context && this.volume.world > 0;
+  }
+
+  playSpecimen(form: Readonly<Thing>): void {
+    this.onInput(() => {
+      const voice = voiceOf(form);
+      this.play(voice.family, 0.2 * this.volume.world, { voice });
+    });
+  }
+
   // Keep only the most prominent visible event across all ticks in this frame.
-  observe(kind: WorldEventKind, position: Point, delayMs = 0): void {
+  observe(kind: WorldEventKind, position: Point, delayMs = 0, form?: Readonly<Thing>): void {
     const cue = ecology[kind];
     if (!cue || !this.active || !this.volume.world || this.context?.state !== "running") return;
     const [effect, volume] = cue;
@@ -156,33 +192,40 @@ export class GameSound {
     if (now < this.nextEvent || (!highlight && now < this.nextRoutine)) return;
     if (now < (this.cooldowns.get(highlight ? `highlight-${effect}` : effect) ?? 0)) return;
     const { x, y } = position;
-    const level = volume / (1 + x * x + y * y);
+    const level = volume * distanceGain(position);
+    if (!level) return;
     // Prefer a nearby milestone without boosting its actual playback volume.
     const score = level * (highlight ? 1.6 : 1);
     if (this.pending && score <= this.pending.level * (this.pending.highlight ? 1.6 : 1)) return;
     this.pending = {
       effect,
       highlight,
+      form,
       level,
       delayMs,
-      pan: clamp(x, -1, 1) * 0.7,
+      pan: stereoPan(x),
       pitch: 0.9 + 0.2 * hashNoise(x * 100, y * 100, Math.floor(now * 10)),
     };
   }
 
   // Player commands take precedence over their side effects, even while paused.
-  playWorld(zoomFraction: number, action?: CellAction): void {
+  playWorld(zoomFraction: number, action?: CellAction, position?: Point): void {
     const event = this.pending;
     this.pending = undefined;
     const gain = (0.07 + 0.23 * zoomFraction) * this.volume.world;
     if (action) {
       this.onInput((now) => {
-        this.play(action, gain);
+        // A command still needs confirmation when its selection is off screen.
+        const distance = position ? distanceGain(position) : 1;
+        this.play(action, gain * (0.5 + 0.5 * distance), { pan: stereoPan(position?.x ?? 0) });
         this.nextEvent = now + 0.5;
       });
     } else if (event && this.context?.state === "running") {
       const now = this.context.currentTime;
-      this.play(event.effect, gain * event.level, event);
+      this.play(event.effect, gain * event.level, {
+        ...event,
+        voice: event.form && voiceOf(event.form),
+      });
       const onset = now + event.delayMs / 1000;
       this.nextEvent = onset + 0.38;
       if (!event.highlight) this.nextRoutine = onset + 0.85;
@@ -250,25 +293,36 @@ export class GameSound {
     loop.level.setTargetAtTime(target, now, 0.25);
   }
 
-  private effectBuffer(context: AudioContext, effect: Effect): AudioBuffer {
-    const cached = this.buffers.get(effect);
+  private effectBuffer(context: AudioContext, effect: Effect, voice?: Voice): AudioBuffer {
+    const key = voice ? `${effect}:${voice.family}:${voice.pollen}` : effect;
+    const bank = voice ? this.voiceBuffers : this.buffers;
+    const cached = bank.get(key);
     if (cached) return cached;
-    const samples = synthesize(effects[effect], context.sampleRate);
+    const samples = synthesize(
+      voice ? voicedEffect(effect, voice) : effects[effect],
+      context.sampleRate,
+    );
     const buffer = context.createBuffer(1, samples.length, context.sampleRate);
     buffer.copyToChannel(samples, 0);
-    this.buffers.set(effect, buffer);
+    if (voice && bank.size >= 24) bank.delete(bank.keys().next().value!);
+    bank.set(key, buffer);
     return buffer;
   }
 
-  private play(effect: Effect, volume: number, event?: WorldCue): void {
+  private play(
+    effect: Effect,
+    volume: number,
+    event?: { pan?: number; pitch?: number; delayMs?: number; voice?: Voice },
+  ): void {
     const context = this.context;
     if (!context || volume <= 0 || this.voices.size >= MAX_VOICES) return;
     try {
       const when = context.currentTime + (event?.delayMs ?? 0) / 1000;
       const source = context.createBufferSource();
-      source.buffer = this.effectBuffer(context, effect);
+      source.buffer = this.effectBuffer(context, effect, event?.voice);
       // Slightly vary repeated inputs and taper overlapping copies of one sound.
-      source.playbackRate.value = event?.pitch ?? 0.975 + 0.05 * hashNoise(++this.variation, 0, 37);
+      source.playbackRate.value =
+        event?.voice?.pitch ?? event?.pitch ?? 0.975 + 0.05 * hashNoise(++this.variation, 0, 37);
       let overlap = 0;
       for (const playing of this.voices.values()) if (playing === effect) overlap++;
       const gain = context.createGain();

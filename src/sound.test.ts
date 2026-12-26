@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ambienceChannel, layers as ambienceLayers } from "./ambience";
 import { GameSound } from "./sound";
-import { effects, synthesize } from "./sound-effects";
+import { Simulation, cross } from "./simulation";
+import { effects, synthesize, voiceOf, voicedEffect } from "./sound-effects";
 
 function audioFixture() {
   const start = vi.fn();
@@ -74,6 +75,80 @@ describe("synthesized effects", () => {
       expect(samples[0], name).toBe(0);
       expect(samples.at(-1), name).toBeCloseTo(0);
     }
+  });
+});
+
+function voiceFixture() {
+  const world = new Simulation(undefined, false, 116);
+  const cells = [...world.cells.values()].filter((cell) => cell.buildable).slice(0, 2);
+  world.seedCells(cells.map((cell) => cell.key));
+  return { world, first: cells[0]!.things[0]!, second: cells[1]!.things[0]! };
+}
+
+describe("inherited voices", () => {
+  it("keeps family voices stable across saves and changes pitch gently with traits", () => {
+    const { world, first } = voiceFixture();
+    const original = voiceOf(first);
+    const restored = Simulation.restore(world.snapshot());
+    expect(voiceOf([...restored.cells.values()].flatMap((cell) => cell.things)[0]!)).toEqual(
+      original,
+    );
+    const relative = voiceOf({
+      ...first,
+      genome: { ...first.genome, metabolism: first.genome.metabolism + 0.03 },
+    });
+    expect(relative.family).toBe(original.family);
+    expect(relative.pitch).not.toBe(original.pitch);
+    expect(Math.abs(relative.pitch - original.pitch)).toBeLessThan(0.02);
+    const otherShape = voiceOf({ ...first, shape: [{ x: -0.38, y: 0.21 }] });
+    expect(otherShape.pitch).not.toBe(original.pitch);
+  });
+
+  it("uses both parents and adds the pollen tone even at zero degrees", () => {
+    const { first, second } = voiceFixture();
+    const a = { ...first, genome: { ...first.genome, temperament: 0.05, hue: 350 } };
+    const b = { ...second, genome: { ...second.genome, temperament: 0.91, hue: 0 } };
+    const child = cross(a, b);
+    const hybrid = voiceOf({ ...child, pollenHue: b.genome.hue });
+    expect([voiceOf(a).family, voiceOf(b).family, hybrid.family]).toEqual([
+      "rooted",
+      "roaming",
+      "flux",
+    ]);
+    expect(hybrid.pollen).toBeGreaterThan(0);
+    expect(voiceOf(child).pollen).toBe(0);
+    expect(voicedEffect("hatch", hybrid)).toHaveLength(
+      voicedEffect("hatch", voiceOf(child)).length + 1,
+    );
+    for (const voice of [voiceOf(a), voiceOf(b), hybrid]) {
+      for (const effect of [
+        "bloom",
+        "hatch",
+        "shimmer",
+        "splash",
+        "pulse",
+        voice.family,
+      ] as const) {
+        const samples = synthesize(voicedEffect(effect, voice), 24000);
+        expect(samples.every((sample) => Math.abs(sample) < 1)).toBe(true);
+      }
+    }
+  });
+
+  it("voices only the winning event with the same pitch as its archive preview", async () => {
+    const { first, second } = voiceFixture();
+    const { sound, context } = audioFixture();
+    await sound.unlock();
+    sound.observe("mature", { x: 0.4, y: 0 }, 0, second);
+    sound.observe("hatch", { x: 0, y: 0 }, 0, first);
+    sound.playWorld(1);
+    sound.playSpecimen(first);
+    expect(
+      context.createBufferSource.mock.results.map((source) => source.value.playbackRate.value),
+    ).toEqual([voiceOf(first).pitch, voiceOf(first).pitch]);
+    expect(context.createBuffer).toHaveBeenCalledTimes(2);
+    sound.setActive(false);
+    expect(sound.canListen).toBe(false);
   });
 });
 
@@ -272,6 +347,40 @@ describe("game sound", () => {
     context.state = "running";
     await retry;
     expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("fades automatic sounds toward either edge and skips inaudible marks", async () => {
+    const { sound, gains, start } = audioFixture();
+    await sound.unlock();
+    for (const position of [
+      center,
+      { x: 0, y: 0.75 },
+      { x: 0.93, y: 0 },
+      { x: 0, y: -1 },
+      { x: 1.02, y: 0 },
+    ]) {
+      sound.silence();
+      sound.observe("mature", position);
+      sound.playWorld(1);
+    }
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(gains()[0]).toBeGreaterThan(gains()[1]);
+    expect(gains()[2]).toBeLessThan(gains()[1]! * 0.2);
+  });
+
+  it("pans commands and keeps even offscreen selections audible", async () => {
+    const { sound, gains, context } = audioFixture();
+    await sound.unlock();
+    for (const x of [0, -0.65, 5]) {
+      sound.silence();
+      sound.playWorld(1, "pulse", { x, y: 0 });
+    }
+    expect(gains()[0]).toBeGreaterThan(gains()[1]);
+    expect(gains()[1]).toBeGreaterThan(gains()[2]);
+    expect(gains()[2]).toBeCloseTo(0.15);
+    const pans = context.createStereoPanner.mock.results.map((result) => result.value.pan.value);
+    expect(pans[0]).toBeLessThan(0);
+    expect(pans[1]).toBe(0.7);
   });
 
   it("favors prominent events near the center and drops bursts without delaying commands", async () => {

@@ -42,6 +42,8 @@ interface GameActions {
   snapshot(): SavedGame;
   notify(message: string): void;
   specimens(): readonly Specimen[];
+  canListen(): boolean;
+  listen(specimen: Specimen): void;
   armSpecimen(number: number): void;
   lineageHabitats(number: number): readonly LineageHabitat[];
   locate(coordinate: HexCoordinate): void;
@@ -416,6 +418,16 @@ export function setupMenus(actions: GameActions): void {
         resume();
         actions.armSpecimen(specimen.number);
       });
+      const tools = document.createElement("div");
+      tools.className = "specimen-tools";
+      const listen = document.createElement("button");
+      listen.type = "button";
+      listen.className = "menu-button listen-specimen";
+      listen.textContent = "Listen";
+      listen.setAttribute("aria-label", `Listen to specimen ${specimen.number}`);
+      listen.disabled = !actions.canListen();
+      if (listen.disabled) listen.title = "Requires sound and world volume";
+      listen.addEventListener("click", () => actions.listen(specimen));
       const compare = document.createElement("button");
       compare.type = "button";
       compare.className = "menu-button compare-specimen";
@@ -425,7 +437,8 @@ export function setupMenus(actions: GameActions): void {
         comparisonSource = compare;
         openLineage(specimen);
       });
-      row.append(pick, compare);
+      tools.append(listen, compare);
+      row.append(pick, tools);
       specimenList.append(row);
     }
     show("specimens", "Specimens");
@@ -580,7 +593,8 @@ export function setupMenus(actions: GameActions): void {
     (event) => {
       if (!(event.target instanceof Element)) return;
       const choice = event.target.closest("button:enabled");
-      if (!choice || choice.matches(".secondary, .sound-toggle, .locate-lineage")) return;
+      if (!choice || choice.matches(".secondary, .sound-toggle, .locate-lineage, .listen-specimen"))
+        return;
       if (choice.id === "resume-button" || choice.id === "hide-controls-button")
         actions.playUI("back");
       else actions.playUI(choice.closest(".save-slots") ? "click" : "open");

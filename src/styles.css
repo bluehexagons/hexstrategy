@@ -412,13 +412,20 @@ button.primary:not(:disabled) {
   background: transparent;
 }
 
-.compare-specimen {
-  padding-inline: 9px;
-  font-size: 12px;
+.specimen-tools {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  border-left: 1px solid var(--line);
 }
 
-.specimen-row .compare-specimen {
-  border-left: 1px solid var(--line);
+.specimen-tools .menu-button {
+  padding-inline: 9px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.specimen-tools .compare-specimen {
+  border-top: 1px solid var(--line);
 }
 
 .lineage-table {
@@ -555,7 +562,7 @@ button.primary:not(:disabled) {
   .specimen-card small {
     overflow-wrap: anywhere;
   }
-  .compare-specimen {
+  .specimen-tools .menu-button {
     padding-inline: 5px;
   }
 }

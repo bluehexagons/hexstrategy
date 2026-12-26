@@ -1053,7 +1053,7 @@ describe("world items", () => {
     expect(nest.hydration).toBe(bare.hydration);
     expect(nest.things).toContain(offspring);
     expect(nest.items).toBeUndefined();
-    expect(onEvent.mock.calls).toEqual([["hatch", nest]]);
+    expect(onEvent.mock.calls).toEqual([["hatch", nest, undefined, offspring]]);
   });
 
   it("holds a hatch at the world population cap and resumes when space opens", () => {
@@ -1755,6 +1755,7 @@ describe("evolving ecology", () => {
     world.onEvent = onEvent;
     world.advance(TICK_MS);
     expect(parent.phase).toBe("ready");
+    expect(onEvent).toHaveBeenCalledWith("mature", parentCell, undefined, parent);
 
     const delay = parent.maturePulseAt! - world.ticks;
     parent.nextBehaviorTick = world.ticks + 200;
@@ -1777,7 +1778,7 @@ describe("evolving ecology", () => {
     expect(parentCell.resonance).toBe(0);
     expect(world.thingCount).toBe(2);
     expect(onEvent.mock.calls.filter(([kind]) => kind === "mature-pulse")).toEqual([
-      ["mature-pulse", parentCell],
+      ["mature-pulse", parentCell, undefined, parent],
     ]);
   });
 
@@ -2053,7 +2054,7 @@ describe("evolving ecology", () => {
     expect(flyer.form.lastMove!.droppedEnergy).toBe(flyer.start.cachedEnergy);
     expect(walker.start.cachedEnergy).toBe(0);
     expect(onEvent.mock.calls).toEqual([
-      ["landing", flyer.landing],
+      ["landing", flyer.landing, undefined, flyer.form],
       ["cache-drop", flyer.start],
     ]);
   });
@@ -2749,7 +2750,7 @@ describe("mature neighbors", () => {
       .find((c) => c !== site && c.things.length)!;
     expect(target).toBeDefined();
     const child = target.things[0]!;
-    expect(event).toHaveBeenCalledWith("pollen", site, target);
+    expect(event).toHaveBeenCalledWith("pollen", site, target, child);
     expect(child).toMatchObject({ lineageNumber: 8, generation: 2, pollenHue: 10 });
     expect(child.genome.metabolism).toBeGreaterThan(1.4);
     expect(child.genome.lift).toBeGreaterThanOrEqual(0.75);

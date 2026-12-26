@@ -1,4 +1,6 @@
-import { hashNoise } from "./noise";
+import { anatomyTraits } from "./morphology";
+import { clamp, hashNoise } from "./noise";
+import { formBehavior, type Thing } from "./simulation";
 
 // Layers share a millisecond timeline. Pitch settles faster than the sound fades,
 // giving a short pluck a pitched tail. Filtered noise adds impacts and rustling.
@@ -27,6 +29,25 @@ export type InterfaceEffect = keyof typeof interfaceEffects;
 
 export const effects = {
   ...interfaceEffects,
+  rooted: [
+    noise(950, 62, 0.38),
+    tone(315, 182, 365, 0.58),
+    tone(544, 507, 215, 0.25, 12),
+    tone(227, 179, 140, 0.22, 103),
+  ],
+  roaming: [
+    noise(3900, 36, 0.51),
+    tone(705, 1170, 124, 0.45, 16),
+    noise(2800, 78, 0.31, 73),
+    noise(3300, 64, 0.28, 104),
+    tone(1100, 760, 146, 0.32, 124),
+  ],
+  flux: [
+    tone(416, 508, 438, 0.41),
+    tone(580, 517, 424, 0.31, 10),
+    tone(1520, 1032, 276, 0.19, 38),
+    noise(4200, 109, 0.17, 84),
+  ],
   seed: [tone(340, 155, 105, 0.56), noise(1800, 72, 0.29), tone(370, 660, 160, 0.36, 44)],
   pulse: [tone(320, 105, 340, 0.62), tone(155, 295, 280, 0.31, 55)],
   collect: [
@@ -57,6 +78,47 @@ export const effects = {
 };
 
 export type Effect = keyof typeof effects;
+
+// Inherited proportions change pitch continuously. Hue wraps at the red boundary.
+// Only the finite family and pollen variants need distinct sample buffers.
+export function voiceOf({
+  genome,
+  shape,
+  pollenHue,
+}: Pick<Thing, "genome" | "shape" | "pollenHue">) {
+  const family = formBehavior(genome);
+  const traits = anatomyTraits(genome, shape);
+  const size =
+    family === "rooted" ? traits.canopy : family === "flux" ? traits.reservoir : traits.feelers;
+  const pitch = clamp(
+    1 +
+      0.22 * (genome.growthRate - genome.dormancy) +
+      0.14 * (genome.metabolism - 1) -
+      0.15 * size +
+      0.09 * Math.cos((genome.hue * Math.PI) / 180),
+    0.7,
+    1.38,
+  );
+  const pollen =
+    pollenHue === undefined ? 0 : 950 + 55 * Math.round(6 * Math.cos((pollenHue * Math.PI) / 180));
+  return { family, pitch, pollen };
+}
+
+export type Voice = ReturnType<typeof voiceOf>;
+
+export function voicedEffect(effect: Effect, { family, pollen }: Voice) {
+  const solo = effect === family;
+  const layers = effects[family].map((layer) => ({
+    ...layer,
+    delay: layer.delay + (solo ? 0 : 42),
+    level: layer.level * (solo ? 1 : 0.78),
+  }));
+  if (pollen) layers.push(tone(pollen * 0.88, pollen, 305, 0.29, 88));
+  if (!solo) {
+    for (const layer of effects[effect]) layers.push({ ...layer, level: layer.level * 0.65 });
+  }
+  return layers;
+}
 
 export function synthesize(
   layers: readonly ReturnType<typeof tone>[],

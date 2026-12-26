@@ -16,7 +16,8 @@ Zoom in to hear hatching eggs, water transfers and the patter of rain near the c
 board. Listen for stronger wind on cloudy ridges, flowing water in wet basins and grass
 rustling in sunny fields. Zoom out for a quieter view. Interface volume stays steady as you zoom. Pausing the
 world fades out the environment. Each successful cell action still makes one sound for the whole
-selection.
+selection. It comes from the center of the cells where the action succeeded. Nearby activity
+fades at the edges of the screen.
 
 ## Work with a cell
 
@@ -51,6 +52,11 @@ that cannot fit stays in the cache. Use the overview finder to locate an **Energ
 you want copies, and use **Plant**. To cancel before planting, use the **×** beside the specimen
 number. **Compare** shows that specimen’s living lineage by habitat, with form count, highest
 generation, and mean dormancy. **Locate** centers the view on a relative.
+
+Choose **Listen** to hear a collected form without planting it. Rooted forms make a hollow
+wooden knock, roamers click and chirp, and flux forms shimmer. The same voices accompany
+events such as hatching and maturity. Related forms often sound alike. A hybrid's voice
+reflects its mixed traits and carries a second tone from its pollen donor.
 
 While planting, **Find match** cycles through empty hexes beside mature partners.
 Pink diamonds suggest pollen donors and blue rings suggest trade partners. Sites with

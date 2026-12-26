@@ -731,7 +731,12 @@ export class Simulation {
   readonly selectedKeys = new Set<string>();
   readonly motes: Mote[] = [];
   readonly specimens: Specimen[] = [];
-  onEvent?: (kind: WorldEventKind, cell: SimulationCell, target?: SimulationCell) => void;
+  onEvent?: (
+    kind: WorldEventKind,
+    cell: SimulationCell,
+    target?: SimulationCell,
+    form?: Readonly<Thing>,
+  ) => void;
   activity: string[];
   samples = 0;
   ticks = 0;
@@ -1749,7 +1754,7 @@ export class Simulation {
             cell.things.push(egg.offspring);
             cell.resonance = Math.max(cell.resonance, 0.52);
             delete items.egg;
-            this.onEvent?.("hatch", cell);
+            this.onEvent?.("hatch", cell, undefined, egg.offspring);
           }
         }
       }
@@ -1944,7 +1949,7 @@ export class Simulation {
           thing.progressTicks = thing.growthTicks;
           thing.phase = "ready";
           this.beginMaturity(thing);
-          this.onEvent?.("mature", cell);
+          this.onEvent?.("mature", cell, undefined, thing);
         }
       }
       cell.energy = clamp(energy - demand * coverage);
@@ -2012,7 +2017,7 @@ export class Simulation {
     }
     cell.energy = clamp(cell.energy + pulse);
     cell.resonance = 1;
-    this.onEvent?.("mature-pulse", cell);
+    this.onEvent?.("mature-pulse", cell, undefined, thing);
     if (!canSpread || this.random() >= thing.genome.spread) return 0;
     const target = this.spreadToNeighbor(cell, thing);
     if (!target) return 0;
@@ -2224,9 +2229,9 @@ export class Simulation {
     };
     if (distance > 1) {
       destination.resonance = Math.max(destination.resonance, 0.65);
-      this.onEvent?.(wetLanding ? "splash" : "landing", destination);
+      this.onEvent?.(wetLanding ? "splash" : "landing", destination, undefined, thing);
     } else if (wetLanding) {
-      this.onEvent?.("splash", destination);
+      this.onEvent?.("splash", destination, undefined, thing);
     }
     if (droppedEnergy > 0) this.onEvent?.("cache-drop", cell);
   }
@@ -2319,7 +2324,7 @@ export class Simulation {
     if (released + waterReleased > 0) {
       target.resonance = Math.max(target.resonance, clamp((released + waterReleased) * 4));
       if (released + waterReleased >= 0.02) {
-        if (target === cell) this.onEvent?.("flux-release", cell);
+        if (target === cell) this.onEvent?.("flux-release", cell, undefined, thing);
         else this.onEvent?.(waterReleased > released ? "water-flow" : "energy-flow", cell, target);
       }
     }
@@ -2552,7 +2557,7 @@ export class Simulation {
         if (!child) return undefined;
         if (pollen) {
           child.pollenHue = pollen.donor.genome.hue;
-          this.onEvent?.("pollen", pollen.site, candidate);
+          this.onEvent?.("pollen", pollen.site, candidate, child);
         }
         return candidate;
       }

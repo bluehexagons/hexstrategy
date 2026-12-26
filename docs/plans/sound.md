@@ -63,8 +63,13 @@ volume changes and restored the levels on reload. With seed 116, rain fell silen
 terrain, on pause and in the menu. With seed 35, a landing used the animated mark's 180 ms
 delay and played immediately with reduced motion.
 
-The first two soundscape passes added event priorities, overlap control and local ambience.
+The first two soundscape passes (`35fcd29`) added event priorities, overlap control and local ambience.
 In Chromium, seed 116 activated all four stereo loops and the output fell silent on pause.
 Camera tests covered clouds, wet ground and the contrast between fields and ridges.
+
+The next pair added inherited form voices, archive previews and spatial commands. Chromium
+played all three families from a restored archive with keyboard controls. A touch check
+covered Listen on a compact screen. Pulses followed the cursor from left to right and a
+drag across the middle produced one centered cue for the whole selection.
 
 See the [field guide](../field-guide.md) and [rendering and input notes](../architecture.md#rendering-and-input).

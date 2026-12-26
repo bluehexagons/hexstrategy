@@ -927,21 +927,36 @@ function armSpecimen(number?: number): void {
   }
 }
 
-function finishAction(action: CellAction, count: number): void {
+// Only primary successful events contribute to the command's audible center.
+// A collection can also scatter seeds, and a pulse can release motes.
+let command: { action: CellAction; x: number; y: number } | undefined;
+
+function performAction(action: CellAction, apply: () => number): number {
+  const center = { action, x: 0, y: 0 };
+  command = center;
+  let count: number;
+  try {
+    count = apply();
+  } finally {
+    command = undefined;
+  }
   if (count > 0) {
+    if (action === "seed") armSpecimen();
     renderer.invalidateWorld();
-    sound.playWorld(renderer.camera.zoomFraction, action);
+    sound.playWorld(renderer.camera.zoomFraction, action, {
+      x: center.x / count,
+      y: center.y / count,
+    });
   } else sound.playUI("blocked");
   syncInterface();
+  return count;
 }
 
 function runSeedAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
   const specimen = armedSpecimen;
-  const seeded = simulation.seedCells(keys, specimen);
+  const seeded = performAction("seed", () => simulation.seedCells(keys, specimen));
   const limit = seeded < keys.length && simulation.thingCount >= MAX_WORLD_THINGS;
-  if (seeded > 0) armSpecimen();
-  finishAction("seed", seeded);
   if (seeded === 0) {
     showToast(limit ? "World population limit reached." : "No room to plant in these cells.");
     return;
@@ -955,8 +970,7 @@ function runSeedAction(keys = actionKeys()): void {
 
 function runClearAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
-  const cleared = simulation.clearCells(keys);
-  finishAction("clear", cleared);
+  const cleared = performAction("clear", () => simulation.clearCells(keys));
   showToast(
     cleared > 0 ? `Cleared ${plural(cleared, "cell")}.` : "No forms, eggs, or imprints to clear.",
   );
@@ -964,14 +978,12 @@ function runClearAction(keys = actionKeys()): void {
 
 function runPulseAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
-  const pulsed = simulation.pulseCells(keys);
-  finishAction("pulse", pulsed);
+  const pulsed = performAction("pulse", () => simulation.pulseCells(keys));
   showToast(pulsed > 0 ? `Pulsed ${plural(pulsed, "cell")}.` : "Void cells cannot be pulsed.");
 }
 
 function runCollectAction(keys: string[]): void {
-  const collected = simulation.collectCells(keys);
-  finishAction("collect", collected);
+  const collected = performAction("collect", () => simulation.collectCells(keys));
   showToast(
     collected === 1
       ? `Collected specimen ${simulation.samples}.`
@@ -982,8 +994,7 @@ function runCollectAction(keys: string[]): void {
 }
 
 function runReleaseCacheAction(keys: string[]): void {
-  const released = simulation.releaseCaches(keys);
-  finishAction("cache-release", released);
+  const released = performAction("cache-release", () => simulation.releaseCaches(keys));
   showToast(
     released > 0
       ? `Released energy from ${plural(released, "cache")}.`
@@ -1013,10 +1024,17 @@ function startWorld(saved?: SavedGame): void {
   listedUnits = [];
   cellUnitList.replaceChildren();
   cellUnits.hidden = true;
-  simulation.onEvent = (kind, cell, target) => {
+  simulation.onEvent = (kind, cell, target, form) => {
     cellActivity.record(kind, simulation.ticks, cell, target);
     const position = renderer.showEvent(kind, cell, performance.now(), target);
-    if (position) sound.observe(kind, position, reducedMotionQuery.matches ? 0 : position.delayMs);
+    if (command) {
+      if (command.action === kind) {
+        const { x, y } = position ?? renderer.relativePosition(cell);
+        command.x += x;
+        command.y += y;
+      }
+    } else if (position)
+      sound.observe(kind, position, reducedMotionQuery.matches ? 0 : position.delayMs, form);
   };
   armSpecimen();
   hoveredKey = null;
@@ -1893,6 +1911,8 @@ setupMenus({
   snapshot: () => ({ simulation: simulation.snapshot(), camera: renderer.position }),
   notify: showToast,
   specimens: () => simulation.specimens,
+  canListen: () => sound.canListen,
+  listen: (specimen) => sound.playSpecimen(specimen.form),
   armSpecimen: (number) => {
     stopViewing();
     armSpecimen(number);

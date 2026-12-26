@@ -109,7 +109,9 @@ and with reduced motion. Save maps use the same pure `terrainAt` projection as w
 They depict terrain using only the seed from the summary index.
 
 The simulation emits events through `Simulation.onEvent` for completed actions and ecology
-changes. The renderer uses them for short-lived marks anchored to map coordinates. Event marks use
+changes. Events for maturity, hatching, mature pulses, landings, flux release and pollination
+include the emitting form or newly formed hybrid as an optional fourth argument. The renderer
+uses them for short-lived marks anchored to map coordinates. Event marks use
 the display clock, including while the world clock is paused.
 The renderer reserves separate bounded queues for primary and detail effects. Detail marks are
 dimmed and appear at closer zoom levels. Resource arrows use separate tracks when a hex takes
@@ -130,7 +132,14 @@ so a recently played sound cannot mask a different one. Maturity, hatching, poll
 settlement and exchange have higher priority and can play during the longer rest between
 routine events. Overlapping copies of the same effect get progressively softer.
 A successful player command plays once for the whole selection and takes precedence over
-its secondary events. Both use a logarithmic zoom fraction between the camera limits.
+its secondary events. Its stereo position averages the successful cells, including those outside
+the viewport. Automatic activity fades to zero over the outer third of each half of the screen.
+Commands retain at least half their gain. Both use logarithmic zoom between the camera limits.
+
+The sound engine derives a voice only for the winning event or an archive preview. Behavior
+selects the base timbre. Anatomy, growth, dormancy, metabolism and hue shift playback rate.
+A hybrid also carries a partial tuned by pollen hue. The 24 most recently synthesized voice
+buffers are cached separately from the standard effects. Voices require no extra saved state.
 
 Short pitch sweeps and filtered noise are synthesized once per effect at the device sample rate.
 Web Audio starts on user input and reuses those buffers. Interface sounds ignore camera zoom

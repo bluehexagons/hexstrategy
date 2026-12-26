@@ -653,6 +653,14 @@ export class BoardRenderer {
     );
   }
 
+  relativePosition(cell: HexCoordinate): Point {
+    return this.relativePoint(this.center(cell));
+  }
+
+  private relativePoint(point: Point): Point {
+    return { x: (2 * point.x) / this.width - 1, y: (2 * point.y) / this.height - 1 };
+  }
+
   // Report the visible endpoint (viewport edges at ±1) and the delay before
   // its animated mark appears. Reduced motion shows the mark immediately.
   showEvent(
@@ -677,8 +685,7 @@ export class BoardRenderer {
     }
     effects.set(key, { kind, cell, target, startedAt: time });
     return {
-      x: (2 * point.x) / this.width - 1,
-      y: (2 * point.y) / this.height - 1,
+      ...this.relativePoint(point),
       delayMs: (EVENT_STYLES[kind].delay ?? 0) * EVENT_DURATION_MS,
     };
   }
