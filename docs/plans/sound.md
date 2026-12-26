@@ -1,6 +1,6 @@
 # Procedural sound
 
-**Status** · In progress
+**Status** · Done
 
 ## Goal
 
@@ -67,9 +67,19 @@ The first two soundscape passes (`35fcd29`) added event priorities, overlap cont
 In Chromium, seed 116 activated all four stereo loops and the output fell silent on pause.
 Camera tests covered clouds, wet ground and the contrast between fields and ridges.
 
-The next pair added inherited form voices, archive previews and spatial commands. Chromium
+The next pair (`e24dac7`) added inherited form voices, archive previews and spatial commands. Chromium
 played all three families from a restored archive with keyboard controls. A touch check
 covered Listen on a compact screen. Pulses followed the cursor from left to right and a
 drag across the middle produced one centered cue for the whole selection.
+
+The final pair split the old World level into three independent controls and added quiet mode
+and live readings in World statistics. Chromium restored the old values and remembered later
+changes across reloads. A worker now builds the stereo loops off the main thread.
+
+The dense fixture used seed 116 with 720 forms just short of maturity in the middle of the
+board, minimum zoom, the default map layer, 1280 × 800 at pixel ratio 1 and normal motion.
+The first burst produced one maturity sound and 719 skipped cues. All four layers played
+and no effects hit the voice limit through tick 20. A separate test submitted 10,000
+candidates and then saturated the eight short voices to verify both counters.
 
 See the [field guide](../field-guide.md) and [rendering and input notes](../architecture.md#rendering-and-input).

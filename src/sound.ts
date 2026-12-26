@@ -1,5 +1,7 @@
+import { MixMeter } from "./mix-meter";
 import { clamp, hashNoise } from "./noise";
-import { ambienceBuffer, layers, type Layer, type Soundscape } from "./ambience";
+import { AmbienceBank } from "./ambience-bank";
+import { layers, type Layer, type Soundscape } from "./ambience";
 import type { Point } from "./renderer";
 import type { Thing, WorldEventKind } from "./simulation";
 import {
@@ -72,6 +74,7 @@ function stereoPan(x: number): number {
 interface WorldCue {
   effect: Effect;
   highlight: boolean;
+  group: string;
   level: number;
   pan: number;
   pitch: number;
@@ -79,14 +82,27 @@ interface WorldCue {
   form?: Readonly<Thing>;
 }
 
+export const channels = ["actions", "ecology", "ambience", "interface"] as const;
+type Channel = (typeof channels)[number];
+const quietGain: Record<Channel, number> = {
+  actions: 0.65,
+  ecology: 0.48,
+  ambience: 0.4,
+  interface: 0.56,
+};
+
 export class GameSound {
-  readonly volume = { world: 1, interface: 1 };
+  readonly volume = { actions: 1, ecology: 1, ambience: 1, interface: 1 };
+  quiet = false;
   private context?: AudioContext;
+  private mix?: MixMeter;
+  private skipped = 0;
+  private dropped = 0;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly voiceBuffers = new Map<string, AudioBuffer>();
   private readonly voices = new Map<AudioBufferSourceNode, Effect>();
   private variation = 0;
-  private readonly loopBuffers = new Map<Layer, AudioBuffer>();
+  private readonly ambience = new AmbienceBank();
   private readonly loops = new Map<
     Layer,
     { source: AudioBufferSourceNode; level: AudioParam; fading: boolean }
@@ -98,6 +114,26 @@ export class GameSound {
   private waiting?: { until: number; play: () => void };
   private active = true;
 
+  resetStats(): void {
+    this.skipped = this.dropped = 0;
+  }
+
+  readStats() {
+    return {
+      voices: this.voices.size,
+      maxVoices: MAX_VOICES,
+      layers: this.loops.size,
+      maxLayers: layers.length,
+      skipped: this.skipped,
+      dropped: this.dropped,
+      levels: this.active ? this.mix?.read() : undefined,
+    };
+  }
+
+  stopMeter(): void {
+    this.mix?.disconnect();
+  }
+
   // Only create the device in response to input. Returning to a visible tab
   // can resume a previously unlocked context without opening a new one.
   async unlock(): Promise<void> {
@@ -105,11 +141,18 @@ export class GameSound {
     try {
       if (this.context?.state === "closed") {
         this.silence();
+        this.stopMeter();
+        this.mix = undefined;
         this.context = undefined;
         this.buffers.clear();
         this.voiceBuffers.clear();
       }
       const context = (this.context ??= new AudioContext());
+      try {
+        this.mix ??= new MixMeter(context);
+      } catch {
+        // Playback can still route directly to the device.
+      }
       if (context.state !== "running") await context.resume();
       if (this.context !== context || context.state !== "running") return;
       const waiting = this.waiting;
@@ -123,6 +166,7 @@ export class GameSound {
   setActive(active: boolean, confirmation?: InterfaceEffect): void {
     this.active = active;
     if (!active) {
+      this.stopMeter();
       this.silence();
       void this.context?.suspend().catch(() => {});
     } else if (this.context || confirmation) {
@@ -161,44 +205,90 @@ export class GameSound {
     } else this.waiting = { until: performance.now() + 200, play: () => play(context.currentTime) };
   }
 
+  private level(channel: Channel): number {
+    return this.volume[channel] * (this.quiet ? quietGain[channel] : 1);
+  }
+
+  previewLevel(channel: Channel): void {
+    // Settings are only available in menus. End the previous sample on rapid edits.
+    this.silence();
+    this.onInput(() => {
+      const gain = this.level(channel);
+      if (!gain) return;
+      if (channel === "ambience") {
+        const context = this.context;
+        if (!context) return;
+        try {
+          this.fadeLayer(context, "rain", ambienceGain.rain * 0.83 * gain, true);
+          const rain = this.loops.get("rain");
+          if (!rain) return;
+          rain.level.setTargetAtTime(0, context.currentTime + 0.6, 0.065);
+          rain.source.stop(context.currentTime + 1);
+          rain.fading = true;
+        } catch {
+          this.silence();
+        }
+      } else if (channel === "actions") this.play("seed", 0.16 * gain);
+      else if (channel === "ecology") this.play("hatch", 0.12 * gain);
+      else this.play("select", 0.14 * gain);
+    });
+  }
+
   playUI(effect: InterfaceEffect): void {
+    if (!this.volume.interface) return;
+    if (this.quiet && (effect === "move" || effect === "zoomIn" || effect === "zoomOut")) return;
     this.onInput((now) => {
       // Small reversals during a pinch or a toggle drag are still one gesture.
       const group = effect === "zoomOut" ? "zoomIn" : effect === "deselect" ? "select" : effect;
-      if (now < (this.cooldowns.get(group) ?? 0)) return;
+      if (now < (this.cooldowns.get(group) ?? 0)) {
+        this.skipped++;
+        return;
+      }
       this.cooldowns.set(group, now + (group === "zoomIn" ? 0.14 : 0.07));
-      this.play(effect, 0.14 * this.volume.interface);
+      this.play(effect, 0.14 * this.level("interface"));
     });
   }
 
   get canListen(): boolean {
-    return this.active && !!this.context && this.volume.world > 0;
+    return this.active && !!this.context && this.volume.ecology > 0;
   }
 
   playSpecimen(form: Readonly<Thing>): void {
     this.onInput(() => {
       const voice = voiceOf(form);
-      this.play(voice.family, 0.2 * this.volume.world, { voice });
+      this.play(voice.family, 0.2 * this.level("ecology"), { voice });
     });
   }
 
   // Keep only the most prominent visible event across all ticks in this frame.
   observe(kind: WorldEventKind, position: Point, delayMs = 0, form?: Readonly<Thing>): void {
     const cue = ecology[kind];
-    if (!cue || !this.active || !this.volume.world || this.context?.state !== "running") return;
+    if (!cue || !this.active || !this.volume.ecology || this.context?.state !== "running") return;
     const [effect, volume] = cue;
     const now = this.context.currentTime;
     const highlight = highlights.has(kind);
-    if (now < this.nextEvent || (!highlight && now < this.nextRoutine)) return;
-    if (now < (this.cooldowns.get(highlight ? `highlight-${effect}` : effect) ?? 0)) return;
+    if (this.quiet && !highlight) return;
+    const group = highlight ? `highlight-${effect}` : effect;
+    if (
+      now < this.nextEvent ||
+      (!highlight && now < this.nextRoutine) ||
+      now < (this.cooldowns.get(group) ?? 0)
+    ) {
+      this.skipped++;
+      return;
+    }
     const { x, y } = position;
     const level = volume * distanceGain(position);
     if (!level) return;
     // Prefer a nearby milestone without boosting its actual playback volume.
     const score = level * (highlight ? 1.6 : 1);
-    if (this.pending && score <= this.pending.level * (this.pending.highlight ? 1.6 : 1)) return;
+    if (this.pending) {
+      this.skipped++;
+      if (score <= this.pending.level * (this.pending.highlight ? 1.6 : 1)) return;
+    }
     this.pending = {
       effect,
+      group,
       highlight,
       form,
       level,
@@ -212,13 +302,14 @@ export class GameSound {
   playWorld(zoomFraction: number, action?: CellAction, position?: Point): void {
     const event = this.pending;
     this.pending = undefined;
-    const gain = (0.07 + 0.23 * zoomFraction) * this.volume.world;
+    const gain = (0.07 + 0.23 * zoomFraction) * this.level(action ? "actions" : "ecology");
     if (action) {
+      if (!gain) return;
       this.onInput((now) => {
         // A command still needs confirmation when its selection is off screen.
         const distance = position ? distanceGain(position) : 1;
         this.play(action, gain * (0.5 + 0.5 * distance), { pan: stereoPan(position?.x ?? 0) });
-        this.nextEvent = now + 0.5;
+        this.nextEvent = Math.max(this.nextEvent, now + 0.5);
       });
     } else if (event && this.context?.state === "running") {
       const now = this.context.currentTime;
@@ -227,24 +318,22 @@ export class GameSound {
         voice: event.form && voiceOf(event.form),
       });
       const onset = now + event.delayMs / 1000;
-      this.nextEvent = onset + 0.38;
+      this.nextEvent = onset + (this.quiet ? 1.6 : 0.38);
       if (!event.highlight) this.nextRoutine = onset + 0.85;
-      this.cooldowns.set(
-        event.highlight ? `highlight-${event.effect}` : event.effect,
-        onset + (event.highlight ? 1.35 : 2.4),
-      );
+      this.cooldowns.set(event.group, onset + (event.highlight ? 1.35 : 2.4));
     }
   }
 
   get hearsAmbience(): boolean {
-    return this.active && this.context?.state === "running" && this.volume.world > 0;
+    return this.active && this.context?.state === "running" && this.volume.ambience > 0;
   }
 
   // Reserve one loop per layer, separate from the short effect budget.
   setAmbience(scene?: Soundscape, zoomFraction = 0): void {
     const context = this.context;
     if (!context || context.state !== "running") return;
-    const scale = (0.14 + 0.86 * zoomFraction) * this.volume.world;
+    if (scene && this.hearsAmbience) this.ambience.prepare();
+    const scale = (0.14 + 0.86 * zoomFraction) * this.level("ambience");
     for (const layer of layers) {
       const target = scene && this.active ? scene[layer] * ambienceGain[layer] * scale : 0;
       try {
@@ -258,7 +347,7 @@ export class GameSound {
     }
   }
 
-  private fadeLayer(context: AudioContext, layer: Layer, target: number): void {
+  private fadeLayer(context: AudioContext, layer: Layer, target: number, immediate = false): void {
     const now = context.currentTime;
     let loop = this.loops.get(layer);
     if (target <= 0) {
@@ -271,14 +360,15 @@ export class GameSound {
     }
     if (!loop || loop.fading) {
       if (loop) this.stop(loop.source);
+      const buffer = this.ambience.get(context, layer, immediate);
+      if (!buffer) return;
       const source = context.createBufferSource();
-      source.buffer = this.loopBuffers.get(layer) ?? ambienceBuffer(context, layer);
-      this.loopBuffers.set(layer, source.buffer);
+      source.buffer = buffer;
       source.loop = true;
       const gain = context.createGain();
       gain.gain.value = 0;
       source.connect(gain);
-      gain.connect(context.destination);
+      gain.connect(this.mix?.input ?? context.destination);
       source.addEventListener(
         "ended",
         () => {
@@ -315,7 +405,11 @@ export class GameSound {
     event?: { pan?: number; pitch?: number; delayMs?: number; voice?: Voice },
   ): void {
     const context = this.context;
-    if (!context || volume <= 0 || this.voices.size >= MAX_VOICES) return;
+    if (!context || volume <= 0) return;
+    if (this.voices.size >= MAX_VOICES) {
+      this.dropped++;
+      return;
+    }
     try {
       const when = context.currentTime + (event?.delayMs ?? 0) / 1000;
       const source = context.createBufferSource();
@@ -331,11 +425,12 @@ export class GameSound {
       if (event?.pan && context.createStereoPanner) {
         const stereo = context.createStereoPanner();
         stereo.pan.value = event.pan;
-        gain.connect(stereo).connect(context.destination);
-      } else gain.connect(context.destination);
+        gain.connect(stereo).connect(this.mix?.input ?? context.destination);
+      } else gain.connect(this.mix?.input ?? context.destination);
       this.start(source, effect, when);
     } catch {
       // Device or allocation errors must not interrupt input or the game loop.
+      this.dropped++;
     }
   }
 

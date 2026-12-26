@@ -111,6 +111,12 @@ const energyValue = element("energy-value", HTMLElement);
 const cycleValue = element("cycle-value", HTMLElement);
 const tickCount = element("tick-count", HTMLElement);
 const fpsValue = element("fps-value", HTMLElement);
+const soundVoices = element("sound-voices", HTMLElement);
+const soundLayers = element("sound-layers", HTMLElement);
+const soundSkipped = element("sound-skipped", HTMLElement);
+const soundDropped = element("sound-dropped", HTMLElement);
+const soundPeak = element("sound-peak", HTMLElement);
+const soundRms = element("sound-rms", HTMLElement);
 const clockIndicator = element("clock-indicator", HTMLSpanElement);
 const clockLabel = element("clock-label", HTMLSpanElement);
 const zoomValue = element("zoom-value", HTMLSpanElement);
@@ -661,6 +667,37 @@ function setText(node: HTMLElement, value: string): void {
   if (node.textContent !== value) node.textContent = value;
 }
 
+let meterTimer: number | undefined;
+function decibels(level?: number): string {
+  if (level === undefined) return "–";
+  return level > 0 ? `${Math.round(20 * Math.log10(level))} dB` : "−∞ dB";
+}
+
+function updateAudioStats(): void {
+  const { voices, maxVoices, layers, maxLayers, skipped, dropped, levels } = sound.readStats();
+  setText(soundVoices, `${voices}/${maxVoices}`);
+  setText(soundLayers, `${layers}/${maxLayers}`);
+  setText(soundSkipped, String(skipped));
+  setText(soundDropped, String(dropped));
+  setText(soundPeak, decibels(levels?.peak));
+  setText(soundRms, decibels(levels?.rms));
+}
+
+// Keep the meter responsive to commands even while the world clock is paused.
+function syncAudioMeter(): void {
+  if (gameActive && statsPanel.open && showControlsButton.hidden && !document.hidden) {
+    if (meterTimer === undefined) {
+      updateAudioStats();
+      meterTimer = window.setInterval(updateAudioStats, 150);
+    }
+  } else if (meterTimer !== undefined) {
+    window.clearInterval(meterTimer);
+    meterTimer = undefined;
+    sound.stopMeter();
+  }
+}
+statsPanel.addEventListener("toggle", syncAudioMeter);
+
 function updateOverview(): void {
   const percent = renderer.camera.zoomPercent;
   const zoom = coarsePointerQuery.matches ? `${(percent / 100).toFixed(1)}×` : `${percent}%`;
@@ -1046,6 +1083,7 @@ function startWorld(saved?: SavedGame): void {
   keyboardMode = false;
   multiSelectMode = false;
   statsPanel.open = false;
+  sound.resetStats();
   inspector.open = false;
   setOverviewOpen(!compactCameraQuery.matches);
   selectionModeButton.setAttribute("aria-pressed", "false");
@@ -1072,6 +1110,7 @@ function resetInput(): void {
 function setControlsHidden(hidden: boolean): void {
   game.classList.toggle("board-only", hidden);
   showControlsButton.hidden = !hidden;
+  syncAudioMeter();
   canvas.focus({ preventScroll: true });
   queueCameraRedraw();
 }
@@ -1086,12 +1125,14 @@ function pauseGame(): void {
   sound.playUI("open");
   if (!showControlsButton.hidden) setControlsHidden(false);
   gameActive = false;
+  syncAudioMeter();
   stopFrames();
   drawWorld(performance.now());
 }
 
 function resumeGame(): void {
   gameActive = true;
+  syncAudioMeter();
   resetFrameClock();
   if (simulation.paused) fpsValue.textContent = "–";
   canvas.focus({ preventScroll: true });
@@ -1520,6 +1561,7 @@ window.addEventListener("keyup", (event) => {
 
 window.addEventListener("blur", resetInput);
 document.addEventListener("visibilitychange", () => {
+  syncAudioMeter();
   if (!gameActive) return;
   if (document.hidden) stopFrames();
   else {

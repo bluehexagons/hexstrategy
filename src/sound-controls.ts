@@ -1,4 +1,4 @@
-import { GameSound } from "./sound";
+import { channels, GameSound } from "./sound";
 
 function preference(key: string): string | null {
   try {
@@ -19,11 +19,22 @@ function savePreference(key: string, value: string): void {
 export function setupSound(): GameSound {
   const sound = new GameSound();
   let enabled = preference("hexstrategy.sound") !== "off";
-  for (const channel of ["world", "interface"] as const) {
+  const quiet = document.querySelector<HTMLButtonElement>("#quiet-mode")!;
+  sound.quiet = preference("hexstrategy.sound.quiet") === "on";
+  quiet.setAttribute("aria-pressed", String(sound.quiet));
+  quiet.addEventListener("click", () => {
+    sound.quiet = !sound.quiet;
+    quiet.setAttribute("aria-pressed", String(sound.quiet));
+    savePreference("hexstrategy.sound.quiet", sound.quiet ? "on" : "off");
+    sound.silence();
+    sound.playUI("select");
+  });
+  const previousWorld = preference("hexstrategy.sound.world");
+  for (const channel of channels) {
     const input = document.querySelector<HTMLInputElement>(`#${channel}-volume`)!;
     const readout = input.nextElementSibling!;
     const key = `hexstrategy.sound.${channel}`;
-    const stored = preference(key);
+    const stored = preference(key) ?? (channel !== "interface" ? previousWorld : null);
     if (stored && Number(stored) >= 0 && Number(stored) <= 100) input.value = stored;
     function updateLevel(): void {
       sound.volume[channel] = input.valueAsNumber / 100;
@@ -34,8 +45,7 @@ export function setupSound(): GameSound {
     input.addEventListener("input", updateLevel);
     input.addEventListener("change", () => {
       savePreference(key, input.value);
-      if (channel === "world") sound.playWorld(0.4, "seed");
-      else sound.playUI("select");
+      sound.previewLevel(channel);
     });
   }
   const switches = document.querySelectorAll<HTMLButtonElement>(".sound-toggle");

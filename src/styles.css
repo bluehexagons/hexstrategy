@@ -298,8 +298,8 @@ noscript {
 .sound-toggle[aria-pressed="true"] path {
   stroke: var(--acid);
 }
-.sound-toggle[aria-pressed="true"] .sound-off,
-.sound-toggle[aria-pressed="false"] .sound-on {
+button[aria-pressed="true"] .sound-off,
+button[aria-pressed="false"] .sound-on {
   display: none;
 }
 
@@ -604,16 +604,24 @@ button.primary:not(:disabled) {
   font-size: 14px;
   line-height: 1.5;
 }
-.sound-settings .sound-toggle {
+.sound-switches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.sound-switches button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 9px;
+  gap: 5px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #1b2523;
+  font-size: 13px;
   font-weight: 620;
 }
 .sound-settings .sound-on {
@@ -818,6 +826,13 @@ button.primary:not(:disabled) {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   z-index: 1;
+}
+.audio-stats-title {
+  grid-column: 1 / -1;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  color: var(--cyan);
+  font: 11px var(--mono);
 }
 #world-stats[open] summary,
 .overview-toggle[aria-expanded="true"] {

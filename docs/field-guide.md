@@ -7,17 +7,30 @@
 
 Use ↑ and ↓ on the title or pause menu and press Enter to choose. Open **Controls** and expand a topic for help. Press Esc to go back.
 
-Open **Controls → Sound effects** on the title or pause menu to set two volumes. **World** covers
-cell actions, nearby activity and the environment. **Interface** covers menus, selection and camera controls.
-Adjust a slider to hear a sample. The speaker beside **Controls** mutes both without changing the
-levels. Your browser remembers these settings when storage is available.
+Open **Controls → Sound effects** on the title or pause menu. Adjust a slider to hear a sample.
+
+- **Actions** sets the level of commands such as Seed and Pulse.
+- **Ecology** covers nearby events and specimen voices.
+- **Ambience** controls wind, rain, water and grass.
+- **Interface** covers menus, selection and camera controls. Its level stays steady as you zoom.
+
+**Quiet mode** softens all four channels and skips routine activity, cursor movement and zoom
+sounds. You can still hear your commands and milestones such as hatching. The speaker beside
+**Controls** mutes everything without changing the sliders. Your browser remembers these
+settings when storage is available.
 
 Zoom in to hear hatching eggs, water transfers and the patter of rain near the center of the
 board. Listen for stronger wind on cloudy ridges, flowing water in wet basins and grass
-rustling in sunny fields. Zoom out for a quieter view. Interface volume stays steady as you zoom. Pausing the
-world fades out the environment. Each successful cell action still makes one sound for the whole
-selection. It comes from the center of the cells where the action succeeded. Nearby activity
-fades at the edges of the screen.
+rustling in sunny fields. Zoom out for a quieter view. Pausing the world fades out the
+environment. Each successful cell action makes one sound for the whole selection. It comes
+from the center of the cells where the action succeeded. Nearby activity fades at the edges
+of the screen.
+
+Open **World statistics** at the upper left to see the sound mix. **Voices** counts short
+sounds and **Layers** counts ambient loops. **Skipped** counts cues left out to space sounds
+apart. **Dropped** counts short effects that hit the voice limit or failed to play. Both counts
+restart when you open a world. **Peak** and **RMS** show the loudest sample and average signal
+level in a recent slice of the mix. Values closer to 0 dB are louder. Silence reads −∞ dB.
 
 ## Work with a cell
 

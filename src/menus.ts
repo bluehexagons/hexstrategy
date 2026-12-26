@@ -426,7 +426,7 @@ export function setupMenus(actions: GameActions): void {
       listen.textContent = "Listen";
       listen.setAttribute("aria-label", `Listen to specimen ${specimen.number}`);
       listen.disabled = !actions.canListen();
-      if (listen.disabled) listen.title = "Requires sound and world volume";
+      if (listen.disabled) listen.title = "Enable sound and turn up Ecology to listen";
       listen.addEventListener("click", () => actions.listen(specimen));
       const compare = document.createElement("button");
       compare.type = "button";
@@ -593,7 +593,10 @@ export function setupMenus(actions: GameActions): void {
     (event) => {
       if (!(event.target instanceof Element)) return;
       const choice = event.target.closest("button:enabled");
-      if (!choice || choice.matches(".secondary, .sound-toggle, .locate-lineage, .listen-specimen"))
+      if (
+        !choice ||
+        choice.matches(".secondary, .sound-toggle, #quiet-mode, .locate-lineage, .listen-specimen")
+      )
         return;
       if (choice.id === "resume-button" || choice.id === "hide-controls-button")
         actions.playUI("back");

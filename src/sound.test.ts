@@ -22,7 +22,12 @@ function audioFixture() {
         connect: vi.fn(),
       }),
     ),
+    createAnalyser: vi.fn(() => ({
+      fftSize: 0,
+      getFloatTimeDomainData: (values: Float32Array) => values.fill(0.25),
+    })),
     createGain: vi.fn(() => ({
+      disconnect: vi.fn(),
       gain: { value: 0, setTargetAtTime: vi.fn() },
       connect: (node: unknown) => node,
     })),
@@ -39,7 +44,7 @@ function audioFixture() {
     sound,
     start,
     stop,
-    gains: () => context.createGain.mock.results.map(({ value }) => value.gain.value),
+    gains: () => context.createGain.mock.results.slice(1).map(({ value }) => value.gain.value),
   };
 }
 
@@ -156,10 +161,10 @@ describe("game sound", () => {
   const center = { x: 0, y: 0 };
   const shower = { rain: 0.7, wind: 0, field: 0, water: 0 };
 
-  it("can turn down either channel independently, including automatic effects", async () => {
+  it("can turn down all three world channels independently of the interface", async () => {
     const { sound, start, gains } = audioFixture();
     await sound.unlock();
-    sound.volume.world = 0;
+    sound.volume.actions = sound.volume.ecology = sound.volume.ambience = 0;
     sound.volume.interface = 0.5;
     sound.observe("hatch", center);
     sound.playWorld(1);
@@ -169,11 +174,84 @@ describe("game sound", () => {
     expect(start).toHaveBeenCalledOnce();
     expect(gains()[0]).toBeCloseTo(0.07);
     sound.volume.interface = 0;
-    sound.volume.world = 0.5;
+    sound.volume.actions = 0.5;
     sound.playUI("select");
     sound.playWorld(1, "collect");
     expect(start).toHaveBeenCalledTimes(2);
     expect(gains()[1]).toBeCloseTo(0.15);
+  });
+
+  it("separates ambience, ecology and actions, including slider samples", async () => {
+    const { sound, context, start, stop } = audioFixture();
+    await sound.unlock();
+    sound.volume.actions = 0;
+    sound.volume.ambience = 0;
+    sound.volume.ecology = 0.45;
+    sound.setAmbience(shower, 1);
+    sound.observe("hatch", center);
+    sound.playWorld(1);
+    sound.playWorld(1, "pulse");
+    expect(start).toHaveBeenCalledOnce();
+    expect(sound.hearsAmbience).toBe(false);
+    sound.volume.ecology = 0;
+    expect(sound.canListen).toBe(false);
+    sound.previewLevel("ecology");
+    expect(start).toHaveBeenCalledOnce();
+    sound.volume.ambience = 0.8;
+    sound.previewLevel("ambience");
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenLastCalledWith(context.currentTime + 1);
+    sound.volume.ambience = 0;
+    sound.previewLevel("ambience");
+    expect(stop).toHaveBeenLastCalledWith();
+  });
+
+  it("keeps commands and milestones audible in quiet mode with more space between them", async () => {
+    const { sound, context, start, gains } = audioFixture();
+    await sound.unlock();
+    sound.quiet = true;
+    sound.playUI("move");
+    sound.playUI("zoomOut");
+    sound.observe("landing", center);
+    sound.playWorld(1);
+    expect(start).not.toHaveBeenCalled();
+    sound.observe("hatch", center);
+    sound.playWorld(1);
+    context.currentTime = 1;
+    sound.observe("mature", center);
+    sound.playWorld(1);
+    expect(start).toHaveBeenCalledOnce();
+    context.currentTime = 2;
+    sound.observe("mature", center);
+    sound.playWorld(1);
+    sound.playWorld(1, "pulse");
+    sound.playUI("click");
+    expect(start).toHaveBeenCalledTimes(4);
+    expect(gains()[2]).toBeGreaterThan(0);
+    expect(gains()[2]).toBeLessThan(0.3);
+    expect(gains()[3]).toBeLessThan(0.14);
+    expect(sound.volume).toEqual({ actions: 1, ecology: 1, ambience: 1, interface: 1 });
+  });
+
+  it("keeps milestone spacing independent of muted and audible commands", async () => {
+    const { sound, context, start } = audioFixture();
+    await sound.unlock();
+    sound.quiet = true;
+    sound.volume.actions = 0;
+    sound.playWorld(1, "pulse");
+    sound.observe("mature", center);
+    sound.playWorld(1);
+    expect(start).toHaveBeenCalledOnce();
+    sound.volume.actions = 1;
+    sound.playWorld(1, "seed");
+    context.currentTime = 0.9;
+    sound.observe("hatch", center);
+    sound.playWorld(1);
+    expect(start).toHaveBeenCalledTimes(2);
+    context.currentTime = 1.7;
+    sound.observe("hatch", center);
+    sound.playWorld(1);
+    expect(start).toHaveBeenCalledTimes(3);
   });
 
   it("fades one rain loop with weather and zoom, then reuses its buffer after a dry spell", async () => {
@@ -184,7 +262,7 @@ describe("game sound", () => {
     sound.setAmbience({ ...shower, rain: 0.5 }, 0);
     sound.setAmbience(shower, 0);
     sound.setAmbience(shower, 1);
-    const levels = context.createGain.mock.results[0]!.value.gain.setTargetAtTime.mock.calls;
+    const levels = context.createGain.mock.results[1]!.value.gain.setTargetAtTime.mock.calls;
     expect(levels[0]?.[0]).toBeGreaterThan(0);
     expect(levels[1]?.[0]).toBeGreaterThan(levels[0]?.[0]);
     expect(levels[2]?.[0]).toBeGreaterThan(levels[1]?.[0]);
@@ -443,6 +521,89 @@ describe("game sound", () => {
     await sound.unlock();
     sound.playWorld(1, "pulse");
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("counts crowded frames separately from exhausted voices and meters only on demand", async () => {
+    const { sound, start, context } = audioFixture();
+    await sound.unlock();
+    sound.setAmbience(shower, 1);
+    for (let i = 0; i < 10000; i++) {
+      sound.observe(i % 2 ? "hatch" : "mote-feed", center);
+    }
+    sound.playWorld(1);
+    sound.observe("mature", center);
+    for (let i = 0; i < 10; i++) sound.playWorld(1, "pulse");
+    expect(start).toHaveBeenCalledTimes(9);
+    expect(context.createAnalyser).not.toHaveBeenCalled();
+    expect(sound.readStats()).toMatchObject({
+      voices: 8,
+      layers: 1,
+      skipped: 10000,
+      dropped: 3,
+      levels: { peak: 0.25, rms: 0.25 },
+    });
+    sound.silence();
+    expect(sound.readStats()).toMatchObject({ voices: 0, layers: 0, skipped: 10000, dropped: 3 });
+    expect(context.createAnalyser).toHaveBeenCalledOnce();
+    sound.stopMeter();
+    expect(context.createGain.mock.results[0]?.value.disconnect).toHaveBeenCalledOnce();
+    sound.resetStats();
+    expect(sound.readStats()).toMatchObject({ skipped: 0, dropped: 0 });
+  });
+
+  it("continues playing if the analyser is unavailable", async () => {
+    const { sound, start, context } = audioFixture();
+    await sound.unlock();
+    context.createAnalyser.mockImplementationOnce(() => {
+      throw new DOMException("No analyser");
+    });
+    expect(sound.readStats().levels).toBeUndefined();
+    sound.playUI("click");
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("waits for worker samples without starting late sounds after mute", async () => {
+    const worker = Object.assign(new EventTarget(), { terminate: vi.fn() });
+    vi.stubGlobal(
+      "Worker",
+      vi.fn(function () {
+        return worker;
+      }),
+    );
+    const { sound, start } = audioFixture();
+    await sound.unlock();
+    sound.setAmbience(shower, 1);
+    expect(start).not.toHaveBeenCalled();
+    sound.setActive(false);
+    for (const layer of ambienceLayers) {
+      worker.dispatchEvent(
+        new MessageEvent("message", {
+          data: { layer, left: new Float32Array(1), right: new Float32Array(1) },
+        }),
+      );
+    }
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+    sound.setActive(true);
+    sound.setAmbience(shower, 1);
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to local synthesis if the worker fails to load", async () => {
+    const worker = Object.assign(new EventTarget(), { terminate: vi.fn() });
+    vi.stubGlobal(
+      "Worker",
+      vi.fn(function () {
+        return worker;
+      }),
+    );
+    const { sound, start } = audioFixture();
+    await sound.unlock();
+    sound.setAmbience(shower, 1);
+    worker.dispatchEvent(new Event("error"));
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    sound.setAmbience(shower, 1);
+    expect(start).toHaveBeenCalledOnce();
   });
 
   it("bounds simultaneous sounds and frees a voice when playback ends", async () => {

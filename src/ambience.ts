@@ -1,7 +1,7 @@
 import { hashNoise } from "./noise";
 
 // A fixed sample rate keeps the filters and memory cost independent of the device.
-const SAMPLE_RATE = 24000;
+export const SAMPLE_RATE = 24000;
 
 function rainChannel(channel: number): Float32Array<ArrayBuffer> {
   const samples = new Float32Array(4 * SAMPLE_RATE);
@@ -71,12 +71,4 @@ export function ambienceChannel(layer: Layer, channel: number): Float32Array<Arr
     }
   }
   return samples;
-}
-
-export function ambienceBuffer(context: AudioContext, layer: Layer): AudioBuffer {
-  const left = ambienceChannel(layer, 0);
-  const buffer = context.createBuffer(2, left.length, SAMPLE_RATE);
-  buffer.copyToChannel(left, 0);
-  buffer.copyToChannel(ambienceChannel(layer, 1), 1);
-  return buffer;
 }

@@ -84,6 +84,11 @@ Choose browser and regression checks by what changed.
   flow, and Continue. For autosave timing, include several menu visits during one interval and
   verify that a new or loaded world starts a fresh interval. Use a legacy fixture for a format
   change and separate tabs for changes to save conflict handling or database upgrades.
+- **Sound.** Check a paused command at several zoom levels and positions, a running world,
+  a specimen preview and the four channels in **Controls → Sound effects**. Verify mute,
+  quiet mode and restoring preferences. Use **World statistics** to check that ambience
+  fades on pause and that a burst increases Skipped without exhausting playback capacity.
+  The [sound plan](plans/sound.md) describes a dense fixture.
 - **Performance.** Record the starting save, viewport and device pixel ratio, zoom, map layer, and
   reduced-motion setting before measuring. Replay the same actions over comparable tick ranges.
   The HUD’s FPS counts board redraws, so use a browser trace to measure frame and tick costs.

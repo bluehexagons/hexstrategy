@@ -11,6 +11,9 @@
 | [`cell-activity.ts`](../src/cell-activity.ts)                                           | Per-hex event history and event descriptions                        |
 | [`sound.ts`](../src/sound.ts) and [`sound-effects.ts`](../src/sound-effects.ts)         | Web Audio playback, camera mixing and procedural effect synthesis   |
 | [`sound-controls.ts`](../src/sound-controls.ts) and [`ambience.ts`](../src/ambience.ts) | Audio preferences and input, stereo habitat and weather synthesis   |
+| [`ambience-bank.ts`](../src/ambience-bank.ts)                                           | Stereo sample cache and background synthesis                        |
+| [`ambience-worker.ts`](../src/ambience-worker.ts)                                       | Transfer of generated stereo samples to the game                    |
+| [`mix-meter.ts`](../src/mix-meter.ts)                                                   | On-demand peak and RMS measurement                                  |
 | [`menus.ts`](../src/menus.ts)                                                           | Title, pause, controls, specimen archive, and save flows            |
 | [`simulation.ts`](../src/simulation.ts)                                                 | Seeded map and ecology, resources, forms, motes, and snapshots      |
 | [`weather.ts`](../src/weather.ts)                                                       | Cloud patches, sunlight, rain, and evaporation                      |
@@ -153,9 +156,22 @@ half of each viewport dimension, weighting weather patches by covered area. A fi
 Four cached stereo loops fade with those readings and zoom. They use different periods and
 have their own playback slots separate from the eight short effects. Pausing fades them out.
 
-Hiding the tab or muting stops active sounds and suspends the audio device. The mute setting
-and the world and interface levels live in local storage when available, separate from world
-saves. Audio uses no simulation randomness.
+A worker synthesizes the four stereo layers on first use and transfers each channel's sample
+array to the main thread. Only the game can start playback. On browsers without worker
+support, the game builds each layer locally as needed. A menu preview can request rain
+immediately and schedules its own fade and stop.
+
+Hiding the tab or muting stops active sounds and suspends the audio device. The mute and
+quiet switches and four independent volume levels live in local storage when available.
+Existing World volume preferences supply the initial Actions, Ecology and Ambience levels.
+Quiet mode softens each channel and limits automatic cues to milestones at least 1.6 seconds
+apart. Audio uses no simulation randomness and settings stay separate from world saves.
+
+World statistics samples an analyser every 150 ms while the panel is visible. A side branch
+from the shared output gain measures peak and RMS of the mono mix relative to digital full
+scale. Closing the panel disconnects the analyser. Counters track effects skipped by timing
+or priority separately from short sounds lost to the voice limit or a playback error.
+They reset on a new or restored world.
 
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains

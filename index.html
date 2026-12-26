@@ -51,6 +51,25 @@
               <span><small>Energy</small><b id="energy-value">0%</b></span>
               <span><small>Tick</small><b id="tick-count">0</b></span>
               <span><small>FPS</small><b id="fps-value">–</b></span>
+              <div class="audio-stats-title">Sound</div>
+              <span title="Active short sounds"
+                ><small>Voices</small><b id="sound-voices">–</b></span
+              >
+              <span title="Events skipped to space out sounds"
+                ><small>Skipped</small><b id="sound-skipped">–</b></span
+              >
+              <span title="Peak of the mono mix in dBFS"
+                ><small>Peak</small><b id="sound-peak">–</b></span
+              >
+              <span title="Active environmental loops"
+                ><small>Layers</small><b id="sound-layers">–</b></span
+              >
+              <span title="Effects lost to voice limits or playback errors"
+                ><small>Dropped</small><b id="sound-dropped">–</b></span
+              >
+              <span title="Root mean square level of the mono mix in dBFS"
+                ><small>RMS</small><b id="sound-rms">–</b></span
+              >
             </div>
           </details>
           <div class="telemetry">
@@ -437,13 +456,40 @@
           <div class="control-list">
             <details class="sound-settings">
               <summary>Sound effects</summary>
-              <button class="sound-toggle" type="button" aria-pressed="true" aria-label="All sound">
-                All sound
-                <span class="sound-on">On</span><span class="sound-off">Off</span>
-              </button>
+              <div class="sound-switches">
+                <button
+                  class="sound-toggle"
+                  type="button"
+                  aria-pressed="true"
+                  aria-label="All sound"
+                >
+                  All sound
+                  <span class="sound-on">On</span><span class="sound-off">Off</span>
+                </button>
+                <button
+                  id="quiet-mode"
+                  type="button"
+                  aria-pressed="false"
+                  aria-label="Quiet mode"
+                  aria-describedby="quiet-help"
+                >
+                  Quiet mode
+                  <span class="sound-on">On</span><span class="sound-off">Off</span>
+                </button>
+              </div>
               <label>
-                World
-                <input type="range" id="world-volume" min="0" max="100" step="5" value="100" />
+                Actions
+                <input type="range" id="actions-volume" min="0" max="100" step="5" value="100" />
+                <span aria-hidden="true">100%</span>
+              </label>
+              <label>
+                Ecology
+                <input type="range" id="ecology-volume" min="0" max="100" step="5" value="100" />
+                <span aria-hidden="true">100%</span>
+              </label>
+              <label>
+                Ambience
+                <input type="range" id="ambience-volume" min="0" max="100" step="5" value="100" />
                 <span aria-hidden="true">100%</span>
               </label>
               <label>
@@ -451,9 +497,13 @@
                 <input type="range" id="interface-volume" min="0" max="100" step="5" value="100" />
                 <span aria-hidden="true">100%</span>
               </label>
+              <p id="quiet-help">
+                Quiet mode softens all sounds and skips routine activity, cursor movement and zoom.
+                You’ll still hear commands and milestones such as hatching.
+              </p>
               <p>
-                Zoom in to hear nearby activity, wind, water and rustling fields. Menu and selection
-                sounds stay at the same volume. Use the speaker beside Controls to mute both.
+                Ecology includes specimen voices. Ambience covers wind, rain, water and grass. Zoom
+                in to hear the world more clearly. Interface volume stays steady.
               </p>
             </details>
             <details open>
