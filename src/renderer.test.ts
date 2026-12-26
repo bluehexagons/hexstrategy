@@ -56,6 +56,21 @@ describe("calculateHexSize", () => {
 });
 
 describe("camera", () => {
+  it("weights rain by the area a shower occupies around the camera", () => {
+    const { renderer, world } = cameraFixture();
+    for (const patch of world.weather.patches) patch.rain = 0;
+    const center = { column: 49, row: 33 };
+    world.weather.at(center).rain = 0.012;
+    renderer.centerOn(center);
+    const partial = renderer.rainAtCamera(world);
+    expect(partial).toBeGreaterThan(0);
+    expect(partial).toBeLessThan(0.012);
+    renderer.zoomAt(12, { x: 160, y: 320 });
+    expect(renderer.rainAtCamera(world)).toBeCloseTo(0.012, 6);
+    renderer.centerOn({ column: 60, row: 33 });
+    expect(renderer.rainAtCamera(world)).toBe(0);
+  });
+
   it("preserves the targeted hex and close-up scale through camera restore", () => {
     const { renderer, world } = cameraFixture();
     const point = { x: 140, y: 300 };
@@ -161,6 +176,9 @@ describe("board feedback", () => {
     expect(renderer.showEvent("mature", adjacent, 0)?.x).toBeGreaterThan(0);
     renderer.zoomAt(100, point);
     expect(renderer.camera.zoomFraction).toBe(1);
+    expect(renderer.showEvent("landing", center, 0)?.delayMs).toBe(180);
+    expect(renderer.showEvent("splash", center, 0)?.delayMs).toBe(180);
+    expect(renderer.showEvent("mature", center, 0)?.delayMs).toBe(0);
     const outside = { column: 50, row: 32 };
     expect(renderer.showEvent("mature", outside, 0)).toBeUndefined();
     const arrival = renderer.showEvent("water-flow", outside, 0, adjacent);

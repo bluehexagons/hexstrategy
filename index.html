@@ -435,6 +435,27 @@
             ← Back
           </button>
           <div class="control-list">
+            <details class="sound-settings">
+              <summary>Sound effects</summary>
+              <button class="sound-toggle" type="button" aria-pressed="true" aria-label="All sound">
+                All sound
+                <span class="sound-on">On</span><span class="sound-off">Off</span>
+              </button>
+              <label>
+                World
+                <input type="range" id="world-volume" min="0" max="100" step="5" value="100" />
+                <span aria-hidden="true">100%</span>
+              </label>
+              <label>
+                Interface
+                <input type="range" id="interface-volume" min="0" max="100" step="5" value="100" />
+                <span aria-hidden="true">100%</span>
+              </label>
+              <p>
+                Zoom in to hear nearby activity and rain more clearly. Menu and selection sounds
+                stay at the same volume. Use the speaker beside Controls to mute both.
+              </p>
+            </details>
             <details open>
               <summary>Select</summary>
               <p>
@@ -509,14 +530,6 @@
                 play.
               </p>
               <p><kbd>P</kbd> toggles the world clock. <kbd>Esc</kbd> opens the game menu.</p>
-            </details>
-            <details>
-              <summary>Sound effects</summary>
-              <p>
-                Use the speaker beside Controls on the title or pause menu to turn sound on or off.
-                Zoom in to hear nearby activity more clearly. Zoom out to soften the sounds of the
-                world. Menu and selection sounds stay at the same volume.
-              </p>
             </details>
             <details>
               <summary>Save</summary>

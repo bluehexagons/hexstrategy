@@ -7,11 +7,15 @@
 
 Use ↑ and ↓ on the title or pause menu and press Enter to choose. Open **Controls** and expand a topic for help. Press Esc to go back.
 
-Use the **speaker beside Controls** on either menu to turn sound effects on or off. Your browser
-remembers the setting when storage is available. Zoom in to hear nearby activity more clearly,
-from hatching eggs to splashes in pools. Zoom out for a quieter view. Each successful cell action
-makes one sound for the whole selection, even while the world clock is paused. Menus, selection,
-and camera controls stay at the same volume at every zoom level.
+Open **Controls → Sound effects** on the title or pause menu to set two volumes. **World** covers
+cell actions, nearby activity and rain. **Interface** covers menus, selection and camera controls.
+Adjust a slider to hear a sample. The speaker beside **Controls** mutes both without changing the
+levels. Your browser remembers these settings when storage is available.
+
+Zoom in to hear hatching eggs, water transfers and the patter of rain near the center of the
+board. Zoom out for a quieter view. Interface volume stays steady as you zoom. Pausing the
+world stops the rain sound. Each successful cell action still makes one sound for the whole
+selection.
 
 ## Work with a cell
 

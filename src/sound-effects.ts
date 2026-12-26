@@ -49,6 +49,11 @@ export const effects = {
   mote: [tone(690, 990, 165, 0.42), tone(1380, 1490, 96, 0.12)],
   shimmer: [tone(784, 786, 300, 0.34), tone(1175, 1170, 290, 0.23, 25)],
   flow: [noise(620, 295, 0.38), tone(205, 293, 260, 0.32)],
+  bubble: [tone(275, 580, 96, 0.45), tone(380, 690, 85, 0.26, 62)],
+  rustle: [noise(1600, 95, 0.6), noise(1100, 144, 0.43, 49), tone(223, 133, 91, 0.2)],
+  crystal: [tone(1175, 1175, 200, 0.31), tone(1775, 1760, 137, 0.18, 35), noise(3800, 66, 0.32)],
+  exchange: [tone(395, 590, 134, 0.4), tone(594, 392, 160, 0.36, 93)],
+  fade: [tone(695, 330, 240, 0.31), noise(1200, 265, 0.38)],
 };
 
 export type Effect = keyof typeof effects;

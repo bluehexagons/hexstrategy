@@ -597,6 +597,47 @@ button.primary:not(:disabled) {
   font-size: 14px;
   line-height: 1.5;
 }
+.sound-settings .sound-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #1b2523;
+  font-weight: 620;
+}
+.sound-settings .sound-on {
+  color: var(--acid);
+}
+.sound-settings .sound-off {
+  color: var(--muted);
+}
+.sound-settings label {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr) 4ch;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.sound-settings input {
+  width: 100%;
+  margin: 0;
+  height: 44px;
+  accent-color: var(--acid);
+  cursor: pointer;
+  scroll-margin-top: 60px;
+}
+.sound-settings label span {
+  font: 13px var(--mono);
+  text-align: right;
+  color: var(--cyan);
+}
+.sound-settings p {
+  margin-top: 6px;
+}
 #controls-back-button {
   position: sticky;
   top: 4px;

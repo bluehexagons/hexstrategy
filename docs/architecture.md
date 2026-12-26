@@ -10,6 +10,7 @@
 | [`main.ts`](../src/main.ts)                                                         | Input, camera commands, game loop, selection, and inspector updates |
 | [`cell-activity.ts`](../src/cell-activity.ts)                                       | Per-hex event history and event descriptions                        |
 | [`sound.ts`](../src/sound.ts) and [`sound-effects.ts`](../src/sound-effects.ts)     | Web Audio playback, camera mixing and procedural effect synthesis   |
+| [`sound-controls.ts`](../src/sound-controls.ts) and [`rain.ts`](../src/rain.ts)     | Audio preferences and input, stereo rain synthesis                  |
 | [`menus.ts`](../src/menus.ts)                                                       | Title, pause, controls, specimen archive, and save flows            |
 | [`simulation.ts`](../src/simulation.ts)                                             | Seeded map and ecology, resources, forms, motes, and snapshots      |
 | [`weather.ts`](../src/weather.ts)                                                   | Cloud patches, sunlight, rain, and evaporation                      |
@@ -120,7 +121,9 @@ same tick are grouped. This history lasts for the current play session and reset
 created or restored. The snapshot’s `activity` field holds legacy simulation messages. The
 inspector reads its event history from `CellActivity`.
 
-The renderer returns the position of a visible event relative to the viewport center.
+The renderer returns the position of a visible event relative to the viewport center and the
+delay before its mark appears. Landing and splash sounds follow this delay unless reduced
+motion is enabled.
 `GameSound` uses this position to pan and attenuate sounds. It takes one prominent event
 per frame across any catch-up ticks. It skips effects still on cooldown before ranking events
 so a recently played sound cannot mask a different one.
@@ -128,12 +131,19 @@ A successful player command plays once for the whole selection and takes precede
 its secondary events. Both use a logarithmic zoom fraction between the camera limits.
 
 Short pitch sweeps and filtered noise are synthesized once per effect at the device sample rate.
-Web Audio starts on user input and reuses those buffers. Interface sounds have a fixed gain
+Web Audio starts on user input and reuses those buffers. Interface sounds ignore camera zoom
 and share a timer for both directions of each continuous gesture. During device startup,
 only the latest input can play and it expires after 200 ms. Playback failures leave the
 interface and frame loop running.
-Hiding the tab or muting stops active sounds and suspends the audio device. The sound preference
-lives in local storage when available, separate from world saves. Audio uses no simulation randomness.
+
+After each frame that advances the simulation, the renderer averages rainfall in the central
+half of each viewport dimension, weighting weather patches by covered area. This controls a
+single filtered stereo noise loop with scattered droplet impacts. It fades with rainfall and
+zoom, and stops over dry terrain or when the world clock pauses.
+
+Hiding the tab or muting stops active sounds and suspends the audio device. The mute setting
+and the world and interface levels live in local storage when available, separate from world
+saves. Audio uses no simulation randomness.
 
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains

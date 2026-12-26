@@ -34,7 +34,8 @@ import {
   type WorldObjectKind,
 } from "./simulation";
 import { setupMenus } from "./menus";
-import { setupSound, type CellAction } from "./sound";
+import type { CellAction } from "./sound";
+import { setupSound } from "./sound-controls";
 import type { SavedGame } from "./saves";
 import {
   sunlightPercent,
@@ -992,6 +993,7 @@ function runReleaseCacheAction(keys: string[]): void {
 
 function togglePause(): void {
   simulation.setPaused(!simulation.paused);
+  if (simulation.paused) sound.setRain(0, 0);
   sound.playUI(simulation.paused ? "pause" : "resume");
   resetFrameClock();
   if (simulation.paused) fpsValue.textContent = "–";
@@ -1014,7 +1016,7 @@ function startWorld(saved?: SavedGame): void {
   simulation.onEvent = (kind, cell, target) => {
     cellActivity.record(kind, simulation.ticks, cell, target);
     const position = renderer.showEvent(kind, cell, performance.now(), target);
-    if (position) sound.observe(kind, position);
+    if (position) sound.observe(kind, position, reducedMotionQuery.matches ? 0 : position.delayMs);
   };
   armSpecimen();
   hoveredKey = null;
@@ -1853,7 +1855,9 @@ function frame(time: number): void {
   previousFrame = time;
   const processedTicks = simulation.advance(elapsed);
   if (processedTicks > 0) {
-    sound.playWorld(renderer.camera.zoomFraction);
+    const { zoomFraction } = renderer.camera;
+    sound.playWorld(zoomFraction);
+    sound.setRain(renderer.rainAtCamera(simulation), zoomFraction);
     syncInterface();
   }
   const animate = !simulation.paused && !reducedMotionQuery.matches;

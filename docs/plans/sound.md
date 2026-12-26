@@ -1,6 +1,6 @@
 # Procedural sound
 
-**Status** · In progress
+**Status** · Done
 
 ## Goal
 
@@ -39,6 +39,13 @@ the zoom range. Confirmation after unmuting waits for the audio device to resume
 The follow-up review of `99709bb` and `5a780f4` found that a failed audio source could
 interrupt selection, repeated zoom reversals could exhaust playback capacity, and lineage
 location played two cues. Chromium reproduced each issue and verified the fixes. A delayed
-device also played the first menu navigation sound after startup.
+device also played the first menu navigation sound after startup. These fixes shipped in
+`6a85352`.
+
+The last pass added separate world and interface levels, local rain, and cues for smaller
+events such as salt crystallizing and motes fading. Chromium verified keyboard and touch
+volume changes and restored the levels on reload. With seed 116, rain fell silent over dry
+terrain, on pause and in the menu. With seed 35, a landing used the animated mark's 180 ms
+delay and played immediately with reduced motion.
 
 See the [field guide](../field-guide.md) and [rendering and input notes](../architecture.md#rendering-and-input).

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { rainChannel } from "./rain";
 import { GameSound } from "./sound";
 import { effects, synthesize } from "./sound-effects";
+import { HEAVY_RAIN } from "./weather";
 
 function audioFixture() {
   const start = vi.fn();
@@ -20,7 +22,10 @@ function audioFixture() {
         connect: vi.fn(),
       }),
     ),
-    createGain: vi.fn(() => ({ gain: { value: 0 }, connect: (node: unknown) => node })),
+    createGain: vi.fn(() => ({
+      gain: { value: 0, setTargetAtTime: vi.fn() },
+      connect: (node: unknown) => node,
+    })),
     createStereoPanner: vi.fn(() => ({ pan: { value: 0 }, connect: vi.fn() })),
   };
   const device = vi.fn(function () {
@@ -41,6 +46,21 @@ function audioFixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("synthesized effects", () => {
+  it("builds distinct, bounded rain channels without consuming random draws", () => {
+    const random = vi.spyOn(Math, "random");
+    const left = rainChannel(0);
+    const right = rainChannel(1);
+    const calls = random.mock.calls.length;
+    random.mockRestore();
+    expect(calls).toBe(0);
+    expect(left.some((sample, index) => sample !== right[index])).toBe(true);
+    for (const samples of [left, right]) {
+      const peak = samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+      expect(peak).toBeGreaterThan(0.2);
+      expect(peak).toBeLessThan(1);
+    }
+  });
+
   it("generates short, audible buffers with quiet edges and headroom", () => {
     const rate = 44100;
     for (const [name, layers] of Object.entries(effects)) {
@@ -57,6 +77,50 @@ describe("synthesized effects", () => {
 
 describe("game sound", () => {
   const center = { x: 0, y: 0 };
+
+  it("can turn down either channel independently, including automatic effects", async () => {
+    const { sound, start, gains } = audioFixture();
+    await sound.unlock();
+    sound.volume.world = 0;
+    sound.volume.interface = 0.5;
+    sound.observe("hatch", center);
+    sound.playWorld(1);
+    sound.playWorld(1, "pulse");
+    sound.setRain(HEAVY_RAIN, 1);
+    sound.playUI("click");
+    expect(start).toHaveBeenCalledOnce();
+    expect(gains()[0]).toBeCloseTo(0.07);
+    sound.volume.interface = 0;
+    sound.volume.world = 0.5;
+    sound.playUI("select");
+    sound.playWorld(1, "collect");
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(gains()[1]).toBeCloseTo(0.15);
+  });
+
+  it("fades one rain loop with weather and zoom, then reuses its buffer after a dry spell", async () => {
+    const { sound, context, start, stop } = audioFixture();
+    await sound.unlock();
+    sound.setRain(0, 1);
+    expect(start).not.toHaveBeenCalled();
+    sound.setRain(HEAVY_RAIN / 2, 0);
+    sound.setRain(HEAVY_RAIN, 0);
+    sound.setRain(HEAVY_RAIN, 1);
+    const levels = context.createGain.mock.results[0]!.value.gain.setTargetAtTime.mock.calls;
+    expect(levels[0]?.[0]).toBeGreaterThan(0);
+    expect(levels[1]?.[0]).toBeGreaterThan(levels[0]?.[0]);
+    expect(levels[2]?.[0]).toBeGreaterThan(levels[1]?.[0]);
+    expect(start).toHaveBeenCalledOnce();
+    sound.setRain(0, 1);
+    expect(levels.at(-1)?.[0]).toBe(0);
+    expect(stop).toHaveBeenCalledOnce();
+    sound.setRain(HEAVY_RAIN, 1);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(context.createBuffer).toHaveBeenCalledOnce();
+    sound.setActive(false);
+    sound.setRain(HEAVY_RAIN, 1);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
 
   it("opens one device on demand and reuses the same effect at increasing zoom levels", async () => {
     const { sound, device, start, context, gains } = audioFixture();
@@ -105,6 +169,20 @@ describe("game sound", () => {
     sound.playWorld(1);
     expect(start).toHaveBeenCalledTimes(2);
     expect(context.createStereoPanner.mock.results[0]?.value.pan.value).toBeGreaterThan(0);
+  });
+
+  it("schedules impacts on the audio clock and cancels them when the board closes", async () => {
+    const { sound, context, start, stop } = audioFixture();
+    await sound.unlock();
+    context.currentTime = 4;
+    sound.observe("landing", center, 180);
+    sound.playWorld(1);
+    expect(start).toHaveBeenCalledWith(4.18);
+    sound.silence();
+    expect(stop).toHaveBeenCalledOnce();
+    sound.observe("splash", center, 0);
+    sound.playWorld(1);
+    expect(start).toHaveBeenLastCalledWith(4);
   });
 
   it("isolates playback errors and never tries to stop a voice that failed to start", async () => {

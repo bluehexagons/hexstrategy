@@ -651,13 +651,14 @@ export class BoardRenderer {
     );
   }
 
-  // Return the visible endpoint relative to the viewport center, with edges at ±1.
+  // Report the visible endpoint (viewport edges at ±1) and the delay before
+  // its animated mark appears. Reduced motion shows the mark immediately.
   showEvent(
     kind: WorldEventKind,
     cell: HexCoordinate,
     time: number,
     target?: HexCoordinate,
-  ): Point | undefined {
+  ): (Point & { delayMs: number }) | undefined {
     const detail = EVENT_STYLES[kind].detail;
     if (detail && this.hexSize < DETAIL_HEX_SIZE) return undefined;
     let point = this.center(cell);
@@ -673,7 +674,11 @@ export class BoardRenderer {
       effects.delete(effects.keys().next().value!);
     }
     effects.set(key, { kind, cell, target, startedAt: time });
-    return { x: (2 * point.x) / this.width - 1, y: (2 * point.y) / this.height - 1 };
+    return {
+      x: (2 * point.x) / this.width - 1,
+      y: (2 * point.y) / this.height - 1,
+      delayMs: (EVENT_STYLES[kind].delay ?? 0) * EVENT_DURATION_MS,
+    };
   }
 
   highlightSelection(key: string, time: number): void {
@@ -1023,6 +1028,26 @@ export class BoardRenderer {
       column: Math.max(0, Math.min(simulation.columns - 1, column)),
       row: Math.max(0, Math.min(simulation.rows - 1, row)),
     })!;
+  }
+
+  // Average rainfall over the middle half of the viewport. Partial patches
+  // enter and leave gradually as the camera crosses a shower's edge.
+  rainAtCamera(simulation: Simulation): number {
+    const { left, top, patchWidth, patchHeight } = this.rainGrid(simulation);
+    const { rows, columns, patches } = simulation.weather;
+    const x0 = (this.width * 0.25 - left) / patchWidth;
+    const x1 = (this.width * 0.75 - left) / patchWidth;
+    const y0 = (this.height * 0.25 - top) / patchHeight;
+    const y1 = (this.height * 0.75 - top) / patchHeight;
+    let total = 0;
+    for (let y = Math.max(0, Math.floor(y0)); y < Math.min(rows, y1); y++) {
+      const height = Math.min(y + 1, y1) - Math.max(y, y0);
+      for (let x = Math.max(0, Math.floor(x0)); x < Math.min(columns, x1); x++) {
+        const width = Math.min(x + 1, x1) - Math.max(x, x0);
+        total += patches[y * columns + x]!.rain * width * height;
+      }
+    }
+    return total / ((x1 - x0) * (y1 - y0));
   }
 
   private coordinateAtPoint(x: number, y: number): HexCoordinate {
@@ -1502,16 +1527,23 @@ export class BoardRenderer {
     context.restore();
   }
 
-  private drawRain(world: Simulation, time: number): void {
-    const { context, hexSize, origin } = this;
+  private rainGrid(world: Simulation) {
+    const { hexSize, origin } = this;
     const board = this.boardBounds(world);
-    const left = origin.x + board.minimumX * hexSize;
-    const top = origin.y + board.minimumY * hexSize;
+    return {
+      left: origin.x + board.minimumX * hexSize,
+      top: origin.y + board.minimumY * hexSize,
+      patchWidth: WEATHER_PATCH_SIZE * SQRT_THREE * hexSize,
+      patchHeight: WEATHER_PATCH_SIZE * 1.5 * hexSize,
+    };
+  }
+
+  private drawRain(world: Simulation, time: number): void {
+    const { context, hexSize } = this;
+    const { left, top, patchWidth, patchHeight } = this.rainGrid(world);
     context.save();
     context.globalCompositeOperation = "source-atop";
     const { columns, rows, patches } = world.weather;
-    const patchWidth = WEATHER_PATCH_SIZE * SQRT_THREE * hexSize;
-    const patchHeight = WEATHER_PATCH_SIZE * 1.5 * hexSize;
     context.beginPath();
     for (let row = 0; row < rows; row += 1) {
       const y = top + row * patchHeight;
