@@ -1,6 +1,6 @@
 # Procedural sound
 
-**Status** · Done
+**Status** · In progress
 
 ## Goal
 
@@ -19,6 +19,21 @@ simulation randomness and saves.
 3. Review rapid gestures, device startup and failure, menu routing and repeated world sounds.
 4. Give players separate control of world and interface volume. Distinguish quieter events and
    make rainfall audible near the camera. Verify that weather sounds stop with the world.
+
+## Soundscape follow-up
+
+Build on the first four passes through `79e3341`. Keep the mix comfortable over long sessions
+and give players a way to hear how a habitat and its inhabitants change.
+
+1. Give important events room in a busy mix and soften overlapping repetitions.
+2. Blend wind, water and field ambience with local weather as the camera moves.
+3. Derive voices from inherited form traits, including pollen contributions.
+4. Fade activity near screen edges and position commands over successful cells.
+5. Add independent ecology and ambience levels and a quiet mode.
+6. Show voice use, event drops and signal levels on demand. Check bounds in a dense world.
+
+Verify camera transitions, paused play, inheritance, settings and diagnostics with deterministic
+fixtures and the development preview. Keep sound generation independent of world state changes.
 
 ## Verification
 
@@ -47,5 +62,9 @@ events such as salt crystallizing and motes fading. Chromium verified keyboard a
 volume changes and restored the levels on reload. With seed 116, rain fell silent over dry
 terrain, on pause and in the menu. With seed 35, a landing used the animated mark's 180 ms
 delay and played immediately with reduced motion.
+
+The first two soundscape passes added event priorities, overlap control and local ambience.
+In Chromium, seed 116 activated all four stereo loops and the output fell silent on pause.
+Camera tests covered clouds, wet ground and the contrast between fields and ridges.
 
 See the [field guide](../field-guide.md) and [rendering and input notes](../architecture.md#rendering-and-input).

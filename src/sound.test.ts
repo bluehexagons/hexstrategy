@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { rainChannel } from "./rain";
+import { ambienceChannel, layers as ambienceLayers } from "./ambience";
 import { GameSound } from "./sound";
 import { effects, synthesize } from "./sound-effects";
-import { HEAVY_RAIN } from "./weather";
 
 function audioFixture() {
   const start = vi.fn();
@@ -46,20 +45,23 @@ function audioFixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("synthesized effects", () => {
-  it("builds distinct, bounded rain channels without consuming random draws", () => {
-    const random = vi.spyOn(Math, "random");
-    const left = rainChannel(0);
-    const right = rainChannel(1);
-    const calls = random.mock.calls.length;
-    random.mockRestore();
-    expect(calls).toBe(0);
-    expect(left.some((sample, index) => sample !== right[index])).toBe(true);
-    for (const samples of [left, right]) {
-      const peak = samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
-      expect(peak).toBeGreaterThan(0.2);
-      expect(peak).toBeLessThan(1);
-    }
-  });
+  it.each(ambienceLayers)(
+    "builds distinct, bounded %s channels without consuming random draws",
+    (layer) => {
+      const random = vi.spyOn(Math, "random");
+      const left = ambienceChannel(layer, 0);
+      const right = ambienceChannel(layer, 1);
+      const calls = random.mock.calls.length;
+      random.mockRestore();
+      expect(calls).toBe(0);
+      expect(left.some((sample, index) => sample !== right[index])).toBe(true);
+      for (const samples of [left, right]) {
+        const peak = samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+        expect(peak).toBeGreaterThan(0.2);
+        expect(peak).toBeLessThan(1);
+      }
+    },
+  );
 
   it("generates short, audible buffers with quiet edges and headroom", () => {
     const rate = 44100;
@@ -77,6 +79,7 @@ describe("synthesized effects", () => {
 
 describe("game sound", () => {
   const center = { x: 0, y: 0 };
+  const shower = { rain: 0.7, wind: 0, field: 0, water: 0 };
 
   it("can turn down either channel independently, including automatic effects", async () => {
     const { sound, start, gains } = audioFixture();
@@ -86,7 +89,7 @@ describe("game sound", () => {
     sound.observe("hatch", center);
     sound.playWorld(1);
     sound.playWorld(1, "pulse");
-    sound.setRain(HEAVY_RAIN, 1);
+    sound.setAmbience(shower, 1);
     sound.playUI("click");
     expect(start).toHaveBeenCalledOnce();
     expect(gains()[0]).toBeCloseTo(0.07);
@@ -101,25 +104,40 @@ describe("game sound", () => {
   it("fades one rain loop with weather and zoom, then reuses its buffer after a dry spell", async () => {
     const { sound, context, start, stop } = audioFixture();
     await sound.unlock();
-    sound.setRain(0, 1);
+    sound.setAmbience();
     expect(start).not.toHaveBeenCalled();
-    sound.setRain(HEAVY_RAIN / 2, 0);
-    sound.setRain(HEAVY_RAIN, 0);
-    sound.setRain(HEAVY_RAIN, 1);
+    sound.setAmbience({ ...shower, rain: 0.5 }, 0);
+    sound.setAmbience(shower, 0);
+    sound.setAmbience(shower, 1);
     const levels = context.createGain.mock.results[0]!.value.gain.setTargetAtTime.mock.calls;
     expect(levels[0]?.[0]).toBeGreaterThan(0);
     expect(levels[1]?.[0]).toBeGreaterThan(levels[0]?.[0]);
     expect(levels[2]?.[0]).toBeGreaterThan(levels[1]?.[0]);
     expect(start).toHaveBeenCalledOnce();
-    sound.setRain(0, 1);
+    sound.setAmbience();
     expect(levels.at(-1)?.[0]).toBe(0);
     expect(stop).toHaveBeenCalledOnce();
-    sound.setRain(HEAVY_RAIN, 1);
+    sound.setAmbience(shower, 1);
     expect(start).toHaveBeenCalledTimes(2);
     expect(context.createBuffer).toHaveBeenCalledOnce();
     sound.setActive(false);
-    sound.setRain(HEAVY_RAIN, 1);
+    sound.setAmbience(shower, 1);
     expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it("reserves independent layers without starving commands or restarting steady loops", async () => {
+    const { sound, context, start, stop } = audioFixture();
+    await sound.unlock();
+    const scene = { rain: 0.3, wind: 1, water: 0.6, field: 0.2 };
+    for (let i = 0; i < 10; i++) sound.setAmbience(scene, 1);
+    expect(context.createBuffer).toHaveBeenCalledTimes(4);
+    for (let i = 0; i < 15; i++) sound.playWorld(1, "pulse");
+    expect(start).toHaveBeenCalledTimes(12);
+    sound.setAmbience();
+    sound.setAmbience();
+    expect(stop).toHaveBeenCalledTimes(4);
+    sound.silence();
+    expect(stop).toHaveBeenCalledTimes(16);
   });
 
   it("opens one device on demand and reuses the same effect at increasing zoom levels", async () => {
@@ -128,7 +146,10 @@ describe("game sound", () => {
     expect(device).not.toHaveBeenCalled();
     await sound.unlock();
     await sound.unlock();
-    for (const zoom of [0, 0.5, 1]) sound.playWorld(zoom, "seed");
+    for (const zoom of [0, 0.5, 1]) {
+      sound.playWorld(zoom, "seed");
+      context.createBufferSource.mock.results.at(-1)?.value.dispatchEvent(new Event("ended"));
+    }
     expect(device).toHaveBeenCalledOnce();
     expect(context.createBuffer).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledTimes(3);
@@ -145,6 +166,8 @@ describe("game sound", () => {
     for (let i = 0; i < 30; i++) sound.playUI("select");
     expect(start).toHaveBeenCalledTimes(2);
     context.currentTime = 0.5;
+    for (const source of context.createBufferSource.mock.results)
+      source.value.dispatchEvent(new Event("ended"));
     sound.playWorld(1, "pulse");
     sound.playUI("select");
     expect(gains()[1]).toBeGreaterThan(0);
@@ -156,6 +179,37 @@ describe("game sound", () => {
     expect(start).toHaveBeenCalledTimes(5);
     sound.playWorld(1, "pulse");
     expect(start).toHaveBeenCalledTimes(6);
+  });
+
+  it("leaves space for a milestone between routine events and ranks it above nearby traffic", async () => {
+    const { sound, context, start } = audioFixture();
+    await sound.unlock();
+    sound.observe("water-flow", center);
+    sound.playWorld(1);
+    context.currentTime = 0.5;
+    sound.observe("landing", center);
+    sound.playWorld(1);
+    expect(start).toHaveBeenCalledOnce();
+    sound.observe("mature", center);
+    sound.playWorld(1);
+    expect(start).toHaveBeenCalledTimes(2);
+    context.currentTime = 1;
+    sound.observe("splash", center);
+    sound.observe("pollen", { x: 0.6, y: 0 });
+    sound.playWorld(1);
+    expect(context.createStereoPanner).toHaveBeenCalledOnce();
+  });
+
+  it("varies repeated commands and restores their full gain after the overlap", async () => {
+    const { sound, context, gains } = audioFixture();
+    await sound.unlock();
+    for (let i = 0; i < 3; i++) sound.playWorld(1, "collect");
+    expect(gains()[2]).toBeLessThan(gains()[1]);
+    const sources = context.createBufferSource.mock.results;
+    expect(sources[0]?.value.playbackRate.value).not.toBe(sources[1]?.value.playbackRate.value);
+    for (const source of sources) source.value.dispatchEvent(new Event("ended"));
+    sound.playWorld(1, "collect");
+    expect(gains()[3]).toBe(gains()[0]);
   });
 
   it("lets another visible event play while a louder effect is on cooldown", async () => {
@@ -241,7 +295,7 @@ describe("game sound", () => {
     expect(start).toHaveBeenCalledTimes(2);
     sound.observe("splash", center);
     sound.playWorld(0);
-    context.currentTime = 4;
+    context.currentTime = 5;
     sound.observe("splash", center);
     sound.playWorld(1);
     expect(gains()[3]).toBeGreaterThan(gains()[2]);

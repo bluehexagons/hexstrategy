@@ -71,6 +71,32 @@ describe("camera", () => {
     expect(renderer.rainAtCamera(world)).toBe(0);
   });
 
+  it("tracks local habitat, water and weather under the camera", () => {
+    const { renderer, world } = cameraFixture();
+    renderer.zoomAt(30, { x: 160, y: 320 });
+    const find = (terrain: string) =>
+      [...world.cells.values()].find(
+        (c) => c.terrain === terrain && c.column > 10 && c.column < 80 && c.row > 10 && c.row < 50,
+      )!;
+    const field = find("field");
+    const ridge = find("ridge");
+    for (const patch of world.weather.patches)
+      Object.assign(patch, { rain: 0, cover: 0, sunlight: 1 });
+    renderer.centerOn(field);
+    const dry = renderer.soundscape(world);
+    expect(dry.field).toBeGreaterThan(0.4);
+    field.surfaceWater = 0.08;
+    expect(renderer.soundscape(world).water).toBeGreaterThan(dry.water);
+    renderer.centerOn(ridge);
+    const exposed = renderer.soundscape(world);
+    expect(exposed.wind).toBeGreaterThan(dry.wind);
+    expect(exposed.field).toBeLessThan(dry.field);
+    Object.assign(world.weather.at(ridge), { rain: 0.02, cover: 1, sunlight: 0 });
+    const wet = renderer.soundscape(world);
+    expect(wet.rain).toBeGreaterThan(0);
+    expect(wet.wind).toBeGreaterThan(exposed.wind);
+  });
+
   it("preserves the targeted hex and close-up scale through camera restore", () => {
     const { renderer, world } = cameraFixture();
     const point = { x: 140, y: 300 };

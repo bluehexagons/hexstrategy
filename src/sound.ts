@@ -1,9 +1,8 @@
 import { clamp, hashNoise } from "./noise";
-import { rainBuffer } from "./rain";
+import { ambienceBuffer, layers, type Layer, type Soundscape } from "./ambience";
 import type { Point } from "./renderer";
 import type { WorldEventKind } from "./simulation";
 import { effects, synthesize, type Effect, type InterfaceEffect } from "./sound-effects";
-import { HEAVY_RAIN } from "./weather";
 
 export type CellAction = "seed" | "pulse" | "collect" | "clear" | "cache-release";
 const ecology: Partial<Record<WorldEventKind, [effect: Effect, level: number]>> = {
@@ -38,10 +37,19 @@ const ecology: Partial<Record<WorldEventKind, [effect: Effect, level: number]>> 
   "water-flow": ["bubble", 0.18],
 };
 
+const highlights = new Set<WorldEventKind>([
+  "mature",
+  "hatch",
+  "pollen",
+  "exchange",
+  "mote-settle",
+]);
 const MAX_VOICES = 8;
+const ambienceGain: Soundscape = { rain: 0.038, wind: 0.024, water: 0.034, field: 0.028 };
 
 interface WorldCue {
   effect: Effect;
+  highlight: boolean;
   level: number;
   pan: number;
   pitch: number;
@@ -52,12 +60,17 @@ export class GameSound {
   readonly volume = { world: 1, interface: 1 };
   private context?: AudioContext;
   private readonly buffers = new Map<Effect, AudioBuffer>();
-  private readonly voices = new Set<AudioBufferSourceNode>();
-  private rainSamples?: AudioBuffer;
-  private rain?: { source: AudioBufferSourceNode; level: AudioParam };
+  private readonly voices = new Map<AudioBufferSourceNode, Effect>();
+  private variation = 0;
+  private readonly loopBuffers = new Map<Layer, AudioBuffer>();
+  private readonly loops = new Map<
+    Layer,
+    { source: AudioBufferSourceNode; level: AudioParam; fading: boolean }
+  >();
   private pending?: WorldCue;
   private nextEvent = 0;
-  private readonly cooldowns = new Map<Effect, number>();
+  private nextRoutine = 0;
+  private readonly cooldowns = new Map<string, number>();
   private waiting?: { until: number; play: () => void };
   private active = true;
 
@@ -94,12 +107,13 @@ export class GameSound {
   }
 
   silence(): void {
-    this.rain = undefined;
+    for (const { source } of this.loops.values()) this.stop(source);
+    this.loops.clear();
     this.pending = undefined;
     this.waiting = undefined;
     this.cooldowns.clear();
-    this.nextEvent = 0;
-    for (const voice of this.voices) this.stop(voice);
+    this.nextEvent = this.nextRoutine = 0;
+    for (const voice of this.voices.keys()) this.stop(voice);
   }
 
   private stop(voice: AudioBufferSourceNode): void {
@@ -138,12 +152,17 @@ export class GameSound {
     if (!cue || !this.active || !this.volume.world || this.context?.state !== "running") return;
     const [effect, volume] = cue;
     const now = this.context.currentTime;
-    if (now < this.nextEvent || now < (this.cooldowns.get(effect) ?? 0)) return;
+    const highlight = highlights.has(kind);
+    if (now < this.nextEvent || (!highlight && now < this.nextRoutine)) return;
+    if (now < (this.cooldowns.get(highlight ? `highlight-${effect}` : effect) ?? 0)) return;
     const { x, y } = position;
     const level = volume / (1 + x * x + y * y);
-    if (this.pending && level <= this.pending.level) return;
+    // Prefer a nearby milestone without boosting its actual playback volume.
+    const score = level * (highlight ? 1.6 : 1);
+    if (this.pending && score <= this.pending.level * (this.pending.highlight ? 1.6 : 1)) return;
     this.pending = {
       effect,
+      highlight,
       level,
       delayMs,
       pan: clamp(x, -1, 1) * 0.7,
@@ -159,51 +178,76 @@ export class GameSound {
     if (action) {
       this.onInput((now) => {
         this.play(action, gain);
-        this.nextEvent = now + 0.38;
+        this.nextEvent = now + 0.5;
       });
     } else if (event && this.context?.state === "running") {
       const now = this.context.currentTime;
       this.play(event.effect, gain * event.level, event);
-      this.nextEvent = now + 0.38;
-      this.cooldowns.set(event.effect, now + 1.08);
+      const onset = now + event.delayMs / 1000;
+      this.nextEvent = onset + 0.38;
+      if (!event.highlight) this.nextRoutine = onset + 0.85;
+      this.cooldowns.set(
+        event.highlight ? `highlight-${event.effect}` : event.effect,
+        onset + (event.highlight ? 1.35 : 2.4),
+      );
     }
   }
 
-  // One stereo loop follows local showers independently of discrete events.
-  setRain(rainfall: number, zoomFraction: number): void {
+  get hearsAmbience(): boolean {
+    return this.active && this.context?.state === "running" && this.volume.world > 0;
+  }
+
+  // Reserve one loop per layer, separate from the short effect budget.
+  setAmbience(scene?: Soundscape, zoomFraction = 0): void {
     const context = this.context;
-    if (!this.active || context?.state !== "running") return;
-    const intensity = Math.sqrt(clamp(rainfall / (2 * HEAVY_RAIN)));
-    const level = intensity * (0.005 + 0.035 * zoomFraction) * this.volume.world;
-    const now = context.currentTime;
-    try {
-      if (level === 0) {
-        if (this.rain) {
-          this.rain.level.setTargetAtTime(0, now, 0.05);
-          this.rain.source.stop(now + 0.3);
-          this.rain = undefined;
-        }
-        return;
+    if (!context || context.state !== "running") return;
+    const scale = (0.14 + 0.86 * zoomFraction) * this.volume.world;
+    for (const layer of layers) {
+      const target = scene && this.active ? scene[layer] * ambienceGain[layer] * scale : 0;
+      try {
+        this.fadeLayer(context, layer, target);
+      } catch {
+        // A failed layer must leave the world clock and other layers running.
+        const loop = this.loops.get(layer);
+        if (loop) this.stop(loop.source);
+        this.loops.delete(layer);
       }
-      if (!this.rain) {
-        if (this.voices.size >= MAX_VOICES) return;
-        this.rainSamples ??= rainBuffer(context);
-        const source = context.createBufferSource();
-        source.buffer = this.rainSamples;
-        source.loop = true;
-        const gain = context.createGain();
-        gain.gain.value = 0;
-        source.connect(gain);
-        gain.connect(context.destination);
-        this.start(source);
-        this.rain = { source, level: gain.gain };
-      }
-      this.rain.level.setTargetAtTime(level, now, 0.12);
-    } catch {
-      // A failed weather effect must leave the world clock running.
-      if (this.rain) this.stop(this.rain.source);
-      this.rain = undefined;
     }
+  }
+
+  private fadeLayer(context: AudioContext, layer: Layer, target: number): void {
+    const now = context.currentTime;
+    let loop = this.loops.get(layer);
+    if (target <= 0) {
+      if (loop && !loop.fading) {
+        loop.level.setTargetAtTime(0, now, 0.05);
+        loop.source.stop(now + 0.3);
+        loop.fading = true;
+      }
+      return;
+    }
+    if (!loop || loop.fading) {
+      if (loop) this.stop(loop.source);
+      const source = context.createBufferSource();
+      source.buffer = this.loopBuffers.get(layer) ?? ambienceBuffer(context, layer);
+      this.loopBuffers.set(layer, source.buffer);
+      source.loop = true;
+      const gain = context.createGain();
+      gain.gain.value = 0;
+      source.connect(gain);
+      gain.connect(context.destination);
+      source.addEventListener(
+        "ended",
+        () => {
+          if (this.loops.get(layer)?.source === source) this.loops.delete(layer);
+        },
+        { once: true },
+      );
+      source.start();
+      loop = { source, level: gain.gain, fading: false };
+      this.loops.set(layer, loop);
+    }
+    loop.level.setTargetAtTime(target, now, 0.25);
   }
 
   private effectBuffer(context: AudioContext, effect: Effect): AudioBuffer {
@@ -223,24 +267,27 @@ export class GameSound {
       const when = context.currentTime + (event?.delayMs ?? 0) / 1000;
       const source = context.createBufferSource();
       source.buffer = this.effectBuffer(context, effect);
-      source.playbackRate.value = event?.pitch ?? 1;
+      // Slightly vary repeated inputs and taper overlapping copies of one sound.
+      source.playbackRate.value = event?.pitch ?? 0.975 + 0.05 * hashNoise(++this.variation, 0, 37);
+      let overlap = 0;
+      for (const playing of this.voices.values()) if (playing === effect) overlap++;
       const gain = context.createGain();
-      gain.gain.value = volume;
+      gain.gain.value = volume * 0.64 ** overlap;
       source.connect(gain);
       if (event?.pan && context.createStereoPanner) {
         const stereo = context.createStereoPanner();
         stereo.pan.value = event.pan;
         gain.connect(stereo).connect(context.destination);
       } else gain.connect(context.destination);
-      this.start(source, when);
+      this.start(source, effect, when);
     } catch {
       // Device or allocation errors must not interrupt input or the game loop.
     }
   }
 
-  private start(source: AudioBufferSourceNode, when = 0): void {
+  private start(source: AudioBufferSourceNode, effect: Effect, when = 0): void {
     source.addEventListener("ended", () => this.voices.delete(source), { once: true });
     source.start(when);
-    this.voices.add(source);
+    this.voices.set(source, effect);
   }
 }

@@ -1,3 +1,4 @@
+import type { Soundscape } from "./ambience";
 import { sizeCanvas } from "./canvas-size";
 import {
   collectibleForm,
@@ -19,11 +20,12 @@ import {
   type WorldEventKind,
 } from "./simulation";
 import { hexKey, neighbors, type HexCoordinate } from "./hex";
-import { hashNoise } from "./noise";
+import { clamp, hashNoise } from "./noise";
 import { engrave, terrainInk, traceContours } from "./landscape";
 import { paintColony, paintHabitat } from "./ecology-art";
 import { paintSpecimen } from "./specimen-art";
 import {
+  HEAVY_RAIN,
   WEATHER_LABELS,
   WEATHER_PATCH_SIZE,
   weatherCondition,
@@ -1028,6 +1030,36 @@ export class BoardRenderer {
       column: Math.max(0, Math.min(simulation.columns - 1, column)),
       row: Math.max(0, Math.min(simulation.rows - 1, row)),
     })!;
+  }
+
+  // Fixed screen samples bound the cost even with the entire map visible.
+  soundscape(simulation: Simulation): Soundscape {
+    const rain = Math.sqrt(clamp(this.rainAtCamera(simulation) / (2 * HEAVY_RAIN)));
+    let wind = 0;
+    let water = 0;
+    let field = 0;
+    for (let row = 0; row < 5; row++) {
+      for (let column = 0; column < 5; column++) {
+        const cell = this.cellAtPoint(
+          simulation,
+          this.width * (0.3 + column / 10),
+          this.height * (0.3 + row / 10),
+        );
+        if (!cell || cell.terrain === "void") continue;
+        const { cover, sunlight } = simulation.weather.at(cell);
+        const exposed = cell.terrain === "ridge" ? 1 : 0.32;
+        wind += exposed * (0.52 + 0.48 * cover);
+        const flow = clamp(cell.surfaceWater / (3 * VISIBLE_SURFACE_WATER));
+        water += Math.max(flow, cell.terrain === "basin" ? 0.4 * cell.hydration : 0);
+        if (cell.terrain === "field") field += (0.35 + 0.65 * sunlight) * (1 - flow);
+      }
+    }
+    return {
+      rain,
+      wind: wind / 25,
+      water: Math.sqrt(water / 25),
+      field: (field / 25) * (1 - rain),
+    };
   }
 
   // Average rainfall over the middle half of the viewport. Partial patches

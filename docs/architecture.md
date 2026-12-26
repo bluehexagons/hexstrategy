@@ -4,25 +4,25 @@
 
 ## Source map
 
-| Code                                                                                | Responsibility                                                      |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| [`index.html`](../index.html) and [`styles.css`](../src/styles.css)                 | Fullscreen board, HUD, inspector, and menus                         |
-| [`main.ts`](../src/main.ts)                                                         | Input, camera commands, game loop, selection, and inspector updates |
-| [`cell-activity.ts`](../src/cell-activity.ts)                                       | Per-hex event history and event descriptions                        |
-| [`sound.ts`](../src/sound.ts) and [`sound-effects.ts`](../src/sound-effects.ts)     | Web Audio playback, camera mixing and procedural effect synthesis   |
-| [`sound-controls.ts`](../src/sound-controls.ts) and [`rain.ts`](../src/rain.ts)     | Audio preferences and input, stereo rain synthesis                  |
-| [`menus.ts`](../src/menus.ts)                                                       | Title, pause, controls, specimen archive, and save flows            |
-| [`simulation.ts`](../src/simulation.ts)                                             | Seeded map and ecology, resources, forms, motes, and snapshots      |
-| [`weather.ts`](../src/weather.ts)                                                   | Cloud patches, sunlight, rain, and evaporation                      |
-| [`world-items.ts`](../src/world-items.ts)                                           | Item types and display names                                        |
-| [`hex.ts`](../src/hex.ts) and [`noise.ts`](../src/noise.ts)                         | Coordinates, neighbors, seeded noise, and numeric helpers           |
-| [`renderer.ts`](../src/renderer.ts) and [`specimen-art.ts`](../src/specimen-art.ts) | Canvas rendering, camera geometry, picking, overview, and form art  |
-| [`landscape.ts`](../src/landscape.ts) and [`ecology-art.ts`](../src/ecology-art.ts) | Habitat geometry, contour lines and colony lighting                 |
-| [`menu-art.ts`](../src/menu-art.ts)                                                 | Independent title garden, seed maps and animated specimen portraits |
-| [`morphology.ts`](../src/morphology.ts)                                             | Shared derivation of visible and behavioral traits                  |
-| [`canvas-size.ts`](../src/canvas-size.ts)                                           | Canvas resize ordering and allocation                               |
-| [`autosave.ts`](../src/autosave.ts)                                                 | Menu-aware autosave countdown                                       |
-| [`saves.ts`](../src/saves.ts)                                                       | IndexedDB schema, slot summaries, and transactional save access     |
+| Code                                                                                    | Responsibility                                                      |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [`index.html`](../index.html) and [`styles.css`](../src/styles.css)                     | Fullscreen board, HUD, inspector, and menus                         |
+| [`main.ts`](../src/main.ts)                                                             | Input, camera commands, game loop, selection, and inspector updates |
+| [`cell-activity.ts`](../src/cell-activity.ts)                                           | Per-hex event history and event descriptions                        |
+| [`sound.ts`](../src/sound.ts) and [`sound-effects.ts`](../src/sound-effects.ts)         | Web Audio playback, camera mixing and procedural effect synthesis   |
+| [`sound-controls.ts`](../src/sound-controls.ts) and [`ambience.ts`](../src/ambience.ts) | Audio preferences and input, stereo habitat and weather synthesis   |
+| [`menus.ts`](../src/menus.ts)                                                           | Title, pause, controls, specimen archive, and save flows            |
+| [`simulation.ts`](../src/simulation.ts)                                                 | Seeded map and ecology, resources, forms, motes, and snapshots      |
+| [`weather.ts`](../src/weather.ts)                                                       | Cloud patches, sunlight, rain, and evaporation                      |
+| [`world-items.ts`](../src/world-items.ts)                                               | Item types and display names                                        |
+| [`hex.ts`](../src/hex.ts) and [`noise.ts`](../src/noise.ts)                             | Coordinates, neighbors, seeded noise, and numeric helpers           |
+| [`renderer.ts`](../src/renderer.ts) and [`specimen-art.ts`](../src/specimen-art.ts)     | Canvas rendering, camera geometry, picking, overview, and form art  |
+| [`landscape.ts`](../src/landscape.ts) and [`ecology-art.ts`](../src/ecology-art.ts)     | Habitat geometry, contour lines and colony lighting                 |
+| [`menu-art.ts`](../src/menu-art.ts)                                                     | Independent title garden, seed maps and animated specimen portraits |
+| [`morphology.ts`](../src/morphology.ts)                                                 | Shared derivation of visible and behavioral traits                  |
+| [`canvas-size.ts`](../src/canvas-size.ts)                                               | Canvas resize ordering and allocation                               |
+| [`autosave.ts`](../src/autosave.ts)                                                     | Menu-aware autosave countdown                                       |
+| [`saves.ts`](../src/saves.ts)                                                           | IndexedDB schema, slot summaries, and transactional save access     |
 
 ## Game lifecycle
 
@@ -126,7 +126,9 @@ delay before its mark appears. Landing and splash sounds follow this delay unles
 motion is enabled.
 `GameSound` uses this position to pan and attenuate sounds. It takes one prominent event
 per frame across any catch-up ticks. It skips effects still on cooldown before ranking events
-so a recently played sound cannot mask a different one.
+so a recently played sound cannot mask a different one. Maturity, hatching, pollination,
+settlement and exchange have higher priority and can play during the longer rest between
+routine events. Overlapping copies of the same effect get progressively softer.
 A successful player command plays once for the whole selection and takes precedence over
 its secondary events. Both use a logarithmic zoom fraction between the camera limits.
 
@@ -137,9 +139,10 @@ only the latest input can play and it expires after 200 ms. Playback failures le
 interface and frame loop running.
 
 After each frame that advances the simulation, the renderer averages rainfall in the central
-half of each viewport dimension, weighting weather patches by covered area. This controls a
-single filtered stereo noise loop with scattered droplet impacts. It fades with rainfall and
-zoom, and stops over dry terrain or when the world clock pauses.
+half of each viewport dimension, weighting weather patches by covered area. A fixed grid of
+25 samples in that area tracks ridges, cloud cover, wet basins, surface water and sunlit fields.
+Four cached stereo loops fade with those readings and zoom. They use different periods and
+have their own playback slots separate from the eight short effects. Pausing fades them out.
 
 Hiding the tab or muting stops active sounds and suspends the audio device. The mute setting
 and the world and interface levels live in local storage when available, separate from world

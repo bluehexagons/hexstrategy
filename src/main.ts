@@ -993,7 +993,7 @@ function runReleaseCacheAction(keys: string[]): void {
 
 function togglePause(): void {
   simulation.setPaused(!simulation.paused);
-  if (simulation.paused) sound.setRain(0, 0);
+  if (simulation.paused) sound.setAmbience();
   sound.playUI(simulation.paused ? "pause" : "resume");
   resetFrameClock();
   if (simulation.paused) fpsValue.textContent = "–";
@@ -1857,7 +1857,7 @@ function frame(time: number): void {
   if (processedTicks > 0) {
     const { zoomFraction } = renderer.camera;
     sound.playWorld(zoomFraction);
-    sound.setRain(renderer.rainAtCamera(simulation), zoomFraction);
+    if (sound.hearsAmbience) sound.setAmbience(renderer.soundscape(simulation), zoomFraction);
     syncInterface();
   }
   const animate = !simulation.paused && !reducedMotionQuery.matches;
