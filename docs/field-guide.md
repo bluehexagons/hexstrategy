@@ -7,6 +7,11 @@
 
 Use ↑ and ↓ on the title or pause menu and press Enter to choose. Open **Controls** and expand a topic for help. Press Esc to go back.
 
+Use the **speaker beside Controls** on either menu to turn sound effects on or off. Your browser
+remembers the setting when storage is available. Zoom in to hear nearby activity more clearly,
+from hatching eggs to splashes in pools. Zoom out for a quieter view. Each successful cell action
+makes one sound for the whole selection, even while the world clock is paused.
+
 ## Work with a cell
 
 Select one or more hexes to reveal **Cell Actions**. **Seed** adds a form. **Pulse** adds energy to

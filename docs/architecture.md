@@ -9,6 +9,7 @@
 | [`index.html`](../index.html) and [`styles.css`](../src/styles.css)                 | Fullscreen board, HUD, inspector, and menus                         |
 | [`main.ts`](../src/main.ts)                                                         | Input, camera commands, game loop, selection, and inspector updates |
 | [`cell-activity.ts`](../src/cell-activity.ts)                                       | Per-hex event history and event descriptions                        |
+| [`sound.ts`](../src/sound.ts) and [`sound-effects.ts`](../src/sound-effects.ts)     | Web Audio playback, camera mixing and procedural effect synthesis   |
 | [`menus.ts`](../src/menus.ts)                                                       | Title, pause, controls, specimen archive, and save flows            |
 | [`simulation.ts`](../src/simulation.ts)                                             | Seeded map and ecology, resources, forms, motes, and snapshots      |
 | [`weather.ts`](../src/weather.ts)                                                   | Cloud patches, sunlight, rain, and evaporation                      |
@@ -118,6 +119,17 @@ to five entries per affected hex, including both endpoints of transfers. Matchin
 same tick are grouped. This history lasts for the current play session and resets when a world is
 created or restored. The snapshot’s `activity` field holds legacy simulation messages. The
 inspector reads its event history from `CellActivity`.
+
+The renderer returns the position of a visible event relative to the viewport center.
+`GameSound` uses this position to pan and attenuate sounds. It takes one prominent event
+per frame across any catch-up ticks and spaces out automatic sounds on the audio clock.
+A successful player command plays once for the whole selection and takes precedence over
+its secondary events. Both use a logarithmic zoom fraction between the camera limits.
+
+Short pitch sweeps and filtered noise are synthesized once per effect at the device sample rate.
+Web Audio starts on user input and reuses those buffers. Hiding the tab or muting stops active
+sounds. The sound preference lives in local storage when available, separate from world saves.
+Audio uses no simulation randomness.
 
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains

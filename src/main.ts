@@ -34,6 +34,7 @@ import {
   type WorldObjectKind,
 } from "./simulation";
 import { setupMenus } from "./menus";
+import { setupSound, type CellAction } from "./sound";
 import type { SavedGame } from "./saves";
 import {
   sunlightPercent,
@@ -193,6 +194,7 @@ let lastActivityMarkup = "";
 let lastCanvasDescription = "";
 let overviewSize = { width: 0, height: 0 };
 const cellActivity = new CellActivity();
+const sound = setupSound();
 const renderer = new BoardRenderer(canvas, queueCameraRedraw);
 overviewCanvas.addEventListener("contextrestored", () => renderer.restoreGraphics());
 const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -919,6 +921,14 @@ function armSpecimen(number?: number): void {
   }
 }
 
+function finishAction(action: CellAction, count: number): void {
+  if (count > 0) {
+    renderer.invalidateWorld();
+    sound.playWorld(renderer.camera.zoomFraction, action);
+  }
+  syncInterface();
+}
+
 function runSeedAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
   const specimen = armedSpecimen;
@@ -930,8 +940,7 @@ function runSeedAction(keys = actionKeys()): void {
     return;
   }
   armSpecimen();
-  renderer.invalidateWorld();
-  syncInterface();
+  finishAction("seed", seeded);
   const result =
     specimen === undefined
       ? `Seeded ${plural(seeded, "form")}.`
@@ -942,8 +951,7 @@ function runSeedAction(keys = actionKeys()): void {
 function runClearAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
   const cleared = simulation.clearCells(keys);
-  if (cleared > 0) renderer.invalidateWorld();
-  syncInterface();
+  finishAction("clear", cleared);
   showToast(
     cleared > 0 ? `Cleared ${plural(cleared, "cell")}.` : "No forms, eggs, or imprints to clear.",
   );
@@ -952,15 +960,13 @@ function runClearAction(keys = actionKeys()): void {
 function runPulseAction(keys = actionKeys()): void {
   if (keys.length === 0) return;
   const pulsed = simulation.pulseCells(keys);
-  if (pulsed > 0) renderer.invalidateWorld();
-  syncInterface();
+  finishAction("pulse", pulsed);
   showToast(pulsed > 0 ? `Pulsed ${plural(pulsed, "cell")}.` : "Void cells cannot be pulsed.");
 }
 
 function runCollectAction(keys: string[]): void {
   const collected = simulation.collectCells(keys);
-  if (collected > 0) renderer.invalidateWorld();
-  syncInterface();
+  finishAction("collect", collected);
   showToast(
     collected === 1
       ? `Collected specimen ${simulation.samples}.`
@@ -972,8 +978,7 @@ function runCollectAction(keys: string[]): void {
 
 function runReleaseCacheAction(keys: string[]): void {
   const released = simulation.releaseCaches(keys);
-  if (released > 0) renderer.invalidateWorld();
-  syncInterface();
+  finishAction("cache-release", released);
   showToast(
     released > 0
       ? `Released energy from ${plural(released, "cache")}.`
@@ -1003,7 +1008,8 @@ function startWorld(saved?: SavedGame): void {
   cellUnits.hidden = true;
   simulation.onEvent = (kind, cell, target) => {
     cellActivity.record(kind, simulation.ticks, cell, target);
-    renderer.showEvent(kind, cell, performance.now(), target);
+    const position = renderer.showEvent(kind, cell, performance.now(), target);
+    if (position) sound.observe(kind, position);
   };
   armSpecimen();
   hoveredKey = null;
@@ -1048,6 +1054,7 @@ function setControlsHidden(hidden: boolean): void {
 showControlsButton.addEventListener("click", () => setControlsHidden(false));
 
 function pauseGame(): void {
+  sound.silence();
   if (!showControlsButton.hidden) setControlsHidden(false);
   gameActive = false;
   stopFrames();
@@ -1817,7 +1824,10 @@ function frame(time: number): void {
   const elapsed = Math.min(1000, Math.max(0, time - previousFrame));
   previousFrame = time;
   const processedTicks = simulation.advance(elapsed);
-  if (processedTicks > 0) syncInterface();
+  if (processedTicks > 0) {
+    sound.playWorld(renderer.camera.zoomFraction);
+    syncInterface();
+  }
   const animate = !simulation.paused && !reducedMotionQuery.matches;
   const redraw =
     animate ||

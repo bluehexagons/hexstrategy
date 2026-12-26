@@ -149,6 +149,25 @@ describe("camera", () => {
 });
 
 describe("board feedback", () => {
+  it("reports zoom and visible event positions, including a transfer arriving from outside", () => {
+    const { renderer } = cameraFixture();
+    const center = { column: 48, row: 32 };
+    const adjacent = { column: 49, row: 32 };
+    const point = { x: 160, y: 320 };
+    renderer.zoomAt(0.01, point);
+    expect(renderer.camera.zoomFraction).toBe(0);
+    renderer.centerOn(center);
+    expect(renderer.showEvent("landing", center, 0)).toBeUndefined();
+    expect(renderer.showEvent("mature", adjacent, 0)?.x).toBeGreaterThan(0);
+    renderer.zoomAt(100, point);
+    expect(renderer.camera.zoomFraction).toBe(1);
+    const outside = { column: 50, row: 32 };
+    expect(renderer.showEvent("mature", outside, 0)).toBeUndefined();
+    const arrival = renderer.showEvent("water-flow", outside, 0, adjacent);
+    expect(arrival?.x).toBeGreaterThan(0);
+    expect(arrival?.y).toBeCloseTo(0);
+  });
+
   it("clears selection and action effects when switching worlds", () => {
     const { renderer } = cameraFixture();
     const cell = { column: 48, row: 32 };

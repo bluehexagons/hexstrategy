@@ -16,6 +16,7 @@ to explain at the cell level.
 | Observation      | Use habitat playtests to identify which changes in lineage behavior need clearer feedback. | Candidate                           |
 | Procedural art   | Generate terrain, organisms and menus from world data.                                     | [Done](procedural-art.md)           |
 | Visual feedback  | Show brief board cues and preserve recent events in the hex inspector.                     | [Done](interaction-effects.md)      |
+| Sound            | Distinguish nearby world events, cell actions and interface commands.                      | [In progress](sound.md)             |
 | Performance      | Keep zoomed-out play and weather or hydration overlays responsive as systems evolve.       | Ongoing                             |
 
 The [field guide](../field-guide.md) describes the rules currently in the game. The completed plans

@@ -38,6 +38,7 @@ export interface Point {
 
 export interface CameraState {
   readonly zoomPercent: number;
+  readonly zoomFraction: number;
   readonly hexSize: number;
 }
 
@@ -485,6 +486,8 @@ export class BoardRenderer {
   get camera(): CameraState {
     return {
       zoomPercent: Math.round((this.hexSize / this.fitSize) * 100),
+      zoomFraction:
+        Math.log(this.hexSize / MINIMUM_HEX_SIZE) / Math.log(MAXIMUM_HEX_SIZE / MINIMUM_HEX_SIZE),
       hexSize: this.hexSize,
     };
   }
@@ -647,11 +650,21 @@ export class BoardRenderer {
     );
   }
 
-  showEvent(kind: WorldEventKind, cell: HexCoordinate, time: number, target?: HexCoordinate): void {
+  // Return the visible endpoint relative to the viewport center, with edges at ±1.
+  showEvent(
+    kind: WorldEventKind,
+    cell: HexCoordinate,
+    time: number,
+    target?: HexCoordinate,
+  ): Point | undefined {
     const detail = EVENT_STYLES[kind].detail;
-    if (detail && this.hexSize < DETAIL_HEX_SIZE) return;
-    if (!this.isVisible(this.center(cell)) && !(target && this.isVisible(this.center(target))))
-      return;
+    if (detail && this.hexSize < DETAIL_HEX_SIZE) return undefined;
+    let point = this.center(cell);
+    if (!this.isVisible(point)) {
+      if (!target) return undefined;
+      point = this.center(target);
+      if (!this.isVisible(point)) return undefined;
+    }
     const effects = detail ? this.detailEffects : this.primaryEffects;
     const key = `${kind}:${hexKey(cell)}${target ? `>${hexKey(target)}` : ""}`;
     effects.delete(key);
@@ -659,6 +672,7 @@ export class BoardRenderer {
       effects.delete(effects.keys().next().value!);
     }
     effects.set(key, { kind, cell, target, startedAt: time });
+    return { x: (2 * point.x) / this.width - 1, y: (2 * point.y) / this.height - 1 };
   }
 
   highlightSelection(key: string, time: number): void {

@@ -332,11 +332,25 @@
               <path d="M3 19V5h7l2 3h9v11Z M3 11h18" /></svg
             >Load game
           </button>
-          <button class="menu-button" id="title-controls-button" type="button">
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z" /></svg
-            >Controls
-          </button>
+          <div class="menu-settings">
+            <button class="menu-button" id="title-controls-button" type="button">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z" /></svg
+              >Controls
+            </button>
+            <button
+              class="menu-button sound-toggle"
+              type="button"
+              aria-label="Sound effects"
+              aria-pressed="true"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 9h4l5-4v14l-5-4H3Z" />
+                <path class="sound-on" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12" />
+                <path class="sound-off" d="m16 10 5 5m0-5-5 5" />
+              </svg>
+            </button>
+          </div>
         </div>
         <div class="menu-page" id="pause-menu" hidden>
           <button class="menu-button primary" id="resume-button" type="button">
@@ -357,11 +371,25 @@
               <path d="M3 19V5h7l2 3h9v11Z M3 11h18" /></svg
             >Load game
           </button>
-          <button class="menu-button" id="pause-controls-button" type="button">
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z" /></svg
-            >Controls
-          </button>
+          <div class="menu-settings">
+            <button class="menu-button" id="pause-controls-button" type="button">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z" /></svg
+              >Controls
+            </button>
+            <button
+              class="menu-button sound-toggle"
+              type="button"
+              aria-label="Sound effects"
+              aria-pressed="true"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 9h4l5-4v14l-5-4H3Z" />
+                <path class="sound-on" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12" />
+                <path class="sound-off" d="m16 10 5 5m0-5-5 5" />
+              </svg>
+            </button>
+          </div>
           <button class="menu-button" id="hide-controls-button" type="button">
             <svg aria-hidden="true" viewBox="0 0 24 24">
               <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
@@ -481,6 +509,14 @@
                 play.
               </p>
               <p><kbd>P</kbd> toggles the world clock. <kbd>Esc</kbd> opens the game menu.</p>
+            </details>
+            <details>
+              <summary>Sound effects</summary>
+              <p>
+                Use the speaker beside Controls on the title or pause menu to turn sound on or off.
+                Zoom in to hear nearby activity more clearly. Zoom out to soften the sounds of the
+                world.
+              </p>
             </details>
             <details>
               <summary>Save</summary>

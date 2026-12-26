@@ -289,6 +289,20 @@ noscript {
   gap: 8px;
 }
 
+.menu-settings {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.sound-toggle[aria-pressed="true"] path {
+  stroke: var(--acid);
+}
+.sound-toggle[aria-pressed="true"] .sound-off,
+.sound-toggle[aria-pressed="false"] .sound-on {
+  display: none;
+}
+
 .title-home .menu-page {
   width: min(340px, 100%);
   margin-top: 6px;
