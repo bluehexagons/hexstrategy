@@ -614,15 +614,16 @@ export class BoardRenderer {
     };
   }
 
-  zoomAt(factor: number, center: Point, gestureTime?: number): void {
+  zoomAt(factor: number, center: Point, gestureTime?: number): boolean {
     const previousSize = this.hexSize;
     const nextSize = this.clampHexSize(previousSize * factor);
-    if (nextSize === previousSize) return;
+    if (nextSize === previousSize) return false;
     this.zoomSettleAt = gestureTime === undefined ? 0 : gestureTime + ZOOM_SETTLE_MS;
     const worldX = (center.x - this.origin.x) / previousSize;
     const worldY = (center.y - this.origin.y) / previousSize;
     this.hexSize = nextSize;
     this.setOrigin(center.x - worldX * nextSize, center.y - worldY * nextSize);
+    return true;
   }
 
   finishZoom(): void {

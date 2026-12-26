@@ -687,6 +687,7 @@ function setOverviewOpen(open: boolean): void {
 }
 
 function setMapLayer(layer: MapLayer): void {
+  sound.playUI("click");
   mapLayerSelect.value = layer;
   hydrationLegend.hidden = layer !== "hydration";
   weatherLegend.hidden = layer !== "weather";
@@ -854,13 +855,16 @@ function selectCell(cell: SimulationCell, mode: SelectionMode): void {
 function finishSelection(cell: SimulationCell): void {
   inspectedCell = undefined;
   inspectedUnit = undefined;
-  if (!reducedMotionQuery.matches && simulation.selectedKeys.has(cell.key)) {
+  const selected = simulation.selectedKeys.has(cell.key);
+  sound.playUI(selected ? "select" : "deselect");
+  if (!reducedMotionQuery.matches && selected) {
     renderer.highlightSelection(cell.key, performance.now());
   }
   syncSelection();
 }
 
 function deselectCells(): void {
+  if (inspectedCell || simulation.selectedKeys.size > 0) sound.playUI("deselect");
   inspectedCell = undefined;
   inspectedUnit = undefined;
   simulation.clearSelection();
@@ -891,6 +895,7 @@ function moveKeyboardCursor(key: keyof typeof arrowDirections, pan: boolean): vo
       row: current.row + vertical,
     });
     if (destination) {
+      sound.playUI("move");
       hoveredKey = destination.key;
       renderer.keepCellInView(destination);
     }
@@ -925,7 +930,7 @@ function finishAction(action: CellAction, count: number): void {
   if (count > 0) {
     renderer.invalidateWorld();
     sound.playWorld(renderer.camera.zoomFraction, action);
-  }
+  } else sound.playUI("blocked");
   syncInterface();
 }
 
@@ -934,13 +939,12 @@ function runSeedAction(keys = actionKeys()): void {
   const specimen = armedSpecimen;
   const seeded = simulation.seedCells(keys, specimen);
   const limit = seeded < keys.length && simulation.thingCount >= MAX_WORLD_THINGS;
+  if (seeded > 0) armSpecimen();
+  finishAction("seed", seeded);
   if (seeded === 0) {
-    syncInterface();
     showToast(limit ? "World population limit reached." : "No room to plant in these cells.");
     return;
   }
-  armSpecimen();
-  finishAction("seed", seeded);
   const result =
     specimen === undefined
       ? `Seeded ${plural(seeded, "form")}.`
@@ -988,6 +992,7 @@ function runReleaseCacheAction(keys: string[]): void {
 
 function togglePause(): void {
   simulation.setPaused(!simulation.paused);
+  sound.playUI(simulation.paused ? "pause" : "resume");
   resetFrameClock();
   if (simulation.paused) fpsValue.textContent = "–";
   syncInterface();
@@ -1051,10 +1056,14 @@ function setControlsHidden(hidden: boolean): void {
   queueCameraRedraw();
 }
 
-showControlsButton.addEventListener("click", () => setControlsHidden(false));
+showControlsButton.addEventListener("click", () => {
+  setControlsHidden(false);
+  sound.playUI("open");
+});
 
 function pauseGame(): void {
   sound.silence();
+  sound.playUI("open");
   if (!showControlsButton.hidden) setControlsHidden(false);
   gameActive = false;
   stopFrames();
@@ -1185,11 +1194,7 @@ function moveTouch(event: PointerEvent): void {
         nextPinch.midpoint.x - pinchGesture.midpoint.x,
         nextPinch.midpoint.y - pinchGesture.midpoint.y,
       );
-      renderer.zoomAt(
-        nextPinch.distance / pinchGesture.distance,
-        nextPinch.midpoint,
-        performance.now(),
-      );
+      zoomAt(nextPinch.distance / pinchGesture.distance, nextPinch.midpoint, performance.now());
       queueCameraRedraw();
     }
     pinchGesture = nextPinch;
@@ -1382,7 +1387,7 @@ canvas.addEventListener(
       );
     } else {
       const zoom = Math.max(-0.5, Math.min(0.5, -vertical * 0.0012));
-      renderer.zoomAt(Math.exp(zoom), point, performance.now());
+      zoomAt(Math.exp(zoom), point, performance.now());
     }
     updateHover(point);
     queueCameraRedraw();
@@ -1434,7 +1439,10 @@ window.addEventListener("keydown", (event) => {
     return;
   switch (event.key.toLowerCase()) {
     case "f":
-      if (!event.repeat) setControlsHidden(showControlsButton.hidden === true);
+      if (!event.repeat) {
+        sound.playUI(showControlsButton.hidden ? "back" : "open");
+        setControlsHidden(showControlsButton.hidden === true);
+      }
       break;
     case "x":
       if (!event.repeat && !dismissSelection.hidden) dismissSelection.click();
@@ -1444,7 +1452,7 @@ window.addEventListener("keydown", (event) => {
       break;
     case "i":
       if (!showControlsButton.hidden) setControlsHidden(false);
-      if (!event.repeat && !inspector.hidden) inspector.open = !inspector.open;
+      if (!event.repeat && !inspector.hidden) inspectorSummary.click();
       break;
     case "m":
       if (!showControlsButton.hidden) setControlsHidden(false);
@@ -1528,13 +1536,16 @@ for (const { button, run } of cellActions) {
 }
 dismissSelection.addEventListener("click", deselectCells);
 deselectButton.addEventListener("click", () => {
-  if (inspectedCell) stopViewing();
-  else deselectCells();
+  if (inspectedCell) {
+    sound.playUI("back");
+    stopViewing();
+  } else deselectCells();
 });
 selectInspectedButton.addEventListener("click", () => {
   if (inspectedCell) selectCell(inspectedCell, "replace");
 });
 specimenButton.addEventListener("click", () => {
+  sound.playUI("deselect");
   if (lastMatchIndex !== undefined && lastMatchIndex === inspectedCell?.index) stopViewing();
   armSpecimen();
   syncInterface();
@@ -1542,14 +1553,19 @@ specimenButton.addEventListener("click", () => {
 });
 pauseButton.addEventListener("click", togglePause);
 
+function zoomAt(factor: number, point: Point, time?: number): void {
+  if (renderer.zoomAt(factor, point, time)) sound.playUI(factor > 1 ? "zoomIn" : "zoomOut");
+}
+
 function zoomFromCenter(factor: number): void {
-  renderer.zoomAt(factor, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 });
+  zoomAt(factor, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 });
   queueCameraRedraw();
 }
 
 zoomOutButton.addEventListener("click", () => zoomFromCenter(0.82));
 zoomInButton.addEventListener("click", () => zoomFromCenter(1.22));
 function resetCamera(): void {
+  sound.playUI("click");
   stopViewing();
   renderer.resetCamera();
   hoveredKey = keyboardMode ? cursorStartingKey() : null;
@@ -1559,6 +1575,7 @@ function resetCamera(): void {
 }
 
 function centerOnCell(coordinate: HexCoordinate): void {
+  sound.playUI("click");
   renderer.centerOn(coordinate);
   hoveredKey = hexKey(coordinate);
   queueCameraRedraw();
@@ -1572,6 +1589,7 @@ function matchPriority(match: PlantingMatch): number {
 
 function findPlantingSite(): void {
   if (!plantingMatches?.size) {
+    sound.playUI("blocked");
     showToast("No matching sites right now.");
     return;
   }
@@ -1625,6 +1643,7 @@ unitsGroup.label = "Moving units";
 unitsGroup.append(new Option("Roaming specimen", "roamer"), new Option("Mote", "mote"));
 objectTypeSelect.append(unitsGroup, objectsGroup, weatherGroup);
 objectTypeSelect.addEventListener("change", () => {
+  sound.playUI("click");
   lastFindCell = undefined;
 });
 
@@ -1648,7 +1667,10 @@ function findNextUnit(kind: MovingUnit["kind"]): void {
     const previous = inspectedUnit?.kind === "roamer" ? inspectedUnit.entity : undefined;
     const match = simulation.nextRoamingForm(origin, previous);
     if (match) openInspection(match.cell, { kind, entity: match.form });
-    else showToast("No roaming specimens right now.");
+    else {
+      sound.playUI("blocked");
+      showToast("No roaming specimens right now.");
+    }
     return;
   }
   const previous =
@@ -1670,7 +1692,10 @@ function findNextUnit(kind: MovingUnit["kind"]): void {
     distance = candidate;
   }
   if (closest) openInspection(closest.cell, { kind, entity: closest.mote });
-  else showToast("No motes right now.");
+  else {
+    sound.playUI("blocked");
+    showToast("No motes right now.");
+  }
 }
 
 function findNextMatch(value: string): void {
@@ -1684,6 +1709,7 @@ function findNextMatch(value: string): void {
     ? simulation.nextWeatherCell(origin, weather)
     : simulation.nextObjectCell(origin.index, isWorldObjectKind(value) ? value : undefined);
   if (!cell) {
+    sound.playUI("blocked");
     showToast(
       weather
         ? `No ${WEATHER_LABELS[weather].toLowerCase()} right now.`
@@ -1711,6 +1737,7 @@ locateUnitButton.addEventListener("click", () => {
 cameraResetButton.addEventListener("click", resetCamera);
 selectionModeButton.addEventListener("click", () => {
   multiSelectMode = !multiSelectMode;
+  sound.playUI(multiSelectMode ? "select" : "deselect");
   selectionModeButton.setAttribute("aria-pressed", String(multiSelectMode));
   showToast(multiSelectMode ? "Multi-select on." : "Multi-select off.");
 });
@@ -1741,6 +1768,7 @@ reducedMotionQuery.addEventListener("change", () => {
 });
 overviewToggle.addEventListener("click", () => {
   const open = overviewPanel.hidden === true;
+  sound.playUI(open ? "open" : "back");
   if (open && compactCameraQuery.matches) inspector.open = false;
   setOverviewOpen(open);
 });
@@ -1850,6 +1878,7 @@ function frame(time: number): void {
 }
 
 setupMenus({
+  playUI: (effect) => sound.playUI(effect),
   start: startWorld,
   pause: pauseGame,
   hideControls: () => setControlsHidden(true),

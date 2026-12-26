@@ -10,7 +10,23 @@ function noise(cutoff: number, duration: number, level: number, delay = 0) {
   return { from: 0, to: 0, duration, level, delay, cutoff };
 }
 
+const interfaceEffects = {
+  move: [tone(650, 420, 50, 0.25), noise(2400, 30, 0.16)],
+  click: [tone(820, 380, 82, 0.4), noise(2800, 45, 0.25)],
+  select: [tone(490, 630, 103, 0.4), tone(1040, 960, 67, 0.16)],
+  deselect: [tone(495, 280, 95, 0.35), noise(1200, 62, 0.18)],
+  open: [tone(330, 370, 118, 0.4), tone(545, 554, 140, 0.36, 42)],
+  back: [tone(554, 490, 100, 0.36), tone(370, 330, 126, 0.39, 38)],
+  pause: [tone(440, 330, 117, 0.41), tone(245, 220, 155, 0.49, 64)],
+  resume: [tone(275, 330, 122, 0.39), tone(490, 494, 164, 0.41, 58)],
+  zoomIn: [tone(350, 525, 85, 0.25)],
+  zoomOut: [tone(460, 290, 85, 0.27)],
+  blocked: [tone(210, 150, 145, 0.46), noise(870, 90, 0.22)],
+};
+export type InterfaceEffect = keyof typeof interfaceEffects;
+
 export const effects = {
+  ...interfaceEffects,
   seed: [tone(340, 155, 105, 0.56), noise(1800, 72, 0.29), tone(370, 660, 160, 0.36, 44)],
   pulse: [tone(320, 105, 340, 0.62), tone(155, 295, 280, 0.31, 55)],
   collect: [

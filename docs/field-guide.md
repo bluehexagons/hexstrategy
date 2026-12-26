@@ -10,7 +10,8 @@ Use ↑ and ↓ on the title or pause menu and press Enter to choose. Open **Con
 Use the **speaker beside Controls** on either menu to turn sound effects on or off. Your browser
 remembers the setting when storage is available. Zoom in to hear nearby activity more clearly,
 from hatching eggs to splashes in pools. Zoom out for a quieter view. Each successful cell action
-makes one sound for the whole selection, even while the world clock is paused.
+makes one sound for the whole selection, even while the world clock is paused. Menus, selection,
+and camera controls stay at the same volume at every zoom level.
 
 ## Work with a cell
 

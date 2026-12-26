@@ -9,14 +9,17 @@ function audioFixture() {
     currentTime: 0,
     state: "running",
     sampleRate: 44100,
+    suspend: vi.fn().mockResolvedValue(undefined),
+    resume: vi.fn().mockResolvedValue(undefined),
     createBuffer: vi.fn(() => ({ copyToChannel: vi.fn() })),
-    createBufferSource: vi.fn(() => ({
-      addEventListener: vi.fn(),
-      playbackRate: { value: 1 },
-      start,
-      stop,
-      connect: vi.fn(),
-    })),
+    createBufferSource: vi.fn(() =>
+      Object.assign(new EventTarget(), {
+        playbackRate: { value: 1 },
+        start,
+        stop,
+        connect: vi.fn(),
+      }),
+    ),
     createGain: vi.fn(() => ({ gain: { value: 0 }, connect: (node: unknown) => node })),
     createStereoPanner: vi.fn(() => ({ pan: { value: 0 }, connect: vi.fn() })),
   };
@@ -55,12 +58,12 @@ describe("synthesized effects", () => {
 describe("game sound", () => {
   const center = { x: 0, y: 0 };
 
-  it("opens one device on demand and reuses the same effect at increasing zoom levels", () => {
+  it("opens one device on demand and reuses the same effect at increasing zoom levels", async () => {
     const { sound, device, start, context, gains } = audioFixture();
     sound.playWorld(0, "seed");
     expect(device).not.toHaveBeenCalled();
-    sound.unlock();
-    sound.unlock();
+    await sound.unlock();
+    await sound.unlock();
     for (const zoom of [0, 0.5, 1]) sound.playWorld(zoom, "seed");
     expect(device).toHaveBeenCalledOnce();
     expect(context.createBuffer).toHaveBeenCalledOnce();
@@ -70,9 +73,28 @@ describe("game sound", () => {
     expect(gains()[1]).toBeLessThan(gains()[2]);
   });
 
-  it("favors prominent events near the center and drops bursts without delaying commands", () => {
+  it("keeps interface feedback at the same level across zooms and limits rapid gestures", async () => {
     const { sound, context, start, gains } = audioFixture();
-    sound.unlock();
+    await sound.unlock();
+    sound.playWorld(0, "pulse");
+    sound.playUI("select");
+    for (let i = 0; i < 30; i++) sound.playUI("select");
+    expect(start).toHaveBeenCalledTimes(2);
+    context.currentTime = 0.5;
+    sound.playWorld(1, "pulse");
+    sound.playUI("select");
+    expect(gains()[1]).toBeGreaterThan(0);
+    expect(gains()[3]).toBe(gains()[1]);
+    expect(gains()[2]).toBeGreaterThan(gains()[0]);
+    sound.playUI("zoomIn");
+    context.currentTime += 0.05;
+    sound.playUI("zoomIn");
+    expect(start).toHaveBeenCalledTimes(5);
+  });
+
+  it("favors prominent events near the center and drops bursts without delaying commands", async () => {
+    const { sound, context, start, gains } = audioFixture();
+    await sound.unlock();
     sound.observe("mote-release", center);
     sound.observe("hatch", { x: -0.3, y: 0 });
     sound.observe("hatch", { x: 0.9, y: 1 });
@@ -97,30 +119,62 @@ describe("game sound", () => {
     expect(gains()[3]).toBeGreaterThan(gains()[2]);
   });
 
-  it("stops active voices, discards pending events and stays silent when disabled", () => {
+  it("stops active voices, discards pending events and stays silent when disabled", async () => {
     const { sound, start, stop, context } = audioFixture();
-    sound.unlock();
+    await sound.unlock();
     sound.playWorld(1, "pulse");
     sound.observe("mature", center);
     sound.silence();
     expect(stop).toHaveBeenCalledOnce();
     context.currentTime = 1;
     sound.playWorld(1);
-    sound.enabled = false;
+    sound.setActive(false);
+    expect(context.suspend).toHaveBeenCalledOnce();
     sound.playWorld(1, "clear");
+    sound.playUI("click");
     expect(start).toHaveBeenCalledOnce();
+    context.state = "suspended";
+    sound.setActive(true);
+    expect(context.resume).toHaveBeenCalledOnce();
+    context.state = "running";
+    sound.playUI("click");
+    expect(start).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps working without an audio device", () => {
+  it("keeps working without an audio device", async () => {
     const { sound, device, start } = audioFixture();
     device.mockImplementation(() => {
       throw new Error("Unavailable");
     });
-    sound.unlock();
+    await sound.unlock();
     sound.playWorld(1, "pulse");
     vi.stubGlobal("AudioContext", undefined);
-    sound.unlock();
+    await sound.unlock();
     sound.playWorld(1, "pulse");
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("bounds simultaneous sounds and frees a voice when playback ends", async () => {
+    const { sound, context, start } = audioFixture();
+    await sound.unlock();
+    for (let i = 0; i < 50; i++) sound.playWorld(1, "pulse");
+    expect(start).toHaveBeenCalledTimes(8);
+    context.createBufferSource.mock.results[0]?.value.dispatchEvent(new Event("ended"));
+    sound.playUI("pause");
+    expect(start).toHaveBeenCalledTimes(9);
+  });
+
+  it("waits for the device before confirming an unmute", async () => {
+    const { context, sound, start } = audioFixture();
+    await sound.unlock();
+    sound.setActive(false);
+    context.state = "suspended";
+    const ready = Promise.withResolvers<void>();
+    context.resume.mockReturnValue(ready.promise);
+    sound.setActive(true, "open");
+    expect(start).not.toHaveBeenCalled();
+    context.state = "running";
+    ready.resolve();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
   });
 });

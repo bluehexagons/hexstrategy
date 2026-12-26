@@ -127,9 +127,10 @@ A successful player command plays once for the whole selection and takes precede
 its secondary events. Both use a logarithmic zoom fraction between the camera limits.
 
 Short pitch sweeps and filtered noise are synthesized once per effect at the device sample rate.
-Web Audio starts on user input and reuses those buffers. Hiding the tab or muting stops active
-sounds. The sound preference lives in local storage when available, separate from world saves.
-Audio uses no simulation randomness.
+Web Audio starts on user input and reuses those buffers. Interface sounds have a fixed gain
+and use a separate timer to limit repeated feedback during selection and zoom gestures.
+Hiding the tab or muting stops active sounds and suspends the audio device. The sound preference
+lives in local storage when available, separate from world saves. Audio uses no simulation randomness.
 
 Input and accessibility come through `main.ts`, which translates mouse, keyboard, pen, and touch
 actions into camera or simulation commands. The renderer reads world state. The inspector explains

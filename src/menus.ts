@@ -12,6 +12,7 @@ import {
 } from "./saves";
 import type { SavedGame, SaveSummary, Slot } from "./saves";
 import { MenuArt, saveThumbnail } from "./menu-art";
+import type { InterfaceEffect } from "./sound-effects";
 import {
   flightRange,
   formBehaviorLabel,
@@ -32,6 +33,7 @@ function storageMessage(error: unknown): string {
 }
 
 interface GameActions {
+  playUI(effect: InterfaceEffect): void;
   pause(): void;
   hideControls(): void;
   resume(): void;
@@ -508,13 +510,14 @@ export function setupMenus(actions: GameActions): void {
   }
 
   function back(): void {
-    if (busy) return;
+    if (busy || page === "title") return;
+    actions.playUI("back");
     if (page === "lineage") {
       show("specimens", "Specimens");
       comparisonSource?.focus();
     } else if (page === "confirm" && confirmationBack === "slots") show("slots", slotTitle());
     else if (page === "pause") resume();
-    else if (page !== "title") home();
+    else home();
   }
 
   async function startFromTitle(mode: "new" | "continue"): Promise<void> {
@@ -571,6 +574,20 @@ export function setupMenus(actions: GameActions): void {
   button("controls-back-button").addEventListener("click", back);
   button("cancel-button").addEventListener("click", back);
   confirmButton.addEventListener("click", () => confirmation?.());
+  // Include dynamically generated save and specimen buttons. Back and sound
+  // switches handle their own feedback, including keyboard navigation.
+  dialog.addEventListener(
+    "click",
+    (event) => {
+      if (!(event.target instanceof Element)) return;
+      const choice = event.target.closest("button:enabled");
+      if (!choice || choice.matches(".secondary, .sound-toggle")) return;
+      if (choice.id === "resume-button" || choice.id === "hide-controls-button")
+        actions.playUI("back");
+      else actions.playUI(choice.closest(".save-slots") ? "click" : "open");
+    },
+    true,
+  );
   dialog.addEventListener("keydown", (event) => {
     if (page !== root || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -582,6 +599,7 @@ export function setupMenus(actions: GameActions): void {
     const index = current < 0 ? (down ? 0 : choices.length - 1) : current + (down ? 1 : -1);
     event.preventDefault();
     choices[(index + choices.length) % choices.length]?.focus();
+    actions.playUI("move");
   });
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();

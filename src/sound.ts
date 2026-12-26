@@ -1,7 +1,7 @@
 import { clamp, hashNoise } from "./noise";
 import type { Point } from "./renderer";
 import type { WorldEventKind } from "./simulation";
-import { effects, synthesize, type Effect } from "./sound-effects";
+import { effects, synthesize, type Effect, type InterfaceEffect } from "./sound-effects";
 
 export type CellAction = "seed" | "pulse" | "collect" | "clear" | "cache-release";
 const ecology: Partial<Record<WorldEventKind, [effect: Effect, level: number]>> = {
@@ -35,29 +35,53 @@ export class GameSound {
   private pending?: { effect: Effect; level: number; pan: number; pitch: number };
   private nextEvent = 0;
   private lastEffect?: Effect;
-  enabled = true;
+  private lastUI?: { effect: InterfaceEffect; time: number };
+  private active = true;
 
-  // Only user gestures may create or retry the audio device.
-  unlock(): void {
-    if (!this.enabled || typeof AudioContext === "undefined") return;
+  // Only create the device in response to input. Returning to a visible tab
+  // can resume a previously unlocked context without opening a new one.
+  async unlock(): Promise<void> {
+    if (!this.active || typeof AudioContext === "undefined") return;
     try {
       const context = (this.context ??= new AudioContext());
-      if (context.state !== "running") void context.resume().catch(() => {});
+      if (context.state !== "running") await context.resume();
     } catch {
       // Audio can be unavailable even in browsers that expose AudioContext.
     }
   }
 
+  setActive(active: boolean, confirmation?: InterfaceEffect): void {
+    this.active = active;
+    if (!active) {
+      this.silence();
+      void this.context?.suspend().catch(() => {});
+    } else if (confirmation) {
+      void this.unlock().then(() => this.playUI(confirmation));
+    } else if (this.context) void this.unlock();
+  }
+
   silence(): void {
     this.pending = undefined;
+    this.lastUI = undefined;
     for (const voice of this.voices) voice.stop();
     this.voices.clear();
+  }
+
+  playUI(effect: InterfaceEffect): void {
+    const context = this.context;
+    if (!context || !this.active || context.state !== "running") return;
+    // Continuous gestures can report a new position on every frame.
+    const now = context.currentTime;
+    const interval = effect === "zoomIn" || effect === "zoomOut" ? 0.14 : 0.07;
+    if (effect === this.lastUI?.effect && now - this.lastUI.time < interval) return;
+    this.lastUI = { effect, time: now };
+    this.play(effect, 0.14);
   }
 
   // Keep only the most prominent visible event across all ticks in this frame.
   observe(kind: WorldEventKind, position: Point): void {
     const cue = ecology[kind];
-    if (!cue || !this.enabled || !this.context) return;
+    if (!cue || !this.active || !this.context) return;
     const [effect, volume] = cue;
     const { x, y } = position;
     const level = volume / (1 + x * x + y * y);
@@ -75,7 +99,7 @@ export class GameSound {
     const event = this.pending;
     this.pending = undefined;
     const context = this.context;
-    if (!context || !this.enabled || context.state !== "running") return;
+    if (!context || !this.active || context.state !== "running") return;
     const now = context.currentTime;
     const gain = 0.07 + 0.23 * zoomFraction;
     if (action) {
@@ -91,7 +115,7 @@ export class GameSound {
 
   private play(effect: Effect, volume: number, pan = 0, pitch = 1): void {
     const context = this.context;
-    if (!context || !this.enabled || this.voices.size >= 8) return;
+    if (!context || this.voices.size >= 8) return;
     let buffer = this.buffers.get(effect);
     if (!buffer) {
       const samples = synthesize(effects[effect], context.sampleRate);
@@ -120,37 +144,51 @@ const soundPreference = "hexstrategy.sound";
 
 export function setupSound(): GameSound {
   const sound = new GameSound();
+  let enabled = true;
   try {
-    sound.enabled = localStorage.getItem(soundPreference) !== "off";
+    enabled = localStorage.getItem(soundPreference) !== "off";
   } catch {
     // Preferences are optional when storage is blocked.
   }
   const switches = document.querySelectorAll<HTMLButtonElement>(".sound-toggle");
   function updateSwitches(): void {
     for (const button of switches) {
-      button.setAttribute("aria-pressed", String(sound.enabled));
-      button.title = sound.enabled ? "Mute sound effects" : "Enable sound effects";
+      button.setAttribute("aria-pressed", String(enabled));
+      button.title = enabled ? "Mute sound effects" : "Enable sound effects";
     }
   }
+  sound.setActive(enabled && !document.hidden);
   updateSwitches();
   for (const button of switches) {
     button.addEventListener("click", () => {
-      sound.enabled = !sound.enabled;
-      if (sound.enabled) sound.unlock();
-      else sound.silence();
+      enabled = !enabled;
+      sound.setActive(enabled && !document.hidden, "open");
       updateSwitches();
       try {
-        localStorage.setItem(soundPreference, sound.enabled ? "on" : "off");
+        localStorage.setItem(soundPreference, enabled ? "on" : "off");
       } catch {
         // The switch still works for this page.
       }
     });
   }
   for (const type of ["pointerdown", "keydown", "click"]) {
-    document.addEventListener(type, () => sound.unlock(), true);
+    document.addEventListener(
+      type,
+      (event) => {
+        if (event.target instanceof Element && event.target.closest(".sound-toggle")) return;
+        void sound.unlock();
+      },
+      true,
+    );
   }
+  // Listen to summary activation, not automatic closures during selection changes.
+  document.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const details = event.target.closest("summary")?.parentElement;
+    if (details instanceof HTMLDetailsElement) sound.playUI(details.open ? "back" : "open");
+  });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) sound.silence();
+    sound.setActive(enabled && !document.hidden);
   });
   return sound;
 }

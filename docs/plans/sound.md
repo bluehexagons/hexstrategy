@@ -1,6 +1,6 @@
 # Procedural sound
 
-**Status** · In progress
+**Status** · Done
 
 ## Goal
 
@@ -23,7 +23,14 @@ Check synthesized samples, event priority, zoom gains and mute behavior with Vit
 Use the development preview to exercise running and paused worlds, desktop and touch
 controls, preference persistence, and play without audio support.
 
-The first pass added board sounds and the speaker switch. Chromium confirmed that a paused
+The first pass (`99709bb`) added board sounds and the speaker switch. Chromium confirmed that a paused
 pulse used more gain with each increase in camera scale, active worlds played panned effects,
 and muting persisted through a reload. The compact touch layout supported muting and
 unmuting. A browser session without Web Audio or local storage could still start and pulse a world.
+
+The second pass added interface sounds. In Chromium, menu navigation, map layers, selection,
+and the clock each triggered one cue per activation. Pulsing 16 selected cells produced one
+sound. A Web Audio analyser confirmed the change in output level across
+the zoom range. Confirmation after unmuting waits for the audio device to resume.
+
+See the [field guide](../field-guide.md) and [rendering and input notes](../architecture.md#rendering-and-input).
